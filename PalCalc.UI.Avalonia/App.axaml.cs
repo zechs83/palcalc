@@ -19,22 +19,27 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            // Hand-wired on purpose. Four screens don't need a DI container yet.
+            // Hand-wired on purpose. Five screens don't need a DI container yet.
             // Browse picks Level.sav; the load screen stores the folder that contains it.
             // The target list comes from the embedded game data. LoadEmbedded caches the parse,
             // and the solver screen uses that same database. Game Settings live on the load
-            // screen; Solve reads that object when it builds the search. Breeding tree uses
-            // it again to notice a Gender Reverser on a wild catch.
+            // screen; Solve reads that object when it builds the search. Filters is shared
+            // so Load save, the Filters tab, and Solve all see the same source pals.
+            // Breeding tree uses Game Settings again to notice a Gender Reverser on a wild catch.
             var database = PalDB.LoadEmbedded();
             var loadSave = new LoadSaveViewModel(new SaveLoadService(), new AvaloniaSaveFilePicker());
+            var filters = new FiltersViewModel(loadSave, database);
+            loadSave.AttachFilters(filters);
             var target = new TargetSelectionViewModel(database);
+            var settings = new SolverSettingsViewModel();
             desktop.MainWindow = new MainWindow
             {
                 DataContext = new MainWindowViewModel(
                     loadSave,
                     target,
-                    new SolverResultsViewModel(loadSave, target, database),
-                    database),
+                    new SolverResultsViewModel(loadSave, target, database, filters: filters, settings: settings),
+                    database,
+                    filters),
             };
         }
 

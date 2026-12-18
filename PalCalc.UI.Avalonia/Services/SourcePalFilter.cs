@@ -1,0 +1,266 @@
+using PalCalc.Model;
+
+namespace PalCalc.UI.Avalonia.Services;
+
+/// <summary>
+/// Which owned pals the solver may use. Defaults match a new WPF window:
+/// every player, every container PalCalc.UI can toggle, and pals on expedition.
+/// Palbox, party, and Dimensional Pal Storage stay on unless a player filter
+/// hides them, same as the WPF player tree.
+/// </summary>
+public sealed class SourceFilterSelection
+{
+    /// <summary>
+    /// Null or empty means every player, including pals with no owner.
+    /// A player id keeps that player's party, Palbox, and Dimensional Pal Storage,
+    /// plus base and viewing-cage pals that belong to the player's guild.
+    /// </summary>
+    public string? PlayerId { get; init; }
+
+    public bool IncludePalboxPals { get; init; } = true;
+
+    public bool IncludePartyPals { get; init; } = true;
+
+    public bool IncludeBasePals { get; init; } = true;
+
+    public bool IncludeCagedPals { get; init; } = true;
+
+    public bool IncludeDimensionalStoragePals { get; init; } = true;
+
+    public bool IncludeGlobalStoragePals { get; init; } = true;
+
+    public bool IncludeCustomPals { get; init; } = true;
+
+    public bool IncludeExpeditionPals { get; init; } = true;
+}
+
+/// <summary>
+/// Applies the player and container filters the same way PalCalc.UI's
+/// PalSourceViewModel and player tree do, using the lists SaveReader already filled.
+/// </summary>
+public static class SourcePalFilter
+{
+    public static IReadOnlyList<PalInstance> Apply(LoadedSave? save, SourceFilterSelection selection)
+    {
+        ArgumentNullException.ThrowIfNull(selection);
+        if (save?.Pals is null)
+            return [];
+
+        var player = FindPlayer(save, selection.PlayerId);
+        var included = new List<PalInstance>();
+        foreach (var pal in save.Pals)
+        {
+            if (pal is null)
+                continue;
+            if (Matches(save, pal, player, selection))
+                included.Add(pal);
+        }
+
+        return included;
+    }
+
+    public static int CountIn(LoadedSave? save, SourceFilterSelection selection, LocationType type)
+    {
+        ArgumentNullException.ThrowIfNull(selection);
+        if (save?.Pals is null)
+            return 0;
+
+        var player = FindPlayer(save, selection.PlayerId);
+        var count = 0;
+        foreach (var pal in save.Pals)
+        {
+            if (pal?.Location?.Type != type)
+                continue;
+            // Count uses the player filter only, so a turned-off container still
+            // shows how many pals that checkbox would add back.
+            if (MatchesPlayer(save, pal, player))
+                count++;
+        }
+
+        return count;
+    }
+
+    public static int CountExpedition(LoadedSave? save, SourceFilterSelection selection)
+    {
+        ArgumentNullException.ThrowIfNull(selection);
+        if (save?.Pals is null)
+            return 0;
+
+        var player = FindPlayer(save, selection.PlayerId);
+        var count = 0;
+        foreach (var pal in save.Pals)
+        {
+            if (pal is null || !pal.IsOnExpedition)
+                continue;
+            if (MatchesPlayer(save, pal, player))
+                count++;
+        }
+
+        return count;
+    }
+
+    private static bool Matches(
+        LoadedSave save,
+        PalInstance pal,
+        PlayerInstance? player,
+        SourceFilterSelection selection)
+    {
+        var type = pal.Location?.Type ?? LocationType.Custom;
+
+        // Global Palbox and custom containers aren't owned the same way as world
+        // pals. WPF includes them from their own checkboxes, not the player tree.
+        if (type == LocationType.GlobalPalStorage)
+            return selection.IncludeGlobalStoragePals;
+
+        if (type == LocationType.Custom)
+            return selection.IncludeCustomPals;
+
+        if (!MatchesPlayer(save, pal, player))
+            return false;
+
+        if (!selection.IncludeExpeditionPals && pal.IsOnExpedition)
+            return false;
+
+        return type switch
+        {
+            LocationType.Palbox => selection.IncludePalboxPals,
+            LocationType.PlayerParty => selection.IncludePartyPals,
+            LocationType.Base => selection.IncludeBasePals,
+            LocationType.ViewingCage => selection.IncludeCagedPals,
+            LocationType.DimensionalPalStorage => selection.IncludeDimensionalStoragePals,
+            _ => true,
+        };
+    }
+
+    private static bool MatchesPlayer(LoadedSave save, PalInstance pal, PlayerInstance? player)
+    {
+        if (player is null)
+            return true;
+
+        var type = pal.Location?.Type ?? LocationType.Custom;
+        return type switch
+        {
+            LocationType.PlayerParty => SameId(pal.OwnerPlayerId, player.PlayerId),
+            LocationType.Palbox => SameId(pal.OwnerPlayerId, player.PlayerId),
+            LocationType.DimensionalPalStorage =>
+                SameId(pal.Location?.ContainerId, player.DimensionalPalStorageContainerId)
+                || SameId(pal.OwnerPlayerId, player.PlayerId),
+            LocationType.Base => MatchesBase(save, pal, player),
+            LocationType.ViewingCage => MatchesCage(save, pal, player),
+            LocationType.Custom => false,
+            LocationType.GlobalPalStorage => false,
+            _ => SameId(pal.OwnerPlayerId, player.PlayerId),
+        };
+    }
+
+    private static bool MatchesBase(LoadedSave save, PalInstance pal, PlayerInstance player)
+    {
+        var containerIds = BaseContainerIds(save, player);
+        if (containerIds.Count > 0)
+            return pal.Location?.ContainerId is string id && containerIds.Contains(id);
+
+        // A fake or partial save may have no base list. Owner or guild still
+        // lets a player filter hide someone else's workers.
+        return SameId(pal.OwnerPlayerId, player.PlayerId) || SameGuild(save, pal.OwnerPlayerId, player.PlayerId);
+    }
+
+    private static bool MatchesCage(LoadedSave save, PalInstance pal, PlayerInstance player)
+    {
+        var containerIds = CageContainerIds(save, player);
+        if (containerIds.Count > 0)
+            return pal.Location?.ContainerId is string id && containerIds.Contains(id);
+
+        return SameId(pal.OwnerPlayerId, player.PlayerId) || SameGuild(save, pal.OwnerPlayerId, player.PlayerId);
+    }
+
+    private static HashSet<string> BaseContainerIds(LoadedSave save, PlayerInstance player)
+    {
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var basis in GuildBases(save, player))
+        {
+            if (!string.IsNullOrWhiteSpace(basis.Container?.Id))
+                ids.Add(basis.Container.Id);
+        }
+
+        return ids;
+    }
+
+    private static HashSet<string> CageContainerIds(LoadedSave save, PlayerInstance player)
+    {
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var bases = GuildBases(save, player);
+        var baseIds = new HashSet<string>(
+            bases.Select(basis => basis.Id).Where(id => !string.IsNullOrWhiteSpace(id))!,
+            StringComparer.OrdinalIgnoreCase);
+
+        foreach (var basis in bases)
+        {
+            foreach (var cage in basis.ViewingCages ?? [])
+            {
+                if (!string.IsNullOrWhiteSpace(cage.Id))
+                    ids.Add(cage.Id);
+            }
+        }
+
+        foreach (var container in save.PalContainers ?? [])
+        {
+            if (container is ViewingCageContainer cage
+                && !string.IsNullOrWhiteSpace(cage.Id)
+                && cage.BaseId is string baseId
+                && baseIds.Contains(baseId))
+            {
+                ids.Add(cage.Id);
+            }
+        }
+
+        return ids;
+    }
+
+    private static List<BaseInstance> GuildBases(LoadedSave save, PlayerInstance player)
+    {
+        var guildId = GuildIdOf(save, player.PlayerId);
+        if (string.IsNullOrWhiteSpace(guildId))
+            return [];
+
+        return (save.Bases ?? [])
+            .Where(basis => basis is not null && SameId(basis.OwnerGuildId, guildId))
+            .ToList();
+    }
+
+    private static bool SameGuild(LoadedSave save, string? ownerPlayerId, string? playerId)
+    {
+        var ownerGuild = GuildIdOf(save, ownerPlayerId);
+        var playerGuild = GuildIdOf(save, playerId);
+        return !string.IsNullOrWhiteSpace(ownerGuild)
+            && SameId(ownerGuild, playerGuild);
+    }
+
+    private static string? GuildIdOf(LoadedSave save, string? playerId)
+    {
+        if (string.IsNullOrWhiteSpace(playerId))
+            return null;
+
+        foreach (var guild in save.Guilds ?? [])
+        {
+            if (guild?.MemberIds is null)
+                continue;
+            if (guild.MemberIds.Any(id => SameId(id, playerId)))
+                return guild.Id;
+        }
+
+        return null;
+    }
+
+    private static PlayerInstance? FindPlayer(LoadedSave save, string? playerId)
+    {
+        if (string.IsNullOrWhiteSpace(playerId))
+            return null;
+
+        return (save.Players ?? []).FirstOrDefault(player => player is not null && SameId(player.PlayerId, playerId));
+    }
+
+    private static bool SameId(string? left, string? right) =>
+        !string.IsNullOrWhiteSpace(left)
+        && !string.IsNullOrWhiteSpace(right)
+        && string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+}

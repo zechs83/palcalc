@@ -16,6 +16,9 @@ public partial class LoadSaveViewModel : ViewModelBase
     private List<PalInstance> _pals = [];
     // PlayerId to display name, so the breeding tree can say "Owned by …".
     private Dictionary<string, string> _ownerNames = new(StringComparer.OrdinalIgnoreCase);
+    // Filters reads this snapshot for players, bases, and containers. Replacing
+    // it (instead of mutating) keeps a search that already copied pals stable.
+    private LoadedSave? _currentSave;
     // int.MinValue so the first real size always counts as a change, even if it is 6×5.
     private int _appliedPalboxWidth = int.MinValue;
     private int _appliedPalboxHeight = int.MinValue;
@@ -31,6 +34,28 @@ public partial class LoadSaveViewModel : ViewModelBase
     }
 
     public GameSettingsViewModel GameSettings { get; }
+
+    /// <summary>
+    /// Shared source filters. The Load save tab binds the player picker here so
+    /// the Filters tab and Solve see the same included pals.
+    /// </summary>
+    public FiltersViewModel? Filters { get; private set; }
+
+    /// <summary>
+    /// Game Settings starts collapsed so the save path and pal list stay in view.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool GameSettingsExpanded { get; set; }
+
+    /// <summary>
+    /// Lets the window share one <see cref="FiltersViewModel"/> with this screen.
+    /// </summary>
+    public void AttachFilters(FiltersViewModel filters)
+    {
+        ArgumentNullException.ThrowIfNull(filters);
+        Filters = filters;
+        OnPropertyChanged(nameof(Filters));
+    }
 
     [ObservableProperty]
     public partial string SavePath { get; set; } = "";
@@ -87,6 +112,12 @@ public partial class LoadSaveViewModel : ViewModelBase
     /// <see cref="FilteredPals"/> only, so it can't hide a parent from the solver.
     /// </summary>
     public IReadOnlyList<PalInstance> Pals => _pals;
+
+    /// <summary>
+    /// The last successful load, including players, guilds, bases, and containers.
+    /// Null when nothing is loaded.
+    /// </summary>
+    public LoadedSave? CurrentSave => _currentSave;
 
     /// <summary>
     /// Names for pal owners in the loaded save. Empty until a save loads.
@@ -223,11 +254,13 @@ public partial class LoadSaveViewModel : ViewModelBase
             .ThenByDescending(row => row.Level));
 
         _pals = (save.Pals ?? []).Where(pal => pal is not null).ToList();
+        _currentSave = save;
         _ownerNames = players
             .Where(player => !string.IsNullOrWhiteSpace(player.PlayerId) && !string.IsNullOrWhiteSpace(player.Name))
             .GroupBy(player => player.PlayerId, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key, group => group.First().Name, StringComparer.OrdinalIgnoreCase);
         OnPropertyChanged(nameof(Pals));
+        OnPropertyChanged(nameof(CurrentSave));
         OnPropertyChanged(nameof(OwnerNames));
 
         // Set this before the filter so an empty save still counts as loaded.
@@ -240,8 +273,10 @@ public partial class LoadSaveViewModel : ViewModelBase
         // Drop the model list before HasSave flips, but tell listeners after the
         // counts are cleared so they don't read a half-reset save.
         _pals = [];
+        _currentSave = null;
         _ownerNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         OnPropertyChanged(nameof(OwnerNames));
+        OnPropertyChanged(nameof(CurrentSave));
         HasSave = false;
         WorldName = "";
         WorldFolder = "";

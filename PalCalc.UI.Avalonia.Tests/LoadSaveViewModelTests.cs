@@ -8,6 +8,14 @@ namespace PalCalc.UI.Avalonia.Tests;
 public class LoadSaveViewModelTests
 {
     [TestMethod]
+    public void GameSettings_StartsCollapsed()
+    {
+        var vm = NewViewModel(new FakeSaveLoadService());
+
+        Assert.IsFalse(vm.GameSettingsExpanded);
+    }
+
+    [TestMethod]
     public void CanLoad_RequiresAPathAndAFreeWindow()
     {
         var vm = NewViewModel(new FakeSaveLoadService());

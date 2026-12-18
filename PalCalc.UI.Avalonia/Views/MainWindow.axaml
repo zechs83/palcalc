@@ -14,12 +14,15 @@
 
     <!-- Tabs keep each screen full width. Side by side is cramped at the minimum window size.
          1280×720 is the size we lay the tabs out for; 900×600 is as small as the text still fits.
-         Target, Solve, and Breeding tree stay hidden until a save loads. SelectedIndex is on
-         the view model so a failed load can put the window back on Load save instead of a tab
-         that vanished. -->
+         Filters, Target, Solve, and Breeding tree stay hidden until a save loads. SelectedIndex
+         is on the view model so a failed load can put the window back on Load save instead of a
+         tab that vanished. -->
     <TabControl Margin="16,12,16,16" SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}">
         <TabItem Header="Load save">
             <views:LoadSaveView DataContext="{Binding LoadSave}"/>
+        </TabItem>
+        <TabItem Header="Filters" IsVisible="{Binding HasLoadedSave}">
+            <views:FiltersView DataContext="{Binding Filters}"/>
         </TabItem>
         <TabItem Header="Target" IsVisible="{Binding HasLoadedSave}">
             <views:TargetSelectionView DataContext="{Binding Target}"/>

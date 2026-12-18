@@ -8,13 +8,14 @@ namespace PalCalc.UI.Avalonia.Tests;
 public class MainWindowViewModelTests
 {
     [TestMethod]
-    public void Startup_HidesTargetAndSolve()
+    public void Startup_HidesFiltersTargetAndSolve()
     {
         var window = NewWindow(out var load);
 
         Assert.IsFalse(load.HasSave);
         Assert.IsFalse(window.HasLoadedSave);
         Assert.AreEqual(0, window.SelectedTabIndex);
+        Assert.IsFalse(load.GameSettingsExpanded);
     }
 
     [TestMethod]
@@ -22,10 +23,13 @@ public class MainWindowViewModelTests
     {
         var window = NewWindow(out _);
 
-        window.SelectedTabIndex = 1;
+        window.SelectedTabIndex = MainWindowViewModel.FiltersTab;
         Assert.AreEqual(0, window.SelectedTabIndex);
 
-        window.SelectedTabIndex = 2;
+        window.SelectedTabIndex = MainWindowViewModel.TargetTab;
+        Assert.AreEqual(0, window.SelectedTabIndex);
+
+        window.SelectedTabIndex = MainWindowViewModel.SolveTab;
         Assert.AreEqual(0, window.SelectedTabIndex);
 
         window.SelectedTabIndex = MainWindowViewModel.BreedingTreeTab;
@@ -44,10 +48,12 @@ public class MainWindowViewModelTests
         await load.LoadCommand.ExecuteAsync(null);
 
         Assert.IsTrue(window.HasLoadedSave);
-        window.SelectedTabIndex = 2;
-        Assert.AreEqual(2, window.SelectedTabIndex);
-        window.SelectedTabIndex = 1;
-        Assert.AreEqual(1, window.SelectedTabIndex);
+        window.SelectedTabIndex = MainWindowViewModel.FiltersTab;
+        Assert.AreEqual(MainWindowViewModel.FiltersTab, window.SelectedTabIndex);
+        window.SelectedTabIndex = MainWindowViewModel.SolveTab;
+        Assert.AreEqual(MainWindowViewModel.SolveTab, window.SelectedTabIndex);
+        window.SelectedTabIndex = MainWindowViewModel.TargetTab;
+        Assert.AreEqual(MainWindowViewModel.TargetTab, window.SelectedTabIndex);
         window.ShowBreedingTree();
         Assert.AreEqual(MainWindowViewModel.BreedingTreeTab, window.SelectedTabIndex);
     }
@@ -81,7 +87,7 @@ public class MainWindowViewModelTests
         Assert.IsFalse(load.HasSave);
         Assert.IsFalse(window.HasLoadedSave);
         Assert.AreEqual(0, window.SelectedTabIndex);
-        window.SelectedTabIndex = 2;
+        window.SelectedTabIndex = MainWindowViewModel.SolveTab;
         Assert.AreEqual(0, window.SelectedTabIndex);
     }
 
@@ -94,7 +100,7 @@ public class MainWindowViewModelTests
         var window = NewWindow(out var load, saves);
         load.SavePath = "/saves/user/world";
         await load.LoadCommand.ExecuteAsync(null);
-        window.SelectedTabIndex = 2;
+        window.SelectedTabIndex = MainWindowViewModel.SolveTab;
         Assert.IsTrue(window.HasLoadedSave);
 
         saves.Result = null;
@@ -110,7 +116,7 @@ public class MainWindowViewModelTests
         // The previous save is cleared at the start of the read. The tabs stay up
         // until that read fails, so the window isn't blank in the meantime.
         Assert.IsTrue(window.HasLoadedSave);
-        Assert.AreEqual(2, window.SelectedTabIndex);
+        Assert.AreEqual(MainWindowViewModel.SolveTab, window.SelectedTabIndex);
 
         release.Set();
         await task;
