@@ -4,18 +4,29 @@ namespace PalCalc.UI.Avalonia.Services;
 
 /// <summary>
 /// Which owned pals the solver may use. Defaults match a new WPF window:
-/// every player, every container PalCalc.UI can toggle, and pals on expedition.
-/// Palbox, party, and Dimensional Pal Storage stay on unless a player filter
-/// hides them, same as the WPF player tree.
+/// every guild and player, every container PalCalc.UI can toggle, and pals on
+/// expedition. Palbox, party, and Dimensional Pal Storage stay on unless the
+/// guild/player tree hides them.
 /// </summary>
 public sealed class SourceFilterSelection
 {
     /// <summary>
-    /// Null or empty means every player, including pals with no owner.
-    /// A player id keeps that player's party, Palbox, and Dimensional Pal Storage,
-    /// plus base and viewing-cage pals that belong to the player's guild.
+    /// True when every player is checked, including pals with no owner.
     /// </summary>
-    public string? PlayerId { get; init; }
+    public bool IncludeAllPlayers { get; init; } = true;
+
+    /// <summary>
+    /// Players whose party, Palbox, and Dimensional Pal Storage pals stay in,
+    /// plus base and viewing-cage pals that belong to that player's guild.
+    /// Used when a guild is only partly checked.
+    /// </summary>
+    public IReadOnlyCollection<string> SelectedPlayerIds { get; init; } = [];
+
+    /// <summary>
+    /// Guilds whose checkbox is fully on. Those pals match by the owner's guild,
+    /// the same way PalCalc.UI's guild tree node does.
+    /// </summary>
+    public IReadOnlyCollection<string> FullySelectedGuildIds { get; init; } = [];
 
     public bool IncludePalboxPals { get; init; } = true;
 
@@ -35,7 +46,7 @@ public sealed class SourceFilterSelection
 }
 
 /// <summary>
-/// Applies the player and container filters the same way PalCalc.UI's
+/// Applies the guild/player and container filters the same way PalCalc.UI's
 /// PalSourceViewModel and player tree do, using the lists SaveReader already filled.
 /// </summary>
 public static class SourcePalFilter
@@ -46,17 +57,34 @@ public static class SourcePalFilter
         if (save?.Pals is null)
             return [];
 
-        var player = FindPlayer(save, selection.PlayerId);
         var included = new List<PalInstance>();
         foreach (var pal in save.Pals)
         {
             if (pal is null)
                 continue;
-            if (Matches(save, pal, player, selection))
+            if (Matches(save, pal, selection))
                 included.Add(pal);
         }
 
         return included;
+    }
+
+    /// <summary>
+    /// Guild/player match only. The Load save list uses this so container toggles
+    /// on the Filters tab don't hide pals from the save browser.
+    /// </summary>
+    public static bool MatchesGuildOrPlayer(LoadedSave? save, PalInstance pal, SourceFilterSelection selection)
+    {
+        ArgumentNullException.ThrowIfNull(pal);
+        ArgumentNullException.ThrowIfNull(selection);
+        if (save is null)
+            return true;
+
+        var type = pal.Location?.Type ?? LocationType.Custom;
+        if (type is LocationType.GlobalPalStorage or LocationType.Custom)
+            return true;
+
+        return MatchesGuildOrPlayerCore(save, pal, selection);
     }
 
     public static int CountIn(LoadedSave? save, SourceFilterSelection selection, LocationType type)
@@ -65,15 +93,14 @@ public static class SourcePalFilter
         if (save?.Pals is null)
             return 0;
 
-        var player = FindPlayer(save, selection.PlayerId);
         var count = 0;
         foreach (var pal in save.Pals)
         {
             if (pal?.Location?.Type != type)
                 continue;
-            // Count uses the player filter only, so a turned-off container still
-            // shows how many pals that checkbox would add back.
-            if (MatchesPlayer(save, pal, player))
+            // Count uses the guild/player filter only, so a turned-off container
+            // still shows how many pals that checkbox would add back.
+            if (MatchesGuildOrPlayer(save, pal, selection))
                 count++;
         }
 
@@ -86,24 +113,19 @@ public static class SourcePalFilter
         if (save?.Pals is null)
             return 0;
 
-        var player = FindPlayer(save, selection.PlayerId);
         var count = 0;
         foreach (var pal in save.Pals)
         {
             if (pal is null || !pal.IsOnExpedition)
                 continue;
-            if (MatchesPlayer(save, pal, player))
+            if (MatchesGuildOrPlayer(save, pal, selection))
                 count++;
         }
 
         return count;
     }
 
-    private static bool Matches(
-        LoadedSave save,
-        PalInstance pal,
-        PlayerInstance? player,
-        SourceFilterSelection selection)
+    private static bool Matches(LoadedSave save, PalInstance pal, SourceFilterSelection selection)
     {
         var type = pal.Location?.Type ?? LocationType.Custom;
 
@@ -115,7 +137,7 @@ public static class SourcePalFilter
         if (type == LocationType.Custom)
             return selection.IncludeCustomPals;
 
-        if (!MatchesPlayer(save, pal, player))
+        if (!MatchesGuildOrPlayerCore(save, pal, selection))
             return false;
 
         if (!selection.IncludeExpeditionPals && pal.IsOnExpedition)
@@ -132,11 +154,30 @@ public static class SourcePalFilter
         };
     }
 
-    private static bool MatchesPlayer(LoadedSave save, PalInstance pal, PlayerInstance? player)
+    private static bool MatchesGuildOrPlayerCore(LoadedSave save, PalInstance pal, SourceFilterSelection selection)
     {
-        if (player is null)
+        if (selection.IncludeAllPlayers)
             return true;
 
+        var ownerGuild = GuildIdOf(save, pal.OwnerPlayerId);
+        if (!string.IsNullOrWhiteSpace(ownerGuild)
+            && selection.FullySelectedGuildIds.Any(id => SameId(id, ownerGuild)))
+        {
+            return true;
+        }
+
+        foreach (var playerId in selection.SelectedPlayerIds)
+        {
+            var player = FindPlayer(save, playerId);
+            if (player is not null && MatchesPlayer(save, pal, player))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool MatchesPlayer(LoadedSave save, PalInstance pal, PlayerInstance player)
+    {
         var type = pal.Location?.Type ?? LocationType.Custom;
         return type switch
         {

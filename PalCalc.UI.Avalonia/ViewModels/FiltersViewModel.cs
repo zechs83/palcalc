@@ -7,10 +7,10 @@ using PalCalc.UI.Avalonia.Services;
 namespace PalCalc.UI.Avalonia.ViewModels;
 
 /// <summary>
-/// Player, container, wild-parent, and bred-parent filters. The Load save tab
-/// binds the player picker, the Filters tab binds the rest, and Solve reads
-/// <see cref="SourcePals"/> plus the two pal lists. PR #8 can bind this same
-/// object on the all-in-one Breeding tree workspace.
+/// Guild/player, container, wild-parent, and bred-parent filters. The Load save
+/// tab binds the guild tree, the Filters tab binds the same tree plus containers
+/// and pal lists, and Solve reads <see cref="SourcePals"/>. PR #8 can bind this
+/// same object on the all-in-one Breeding tree workspace.
 /// </summary>
 public partial class FiltersViewModel : ViewModelBase
 {
@@ -18,7 +18,7 @@ public partial class FiltersViewModel : ViewModelBase
     private readonly List<SourceContainerOption> _containers;
     private List<PalInstance> _sourcePals = [];
     private bool _ready;
-    private bool _rewritingPlayers;
+    private bool _rewritingTree;
 
     public FiltersViewModel(LoadSaveViewModel loadSave, PalDB db)
     {
@@ -39,14 +39,11 @@ public partial class FiltersViewModel : ViewModelBase
             new("cages", "Viewing cages", "Pals sitting in viewing cages.", true, LocationType.ViewingCage, OnContainerEdited),
             new("dps", "Dimensional Pal Storage", "Pals in Dimensional Pal Storage.", true, LocationType.DimensionalPalStorage, OnContainerEdited),
             new("gps", "Global Palbox", "Pals in Global Pal Storage, which can come from another world.", true, LocationType.GlobalPalStorage, OnContainerEdited),
-            new("custom", "Custom containers", "Pals PalCalc keeps outside the save. This window has none yet.", true, LocationType.Custom, OnContainerEdited),
+            new("custom", "Custom containers", "Pals kept outside the save. This window has none yet.", true, LocationType.Custom, OnContainerEdited),
             new("expedition", "Expedition", "Pals currently away on an expedition.", true, null, OnContainerEdited),
         ];
         foreach (var container in _containers)
             Containers.Add(container);
-
-        PlayerChoices.Add(PlayerFilterChoice.AllPlayers);
-        SelectedPlayer = PlayerFilterChoice.AllPlayers;
 
         _loadSave.PropertyChanged += (_, args) =>
         {
@@ -72,18 +69,15 @@ public partial class FiltersViewModel : ViewModelBase
 
     public PalAllowListViewModel BredPals { get; }
 
-    public ObservableCollection<PlayerFilterChoice> PlayerChoices { get; } = [];
+    public ObservableCollection<GuildFilterNode> Guilds { get; } = [];
 
     public ObservableCollection<SourceContainerOption> Containers { get; } = [];
 
     /// <summary>
-    /// Owned pals that survive the player and container filters. Solve passes
-    /// this list to BreedingSolver instead of every pal in the save.
+    /// Owned pals that survive the guild/player and container filters. Solve
+    /// passes this list to BreedingSolver instead of every pal in the save.
     /// </summary>
     public IReadOnlyList<PalInstance> SourcePals => _sourcePals;
-
-    [ObservableProperty]
-    public partial PlayerFilterChoice? SelectedPlayer { get; set; }
 
     [ObservableProperty]
     public partial string IncludedSummary { get; private set; } = "";
@@ -109,9 +103,21 @@ public partial class FiltersViewModel : ViewModelBase
     {
         bool Included(string key) => _containers.First(container => container.Key == key).IsIncluded;
 
+        var players = Guilds.SelectMany(guild => guild.Players).ToList();
+        var selectedPlayers = players
+            .Where(player => player.IsChecked && !string.IsNullOrWhiteSpace(player.PlayerId))
+            .Select(player => player.PlayerId)
+            .ToList();
+        var fullGuilds = Guilds
+            .Where(guild => guild.IsFullyChecked && !string.IsNullOrWhiteSpace(guild.GuildId))
+            .Select(guild => guild.GuildId)
+            .ToList();
+
         return new SourceFilterSelection
         {
-            PlayerId = SelectedPlayer?.PlayerId,
+            IncludeAllPlayers = players.Count == 0 || players.All(player => player.IsChecked),
+            SelectedPlayerIds = selectedPlayers,
+            FullySelectedGuildIds = fullGuilds,
             IncludePalboxPals = Included("palbox"),
             IncludePartyPals = Included("party"),
             IncludeBasePals = Included("base"),
@@ -123,12 +129,24 @@ public partial class FiltersViewModel : ViewModelBase
         };
     }
 
+    /// <summary>
+    /// Whether the Load save pal list should show this pal under the current
+    /// guild/player checks. Container toggles stay on the Filters tab.
+    /// </summary>
+    public bool IncludesInPalList(PalInstance pal)
+    {
+        ArgumentNullException.ThrowIfNull(pal);
+        return SourcePalFilter.MatchesGuildOrPlayer(_loadSave.CurrentSave, pal, CurrentSelection());
+    }
+
     public string Stamp()
     {
         var selection = CurrentSelection();
         return string.Join(
             "|",
-            selection.PlayerId ?? "all",
+            selection.IncludeAllPlayers,
+            string.Join(",", selection.SelectedPlayerIds.OrderBy(id => id, StringComparer.OrdinalIgnoreCase)),
+            string.Join(",", selection.FullySelectedGuildIds.OrderBy(id => id, StringComparer.OrdinalIgnoreCase)),
             selection.IncludePalboxPals,
             selection.IncludePartyPals,
             selection.IncludeBasePals,
@@ -141,58 +159,99 @@ public partial class FiltersViewModel : ViewModelBase
             BredPals.Stamp());
     }
 
-    partial void OnSelectedPlayerChanged(PlayerFilterChoice? value)
-    {
-        if (!_ready || _rewritingPlayers)
-            return;
-
-        if (value is null)
-        {
-            _rewritingPlayers = true;
-            SelectedPlayer = PlayerChoices.FirstOrDefault() ?? PlayerFilterChoice.AllPlayers;
-            _rewritingPlayers = false;
-        }
-
-        RecomputeSources();
-        Publish();
-    }
-
     private void ReloadFromSave()
     {
         HasSave = _loadSave.HasSave;
-        RebuildPlayers();
+        RebuildGuilds();
         RecomputeSources();
         Publish();
     }
 
-    private void RebuildPlayers()
+    private void RebuildGuilds()
     {
-        var previousId = SelectedPlayer?.PlayerId;
-        _rewritingPlayers = true;
-        PlayerChoices.Clear();
-        PlayerChoices.Add(PlayerFilterChoice.AllPlayers);
+        var previouslyChecked = Guilds
+            .SelectMany(guild => guild.Players)
+            .Where(player => player.IsChecked && !string.IsNullOrWhiteSpace(player.PlayerId))
+            .Select(player => player.PlayerId)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var hadTree = Guilds.Count > 0;
+
+        _rewritingTree = true;
+        Guilds.Clear();
 
         var save = _loadSave.CurrentSave;
         if (save is not null)
         {
-            foreach (var player in save.Players
-                .Where(player => player is not null)
-                .OrderBy(player => player.Name ?? "", StringComparer.OrdinalIgnoreCase)
-                .ThenBy(player => player.PlayerId ?? "", StringComparer.OrdinalIgnoreCase))
+            var playersById = (save.Players ?? [])
+                .Where(player => player is not null && !string.IsNullOrWhiteSpace(player.PlayerId))
+                .GroupBy(player => player.PlayerId, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+
+            var placed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var guild in (save.Guilds ?? [])
+                .Where(guild => guild is not null)
+                .OrderBy(guild => GuildSortName(guild), StringComparer.OrdinalIgnoreCase))
             {
-                PlayerChoices.Add(new PlayerFilterChoice(player.PlayerId, PlayerLabel(player)));
+                var members = (guild.MemberIds ?? [])
+                    .Where(id => !string.IsNullOrWhiteSpace(id) && playersById.ContainsKey(id))
+                    .Select(id => playersById[id])
+                    .OrderBy(player => player.Name ?? "", StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(player => player.PlayerId ?? "", StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                if (members.Count == 0)
+                    continue;
+
+                Guilds.Add(MakeGuild(guild, members, previouslyChecked, hadTree));
+                foreach (var member in members)
+                    placed.Add(member.PlayerId);
+            }
+
+            // Players the reader didn't put in a guild still need a checkbox.
+            var leftover = playersById.Values
+                .Where(player => !placed.Contains(player.PlayerId))
+                .OrderBy(player => player.Name ?? "", StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (leftover.Count > 0)
+            {
+                var orphanGuild = new GuildInstance
+                {
+                    Id = "__UNKNOWN_ID__",
+                    InternalName = "__NO_GUILD__",
+                    Name = "(No Guild)",
+                    MemberIds = leftover.Select(player => player.PlayerId).ToList(),
+                };
+                Guilds.Add(MakeGuild(orphanGuild, leftover, previouslyChecked, hadTree));
             }
         }
 
-        // A reload starts from All players so a single-player save needs no extra click.
-        // If the same world still has the previously chosen player, keep that choice
-        // only when the id is still present; otherwise fall back to everyone.
-        SelectedPlayer = PlayerChoices.FirstOrDefault(choice =>
-                !choice.IsAllPlayers
-                && previousId is not null
-                && string.Equals(choice.PlayerId, previousId, StringComparison.OrdinalIgnoreCase))
-            ?? PlayerFilterChoice.AllPlayers;
-        _rewritingPlayers = false;
+        _rewritingTree = false;
+    }
+
+    private GuildFilterNode MakeGuild(
+        GuildInstance guild,
+        IReadOnlyList<PlayerInstance> members,
+        HashSet<string> previouslyChecked,
+        bool hadTree)
+    {
+        var nodes = members.Select(player =>
+        {
+            var node = new PlayerFilterNode(player, OnTreeEdited);
+            // A new save starts with every player checked. A rebuild of the same
+            // tree keeps the boxes the user already set.
+            if (hadTree && !previouslyChecked.Contains(player.PlayerId))
+                node.SetCheckedQuietly(false);
+            return node;
+        });
+        return new GuildFilterNode(guild, nodes, OnTreeEdited);
+    }
+
+    private void OnTreeEdited()
+    {
+        if (!_ready || _rewritingTree)
+            return;
+
+        RecomputeSources();
+        Publish();
     }
 
     private void OnContainerEdited()
@@ -223,7 +282,7 @@ public partial class FiltersViewModel : ViewModelBase
         if (!_loadSave.HasSave)
         {
             IncludedSummary = "Load a save to choose which pals the solver may use.";
-            PlayerHelp = "After a save loads, pick All players or one player from that world.";
+            PlayerHelp = "After a save loads, check the guilds and players whose pals should be included.";
         }
         else if (total == 0)
         {
@@ -247,9 +306,9 @@ public partial class FiltersViewModel : ViewModelBase
     {
         var players = save?.Players?.Count ?? 0;
         if (players <= 1)
-            return "This save has one player, so All players already includes every owned pal.";
+            return "This save has one player, so every guild and player starts checked.";
 
-        return "Pick All players, or one player, to choose whose pals the solver may use. Base pals follow that player's guild.";
+        return "Check a guild to include every player in it, or pick any combination of players. Base pals follow the guild.";
     }
 
     private void Publish()
@@ -260,13 +319,13 @@ public partial class FiltersViewModel : ViewModelBase
         SettingsChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private static string PlayerLabel(PlayerInstance player)
+    private static string GuildSortName(GuildInstance guild)
     {
-        if (!string.IsNullOrWhiteSpace(player.Name))
-            return player.Name.Trim();
-        if (!string.IsNullOrWhiteSpace(player.PlayerId))
-            return player.PlayerId;
-        return "Unnamed player";
+        if (guild.InternalName == "__NO_GUILD__" || guild.Id == "__UNKNOWN_ID__")
+            return "\uFFFF";
+        if (!string.IsNullOrWhiteSpace(guild.Name))
+            return guild.Name;
+        return guild.InternalName ?? "";
     }
 
     private static string Plural(int count, string word) => count == 1 ? word : word + "s";

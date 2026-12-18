@@ -53,7 +53,7 @@
                                ToolTip.Tip="How many wild catches a path may add. 0 uses only pals you already own."/>
                     <TextBox Text="{Binding Settings.MaxWildPalsText, Mode=TwoWay}"
                              AutomationProperties.Name="Max wild pals"/>
-                    <TextBlock Classes="muted" Text="0 to 15. Default 1."/>
+                    <TextBlock Classes="muted" Text="0 to 15. Default 0."/>
                 </StackPanel>
                 <StackPanel Grid.Column="2" Spacing="4">
                     <TextBlock Text="Max solver steps"
@@ -95,7 +95,7 @@
                               IsChecked="{Binding Settings.AllowSpecialCakesForPassives, Mode=TwoWay}"
                               ToolTip.Tip="When this is off, Special Cakes are only used to inherit several attacks. When it is on, cakes can also lock in four passives, and the search checks many more pairs."
                               AutomationProperties.Name="Allow special cakes for passives"/>
-                    <TextBlock Classes="muted" Text="Off by default, matching PalCalc."/>
+                    <TextBlock Classes="muted" Text="Off by default."/>
                 </StackPanel>
             </Grid>
 

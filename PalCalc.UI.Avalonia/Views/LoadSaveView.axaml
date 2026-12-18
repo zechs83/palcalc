@@ -103,25 +103,35 @@
                 </StackPanel>
             </Border>
 
-            <!-- Player filter sits with the loaded save. All players is the default, so a
-                 single-player world needs no extra click. The same Filters object is on the
-                 Filters tab and on Solve. -->
-            <Border Classes="card" IsVisible="{Binding HasSave}">
+            <!-- Guild and player checks sit with the loaded save. Every box starts
+                 checked, so a single-player world needs no extra click. The same
+                 Filters object is on the Filters tab and on Solve. -->
+            <Border Classes="card" IsVisible="{Binding HasSave}" IsEnabled="{Binding Filters.IsEditingEnabled}">
                 <StackPanel Spacing="8">
-                    <TextBlock Classes="section" Text="Player filter"/>
+                    <TextBlock Classes="section" Text="Guilds and players"/>
                     <TextBlock Classes="muted" Text="{Binding Filters.PlayerHelp}"/>
-                    <ComboBox ItemsSource="{Binding Filters.PlayerChoices}"
-                              SelectedItem="{Binding Filters.SelectedPlayer, Mode=TwoWay}"
-                              IsEnabled="{Binding Filters.IsEditingEnabled}"
-                              MinWidth="240"
-                              HorizontalAlignment="Left"
-                              AutomationProperties.Name="Player filter">
-                        <ComboBox.ItemTemplate>
-                            <DataTemplate x:DataType="vm:PlayerFilterChoice">
-                                <TextBlock Text="{Binding Label}"/>
+                    <ItemsControl ItemsSource="{Binding Filters.Guilds}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:GuildFilterNode">
+                                <StackPanel Margin="0,4,0,8" Spacing="2">
+                                    <CheckBox IsThreeState="True"
+                                              IsChecked="{Binding IsChecked, Mode=TwoWay}"
+                                              Content="{Binding Label}"
+                                              AutomationProperties.Name="{Binding Label}"/>
+                                    <ItemsControl ItemsSource="{Binding Players}" Margin="22,0,0,0">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:PlayerFilterNode">
+                                                <CheckBox Margin="0,2"
+                                                          IsChecked="{Binding IsChecked, Mode=TwoWay}"
+                                                          Content="{Binding Label}"
+                                                          AutomationProperties.Name="{Binding Label}"/>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
                             </DataTemplate>
-                        </ComboBox.ItemTemplate>
-                    </ComboBox>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                     <TextBlock Text="{Binding Filters.IncludedSummary}" TextWrapping="Wrap"/>
                 </StackPanel>
             </Border>
@@ -135,7 +145,7 @@
 
         <StackPanel Spacing="8" IsVisible="{Binding HasSave}">
                 <TextBox Text="{Binding SearchText, Mode=TwoWay}"
-                         PlaceholderText="Filter by species, nickname, skill, gender, or location"
+                         PlaceholderText="Filter by species, nickname, skill, gender, owner, or location"
                          IsEnabled="{Binding CanFilter}"
                          AutomationProperties.Name="Filter pals"/>
                 <TextBlock Text="{Binding ListStatus}" Classes="muted"/>
@@ -144,7 +154,7 @@
                      The header's extra right padding leaves room for the list scrollbar. -->
                 <Border Padding="12,8,26,8" BorderThickness="0,0,0,1"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
-                        <Grid ColumnDefinitions="160,140,76,44,2*,48,48,48,2*">
+                        <Grid ColumnDefinitions="140,120,70,40,2*,48,48,48,120,2*">
                             <TextBlock Classes="colHead" Text="Species"/>
                             <TextBlock Grid.Column="1" Classes="colHead" Text="Nickname"/>
                             <TextBlock Grid.Column="2" Classes="colHead" Text="Gender"/>
@@ -153,7 +163,8 @@
                             <TextBlock Grid.Column="5" Classes="colHead" Text="HP" ToolTip.Tip="HP IV"/>
                             <TextBlock Grid.Column="6" Classes="colHead" Text="Atk" ToolTip.Tip="Attack IV"/>
                             <TextBlock Grid.Column="7" Classes="colHead" Text="Def" ToolTip.Tip="Defense IV"/>
-                            <TextBlock Grid.Column="8" Classes="colHead" Text="Location"/>
+                            <TextBlock Grid.Column="8" Classes="colHead" Text="Owner"/>
+                            <TextBlock Grid.Column="9" Classes="colHead" Text="Location"/>
                         </Grid>
                 </Border>
 
@@ -168,7 +179,7 @@
                         </ListBox.Styles>
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="vm:PalRowViewModel">
-                                <Grid ColumnDefinitions="160,140,76,44,2*,48,48,48,2*">
+                                <Grid ColumnDefinitions="140,120,70,40,2*,48,48,48,120,2*">
                                     <TextBlock Text="{Binding Species}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Species}"/>
                                     <TextBlock Grid.Column="1" Text="{Binding Nickname}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Nickname}"/>
                                     <TextBlock Grid.Column="2" Text="{Binding Gender}"/>
@@ -177,7 +188,8 @@
                                     <TextBlock Grid.Column="5" Text="{Binding Hp}"/>
                                     <TextBlock Grid.Column="6" Text="{Binding Attack}"/>
                                     <TextBlock Grid.Column="7" Text="{Binding Defense}"/>
-                                    <TextBlock Grid.Column="8" Text="{Binding Location}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Location}"/>
+                                    <TextBlock Grid.Column="8" Text="{Binding Owner}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Owner}"/>
+                                    <TextBlock Grid.Column="9" Text="{Binding Location}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Location}"/>
                                 </Grid>
                             </DataTemplate>
                         </ListBox.ItemTemplate>

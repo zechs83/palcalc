@@ -76,7 +76,7 @@ public class SolverResultsViewModelTests
         harness.Vm.MaxWildPalsText = "16";
         Assert.IsFalse(harness.Vm.SettingsAreValid);
 
-        harness.Vm.MaxWildPalsText = "1";
+        harness.Vm.MaxWildPalsText = "0";
         harness.Vm.MaxThreadsText = (harness.Vm.ProcessorCount + 1).ToString();
         Assert.IsFalse(harness.Vm.SettingsAreValid);
 

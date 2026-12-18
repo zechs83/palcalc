@@ -49,7 +49,9 @@ public static class SolverSettingsFactory
     // A fresh WPF SolverControlsViewModel starts here. Threads of 0 means "all cores"
     // once BreedingSolverSettings sees it, which is also what the CLI passes.
     public const int DefaultMaxBreedingSteps = 6;
-    public const int DefaultMaxWildPals = 1;
+    // WPF SolverControlsViewModel starts at 1. This window starts at 0 so a first
+    // search uses only pals already in the save.
+    public const int DefaultMaxWildPals = 0;
     public const int DefaultMaxInputIrrelevantPassives = 2;
     public const int DefaultMaxBredIrrelevantPassives = 1;
     // SerializableSolverSettings stores 20. A new WPF window copies that file.

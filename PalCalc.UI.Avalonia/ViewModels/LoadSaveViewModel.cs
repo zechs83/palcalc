@@ -36,7 +36,7 @@ public partial class LoadSaveViewModel : ViewModelBase
     public GameSettingsViewModel GameSettings { get; }
 
     /// <summary>
-    /// Shared source filters. The Load save tab binds the player picker here so
+    /// Shared source filters. The Load save tab binds the guild/player tree here so
     /// the Filters tab and Solve see the same included pals.
     /// </summary>
     public FiltersViewModel? Filters { get; private set; }
@@ -53,9 +53,16 @@ public partial class LoadSaveViewModel : ViewModelBase
     public void AttachFilters(FiltersViewModel filters)
     {
         ArgumentNullException.ThrowIfNull(filters);
+        if (Filters is not null)
+            Filters.SettingsChanged -= OnFiltersChanged;
+
         Filters = filters;
+        Filters.SettingsChanged += OnFiltersChanged;
         OnPropertyChanged(nameof(Filters));
+        RefreshFilter();
     }
+
+    private void OnFiltersChanged(object? sender, EventArgs args) => RefreshFilter();
 
     [ObservableProperty]
     public partial string SavePath { get; set; } = "";
@@ -108,8 +115,9 @@ public partial class LoadSaveViewModel : ViewModelBase
     public ObservableCollection<PalRowViewModel> FilteredPals { get; } = [];
 
     /// <summary>
-    /// Pals from the loaded save, in save order. The search box filters
-    /// <see cref="FilteredPals"/> only, so it can't hide a parent from the solver.
+    /// Pals from the loaded save, in save order. The search box and the
+    /// guild/player checks filter <see cref="FilteredPals"/>. Solve reads
+    /// <see cref="FiltersViewModel.SourcePals"/>, which also applies container toggles.
     /// </summary>
     public IReadOnlyList<PalInstance> Pals => _pals;
 
@@ -248,7 +256,7 @@ public partial class LoadSaveViewModel : ViewModelBase
         RememberPalbox(settings);
         _allPals.Clear();
         _allPals.AddRange(save.Pals
-            .Select(pal => PalRowViewModel.From(pal, settings))
+            .Select(pal => PalRowViewModel.From(pal, settings, save))
             .OrderBy(row => row.Species, StringComparer.OrdinalIgnoreCase)
             .ThenBy(row => row.Nickname, StringComparer.OrdinalIgnoreCase)
             .ThenByDescending(row => row.Level));
@@ -328,8 +336,13 @@ public partial class LoadSaveViewModel : ViewModelBase
         }
 
         var query = SearchText?.Trim() ?? "";
+        var includedByOwner = 0;
         foreach (var row in _allPals)
         {
+            if (!IncludedByGuildFilter(row))
+                continue;
+
+            includedByOwner++;
             if (row.Matches(query))
                 FilteredPals.Add(row);
         }
@@ -337,11 +350,21 @@ public partial class LoadSaveViewModel : ViewModelBase
         if (PalCount == 0)
             ListStatus = "This save doesn't contain any pals.";
         else if (FilteredPals.Count == 0)
-            ListStatus = "No pals match that filter.";
+            ListStatus = includedByOwner == 0
+                ? "No pals match the guild and player filter."
+                : "No pals match that filter.";
         else if (FilteredPals.Count == PalCount)
             ListStatus = $"{PalCount} {Plural(PalCount, "pal")}";
         else
             ListStatus = $"Showing {FilteredPals.Count} of {PalCount} {Plural(PalCount, "pal")}";
+    }
+
+    private bool IncludedByGuildFilter(PalRowViewModel row)
+    {
+        if (Filters is null || row.SourcePal is null)
+            return true;
+
+        return Filters.IncludesInPalList(row.SourcePal);
     }
 
     private void NotifyChrome()

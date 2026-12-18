@@ -17,7 +17,7 @@ public class SolverSettingsViewModelTests
         var vm = new SolverSettingsViewModel();
 
         Assert.AreEqual("6", vm.MaxBreedingStepsText);
-        Assert.AreEqual("1", vm.MaxWildPalsText);
+        Assert.AreEqual("0", vm.MaxWildPalsText);
         Assert.AreEqual("20", vm.MaxSolverIterationsText);
         Assert.AreEqual("0", vm.MaxThreadsText);
         Assert.AreEqual("2", vm.MaxInputIrrelevantPassivesText);
@@ -29,7 +29,7 @@ public class SolverSettingsViewModelTests
 
         Assert.IsTrue(vm.TryReadLimits(out var limits, out _));
         Assert.AreEqual(6, limits.MaxBreedingSteps);
-        Assert.AreEqual(1, limits.MaxWildPals);
+        Assert.AreEqual(0, limits.MaxWildPals);
         Assert.AreEqual(20, limits.MaxSolverIterations);
         Assert.AreEqual(0, limits.MaxThreads);
         Assert.AreEqual(2, limits.MaxInputIrrelevantPassives);
@@ -144,7 +144,7 @@ public class SolverSettingsViewModelTests
         load.SavePath = "/saves/user/world";
         await load.LoadCommand.ExecuteAsync(null);
 
-        filters.SelectedPlayer = filters.PlayerChoices.Single(choice => choice.PlayerId == "p1");
+        filters.Guilds.SelectMany(guild => guild.Players).Single(player => player.PlayerId == "p2").IsChecked = false;
         solve.Settings.MaxSolverIterationsText = "12";
         solve.Settings.MaxInputIrrelevantPassivesText = "1";
         solve.Settings.MaxBredIrrelevantPassivesText = "0";

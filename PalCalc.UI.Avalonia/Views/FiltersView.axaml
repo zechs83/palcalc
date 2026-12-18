@@ -14,25 +14,36 @@
         <StackPanel Spacing="4">
             <TextBlock Text="Choose source pals" FontSize="26" FontWeight="SemiBold"/>
             <TextBlock Classes="muted" TextWrapping="Wrap"
-                       Text="These filters decide which owned pals, wild catches, and bred parents the solver may use. The player picker on Load save is the same choice shown here."/>
+                       Text="These filters decide which owned pals, wild catches, and bred parents the solver may use. The guild and player checkboxes on Load save are the same choice shown here."/>
             <TextBlock Text="{Binding IncludedSummary}" FontWeight="SemiBold" TextWrapping="Wrap"/>
         </StackPanel>
 
         <Border Classes="card">
             <StackPanel Spacing="8">
-                <TextBlock Classes="section" Text="Player filter"/>
+                <TextBlock Classes="section" Text="Guilds and players"/>
                 <TextBlock Classes="muted" Text="{Binding PlayerHelp}"/>
-                <ComboBox ItemsSource="{Binding PlayerChoices}"
-                          SelectedItem="{Binding SelectedPlayer, Mode=TwoWay}"
-                          MinWidth="240"
-                          HorizontalAlignment="Left"
-                          AutomationProperties.Name="Player filter">
-                    <ComboBox.ItemTemplate>
-                        <DataTemplate x:DataType="vm:PlayerFilterChoice">
-                            <TextBlock Text="{Binding Label}"/>
+                <ItemsControl ItemsSource="{Binding Guilds}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:GuildFilterNode">
+                            <StackPanel Margin="0,4,0,8" Spacing="2">
+                                <CheckBox IsThreeState="True"
+                                          IsChecked="{Binding IsChecked, Mode=TwoWay}"
+                                          Content="{Binding Label}"
+                                          AutomationProperties.Name="{Binding Label}"/>
+                                <ItemsControl ItemsSource="{Binding Players}" Margin="22,0,0,0">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:PlayerFilterNode">
+                                            <CheckBox Margin="0,2"
+                                                      IsChecked="{Binding IsChecked, Mode=TwoWay}"
+                                                      Content="{Binding Label}"
+                                                      AutomationProperties.Name="{Binding Label}"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
                         </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                </ComboBox>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
             </StackPanel>
         </Border>
 
@@ -40,7 +51,7 @@
             <StackPanel Spacing="8">
                 <TextBlock Classes="section" Text="Source containers"/>
                 <TextBlock Classes="muted"
-                           Text="Turn a container off to keep those pals out of the search. Counts follow the player filter. Palbox, party, and Dimensional Pal Storage start on, matching PalCalc."/>
+                           Text="Turn a container off to exclude its pals from breeding. Counts follow the guild and player filter."/>
                 <ItemsControl ItemsSource="{Binding Containers}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:SourceContainerOption">

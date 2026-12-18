@@ -14,13 +14,16 @@ public class FiltersViewModelTests
     {
         var filters = await LoadedFilters(MultiplayerSave());
 
-        Assert.IsTrue(filters.SelectedPlayer?.IsAllPlayers);
-        Assert.HasCount(3, filters.PlayerChoices);
-        Assert.AreEqual("All players", filters.PlayerChoices[0].Label);
-        Assert.AreEqual("Alex", filters.PlayerChoices[1].Label);
-        Assert.AreEqual("Blake", filters.PlayerChoices[2].Label);
+        Assert.HasCount(2, filters.Guilds);
+        Assert.AreEqual("Camp", filters.Guilds[0].Label);
+        Assert.AreEqual("Other", filters.Guilds[1].Label);
+        Assert.IsTrue(filters.Guilds.All(guild => guild.IsChecked == true));
+        Assert.IsTrue(filters.Guilds.SelectMany(guild => guild.Players).All(player => player.IsChecked));
+        Assert.AreEqual("Alex", filters.Guilds[0].Players.Single().Label);
+        Assert.AreEqual("Blake", filters.Guilds[1].Players.Single().Label);
         Assert.HasCount(5, filters.SourcePals);
         StringAssert.Contains(filters.IncludedSummary, "5 pals included");
+        Assert.IsTrue(filters.Containers.All(container => container.IsIncluded));
 
         var flower = filters.WildPals.Pals.Single(option => option.Pal.InternalName == "PlantSlime_Flower");
         var gold = filters.WildPals.Pals.Single(option => option.Pal.InternalName == "ChickenPal_Gold");
@@ -54,8 +57,9 @@ public class FiltersViewModelTests
         };
         var filters = await LoadedFilters(save);
 
-        Assert.IsTrue(filters.SelectedPlayer?.IsAllPlayers);
-        Assert.HasCount(2, filters.PlayerChoices);
+        Assert.HasCount(1, filters.Guilds);
+        Assert.IsTrue(filters.Guilds[0].IsChecked);
+        Assert.IsTrue(filters.Guilds[0].Players.Single().IsChecked);
         Assert.HasCount(3, filters.SourcePals);
         StringAssert.Contains(filters.PlayerHelp, "one player");
     }
@@ -64,10 +68,11 @@ public class FiltersViewModelTests
     public async Task PlayerFilter_KeepsOnlyThatPlayersPalsAndGuildBases()
     {
         var filters = await LoadedFilters(MultiplayerSave());
+        var other = filters.Guilds.Single(guild => guild.Label == "Other");
 
-        filters.SelectedPlayer = filters.PlayerChoices.Single(choice => choice.PlayerId == "p1");
+        other.IsChecked = false;
 
-        // Global Palbox pals stay included even when one player is selected, matching WPF.
+        // Global Palbox pals stay included even when one guild is unchecked.
         Assert.HasCount(4, filters.SourcePals);
         Assert.IsTrue(filters.SourcePals.Any(pal => pal.Pal.Name == "Lamball"));
         Assert.IsTrue(filters.SourcePals.Any(pal => pal.Pal.Name == "Cattiva"));
@@ -75,6 +80,58 @@ public class FiltersViewModelTests
         Assert.IsTrue(filters.SourcePals.Any(pal => pal.Pal.Name == "Lifmunk"));
         Assert.IsFalse(filters.SourcePals.Any(pal => pal.Pal.Name == "Pengullet"));
         StringAssert.Contains(filters.IncludedSummary, "4 of 5");
+        Assert.IsFalse(other.Players.Single().IsChecked);
+        Assert.IsTrue(filters.Guilds.Single(guild => guild.Label == "Camp").IsChecked);
+    }
+
+    [TestMethod]
+    public async Task GuildCheckbox_ChecksPlayers_AndPartialPlayersMakeTheGuildIndeterminate()
+    {
+        var save = MultiplayerSave();
+        save = new LoadedSave
+        {
+            WorldFolder = save.WorldFolder,
+            WorldName = save.WorldName,
+            LastModified = save.LastModified,
+            Players =
+            [
+                save.Players[0],
+                save.Players[1],
+                new PlayerInstance { Name = "Casey", PlayerId = "p3", PalboxContainerId = "box-p3" },
+            ],
+            Guilds =
+            [
+                new GuildInstance { Name = "Camp", Id = "g1", InternalName = "Camp", MemberIds = ["p1", "p3"] },
+                save.Guilds[1],
+            ],
+            Pals =
+            [
+                .. save.Pals,
+                Pal("Daedream", "p3", LocationType.Palbox, "box-p3"),
+            ],
+            Bases = save.Bases,
+            PalContainers = save.PalContainers,
+        };
+        var filters = await LoadedFilters(save);
+        var camp = filters.Guilds.Single(guild => guild.Label == "Camp");
+        Assert.HasCount(2, camp.Players);
+        Assert.IsTrue(camp.IsChecked);
+
+        camp.IsChecked = false;
+        Assert.IsTrue(camp.Players.All(player => !player.IsChecked));
+        Assert.IsFalse(filters.SourcePals.Any(pal => pal.Pal.Name is "Lamball" or "Daedream" or "Cattiva" or "Foxparks"));
+
+        camp.IsChecked = true;
+        Assert.IsTrue(camp.Players.All(player => player.IsChecked));
+        Assert.IsTrue(camp.IsChecked);
+
+        camp.Players.Single(player => player.PlayerId == "p3").IsChecked = false;
+        Assert.IsNull(camp.IsChecked);
+        Assert.IsTrue(camp.Players.Single(player => player.PlayerId == "p1").IsChecked);
+        Assert.IsFalse(filters.SourcePals.Any(pal => pal.Pal.Name == "Daedream"));
+        Assert.IsTrue(filters.SourcePals.Any(pal => pal.Pal.Name == "Lamball"));
+        // Base pals belong to the guild, so they stay while any Camp player is checked.
+        Assert.IsTrue(filters.SourcePals.Any(pal => pal.Pal.Name == "Cattiva"));
     }
 
     [TestMethod]
@@ -149,7 +206,12 @@ public class FiltersViewModelTests
         var all = SourcePalFilter.Apply(save, new SourceFilterSelection());
         Assert.HasCount(5, all);
 
-        var alex = SourcePalFilter.Apply(save, new SourceFilterSelection { PlayerId = "p1" });
+        var alex = SourcePalFilter.Apply(save, new SourceFilterSelection
+        {
+            IncludeAllPlayers = false,
+            SelectedPlayerIds = ["p1"],
+            FullySelectedGuildIds = ["g1"],
+        });
         Assert.HasCount(4, alex);
         Assert.IsFalse(alex.Any(pal => pal.OwnerPlayerId == "p2" && pal.Location.Type != LocationType.GlobalPalStorage));
 
