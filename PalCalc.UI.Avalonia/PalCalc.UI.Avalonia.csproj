@@ -19,6 +19,13 @@
 
   <ItemGroup>
     <AvaloniaResource Include="Assets\**" />
+    <!--
+      Portraits already live in the WPF project under Resources/Pals, one file per
+      InternalName. Linking them embeds the same bytes here. We don't copy the
+      files into this project, and we don't edit PalCalc.UI. A species with no
+      picture falls back to initials in PalIconLookup.
+    -->
+    <AvaloniaResource Include="..\PalCalc.UI\Resources\Pals\*.png" Link="Assets\Pals\%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

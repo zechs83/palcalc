@@ -139,7 +139,7 @@ public static class BreedingPathFormatter
                     if (!steps.ContainsKey(surgery))
                         steps.Add(surgery, next++);
                     break;
-                case OwnedPalReference owned when UsesGenderReverser(owned):
+                case OwnedPalReference owned when GenderReverser.AppliesTo(owned):
                     // The solver doesn't add a node for the item. It just rewrites the
                     // owned pal's gender, so the step list has to notice the mismatch.
                     if (!steps.ContainsKey(owned))
@@ -328,10 +328,12 @@ public static class BreedingPathFormatter
             : "Do a surgery step.",
     };
 
-    private static string FormatGold(int gold) =>
+    // Public so the breeding-tree cards can reuse the same gold phrase as the text steps.
+    public static string FormatGold(int gold) =>
         gold <= 0 ? "no gold" : $"{gold.ToString("N0", CultureInfo.InvariantCulture)} gold";
 
-    private static string FormatEggs(int eggs)
+    // Public so a bred node can say "about 4 eggs" the same way the step list does.
+    public static string FormatEggs(int eggs)
     {
         if (eggs <= 0)
             return "no eggs";
@@ -342,7 +344,8 @@ public static class BreedingPathFormatter
         return eggs == 1 ? "about 1 egg" : $"about {text} eggs";
     }
 
-    private static string FormatDuration(TimeSpan time)
+    // Public so a node card and the path summary share one duration phrase.
+    public static string FormatDuration(TimeSpan time)
     {
         if (time <= TimeSpan.Zero)
             return "no extra time";
@@ -425,7 +428,7 @@ public static class BreedingPathFormatter
         var line = $"Overall: {FormatTotalEffort(pal.BreedingEffort, pal.NumTotalBreedingSteps)}. {FormatSteps(pal.NumTotalBreedingSteps)}. {FormatWildPals(pal.NumTotalWildPals)}.";
         var notes = new List<string>();
         var surgeries = steps.Keys.OfType<SurgeryTablePalReference>().Count();
-        var reversers = steps.Keys.OfType<OwnedPalReference>().Count(UsesGenderReverser);
+        var reversers = steps.Keys.OfType<OwnedPalReference>().Count(GenderReverser.AppliesTo);
         if (surgeries == 1)
             notes.Add("1 surgery visit");
         else if (surgeries > 1)
@@ -442,35 +445,11 @@ public static class BreedingPathFormatter
         return line;
     }
 
-    // Owned pals record the save gender on the instance. WithGuaranteedGender only
-    // changes the reference, and it throws unless a Gender Reverser is allowed.
-    private static bool UsesGenderReverser(OwnedPalReference owned)
-    {
-        var actual = owned.UnderlyingInstance?.Gender ?? PalGender.NONE;
-        if (actual is PalGender.NONE or PalGender.WILDCARD)
-            return false;
-
-        return owned.Gender != actual;
-    }
-
-    // A wild pal doesn't store a reverser flag. Without one, a 50/50 species needs
-    // about two catches for a chosen gender. CapturesRequiredForGender stays 1 when
-    // the reverser made that gender free, which is how we tell the cases apart.
+    // The tree and this text share GenderReverser.AppliesTo. The sentence stays here
+    // because only the step list spells the catch out in a full line.
     private static string GenderReverserSentence(WildPalReference wild, PalDB? database)
     {
-        if (database?.BreedingGenderProbability is null)
-            return "";
-        if (wild.Gender is not (PalGender.MALE or PalGender.FEMALE))
-            return "";
-        if (wild.CapturesRequiredForGender != 1)
-            return "";
-        if (!database.BreedingGenderProbability.TryGetValue(wild.Pal, out var probabilities))
-            return "";
-        if (!probabilities.TryGetValue(wild.Gender, out var probability) || probability <= 0)
-            return "";
-
-        var catchesWithout = (int)Math.Round(1d / probability);
-        if (catchesWithout <= 1)
+        if (!GenderReverser.AppliesTo(wild, database))
             return "";
 
         return $"Use a Gender Reverser so this catch counts as {GenderWord(wild.Gender)} without extra catches.";

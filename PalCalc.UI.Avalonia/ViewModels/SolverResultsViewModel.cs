@@ -13,7 +13,8 @@ namespace PalCalc.UI.Avalonia.ViewModels;
 /// <summary>
 /// Runs <see cref="BreedingSolver"/> against the loaded save, the current target,
 /// the Load save tab's <see cref="GameSettingsViewModel"/>, and <see cref="Surgery"/>.
-/// The search itself never runs on the UI thread.
+/// The search itself never runs on the UI thread. Open in Breeding tree asks the
+/// window to show the diagram for <see cref="SelectedSolution"/>.
 /// </summary>
 public partial class SolverResultsViewModel : ViewModelBase
 {
@@ -184,6 +185,12 @@ public partial class SolverResultsViewModel : ViewModelBase
 
     public bool HasSelection => SelectedSolution is not null;
 
+    /// <summary>
+    /// The main window switches to the Breeding tree tab. The button stays on this
+    /// screen because the path it opens is the one selected here.
+    /// </summary>
+    public event EventHandler? OpenBreedingTreeRequested;
+
     public bool ShowOutcomeInfo => HasOutcome && !OutcomeIsError;
 
     public string SelectedPathText =>
@@ -286,7 +293,12 @@ public partial class SolverResultsViewModel : ViewModelBase
         StatusMessage = "Searching again...";
     }
 
+    [RelayCommand(CanExecute = nameof(CanOpenInBreedingTree))]
+    private void OpenInBreedingTree() => OpenBreedingTreeRequested?.Invoke(this, EventArgs.Empty);
+
     private bool CanRun() => !IsRunning && _loadSave.HasSave && _target.IsValid && SettingsAreValid;
+
+    private bool CanOpenInBreedingTree() => HasSelection;
 
     private bool CanCancel() => IsRunning;
 
@@ -323,6 +335,7 @@ public partial class SolverResultsViewModel : ViewModelBase
     {
         OnPropertyChanged(nameof(HasSelection));
         OnPropertyChanged(nameof(SelectedPathText));
+        OpenInBreedingTreeCommand?.NotifyCanExecuteChanged();
     }
 
     private void OnSettingTextChanged()
@@ -506,6 +519,7 @@ public partial class SolverResultsViewModel : ViewModelBase
             // _runSettings is the snapshot from Run, so a Palbox edit afterward doesn't
             // renumber a path the search already described.
             PathText = BreedingPathFormatter.Format(pal, _runSettings, _db),
+            Reference = pal,
             Effort = pal.BreedingEffort,
         };
     }
