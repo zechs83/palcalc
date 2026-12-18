@@ -35,6 +35,9 @@ public partial class BreedingTreeView : UserControl
         TreeScroller.ScrollChanged += OnScrollChanged;
         TreeScroller.AddHandler(PointerPressedEvent, OnTunnelPressed, RoutingStrategies.Tunnel);
         TreeScroller.AddHandler(PointerReleasedEvent, OnTunnelReleased, RoutingStrategies.Tunnel);
+        // Tunnel, and handled, so the wheel zooms even after the tree overflows.
+        // A bubble handler loses to the ScrollViewer, which scrolls instead.
+        Viewport.AddHandler(PointerWheelChangedEvent, OnWheel, RoutingStrategies.Tunnel);
         Viewport.PropertyChanged += (_, e) =>
         {
             if (e.Property.Name == nameof(Visual.IsEffectivelyVisible))
@@ -155,7 +158,8 @@ public partial class BreedingTreeView : UserControl
 
         var point = e.GetPosition(TreeScroller);
         // One notch is about 10%. The anchor is the cursor, so the card under it stays put.
-        // Handled, so the wheel zooms instead of scrolling. The scrollbars still drag.
+        // Handled here, on the tunnel, so the ScrollViewer does not scroll instead.
+        // Dragging a scrollbar still pans. The wheel always zooms.
         var factor = Math.Pow(1.1, e.Delta.Y);
         tree.ZoomAt(factor, point.X, point.Y);
         ApplyScroll();

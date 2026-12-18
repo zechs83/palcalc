@@ -74,11 +74,13 @@
                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                     Background="#1E1F29"
                     AutomationProperties.Name="Breeding tree">
+                <!-- Wheel zoom is registered in code on the tunnel route. A bubble
+                     handler never runs once the ScrollViewer has overflow, because
+                     the ScrollViewer consumes the wheel to scroll. -->
                 <ScrollViewer x:Name="TreeScroller"
                               HorizontalScrollBarVisibility="Auto"
                               VerticalScrollBarVisibility="Auto"
                               Background="#1E1F29"
-                              PointerWheelChanged="OnWheel"
                               PointerPressed="OnPressed"
                               PointerMoved="OnMoved"
                               PointerReleased="OnReleased"
