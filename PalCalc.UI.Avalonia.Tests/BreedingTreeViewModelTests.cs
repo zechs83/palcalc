@@ -73,16 +73,19 @@ public class BreedingTreeViewModelTests
     {
         var tree = NewTree(out var solve);
         solve.SelectedSolution = Row("1. Pengullet", Chain());
-        tree.SetViewport(1280, 640);
+        tree.SetViewport(640, 400);
 
         Assert.IsGreaterThanOrEqualTo(BreedingTreeMetrics.MinZoom, tree.Zoom);
-        Assert.IsLessThanOrEqualTo(1, tree.Zoom);
-        AssertCentered(tree, 1280, 640);
+        Assert.IsLessThanOrEqualTo(BreedingTreeMetrics.FitMaxZoom, tree.Zoom);
+        AssertCentered(tree, 640, 400);
 
+        var scrollBefore = tree.ScrollX;
         tree.PanBy(80, -30);
-        Assert.AreNotEqual(0, tree.OffsetX);
+        // A tree that already fits has nowhere to scroll. A wider one moves.
+        if (tree.ContentWidth * tree.Zoom > 640)
+            Assert.AreNotEqual(scrollBefore, tree.ScrollX);
         tree.ResetViewCommand.Execute(null);
-        AssertCentered(tree, 1280, 640);
+        AssertCentered(tree, 640, 400);
 
         for (var i = 0; i < 30; i++)
             tree.ZoomInCommand.Execute(null);
@@ -96,23 +99,71 @@ public class BreedingTreeViewModelTests
     }
 
     [TestMethod]
+    public void Fit_SmallTree_ZoomsInAndCenters()
+    {
+        var fit = BreedingTreeViewState.Fit(336, 180, 1280, 640);
+
+        Assert.AreEqual(BreedingTreeMetrics.FitMaxZoom, fit.Zoom, 0.0001);
+        Assert.AreEqual(0, fit.ScrollX, 0.01);
+        Assert.AreEqual(0, fit.ScrollY, 0.01);
+        Assert.IsLessThan(1280, 336 * fit.Zoom);
+        Assert.IsLessThan(640, 180 * fit.Zoom);
+    }
+
+    [TestMethod]
+    public void Fit_LargeTree_ZoomsOutAndCentersTheScroll()
+    {
+        var fit = BreedingTreeViewState.Fit(2400, 1600, 800, 500);
+
+        Assert.IsLessThan(1, fit.Zoom);
+        Assert.IsGreaterThanOrEqualTo(BreedingTreeMetrics.MinZoom, fit.Zoom);
+        var scaledWidth = 2400 * fit.Zoom;
+        var scaledHeight = 1600 * fit.Zoom;
+        Assert.IsGreaterThan(800, scaledWidth);
+        Assert.AreEqual((scaledWidth - 800) / 2, fit.ScrollX, 0.01);
+        Assert.AreEqual((scaledHeight - 500) / 2, fit.ScrollY, 0.01);
+    }
+
+    [TestMethod]
+    public void Fit_WaitsUntilTheViewportHasARealSize()
+    {
+        var tree = NewTree(out var solve);
+        solve.SelectedSolution = Row("1. Lamball", BreedingTreeSamples.Owned("Lamball", PalGender.MALE));
+
+        tree.SetViewport(0, 0);
+        Assert.AreEqual(1, tree.Zoom, 0.0001);
+        Assert.AreEqual(0, tree.ViewportWidth);
+
+        tree.SetViewport(1280, 640);
+        Assert.AreEqual(1280, tree.ViewportWidth);
+        Assert.AreEqual(640, tree.ViewportHeight);
+        Assert.IsGreaterThan(1, tree.Zoom);
+        Assert.IsLessThanOrEqualTo(BreedingTreeMetrics.FitMaxZoom, tree.Zoom);
+        AssertCentered(tree, 1280, 640);
+    }
+
+    [TestMethod]
     public void ZoomAt_KeepsThePointUnderTheCursor()
     {
-        var next = BreedingTreeViewState.Identity.ZoomAt(2, 100, 50);
-        var contentX = (100 - next.OffsetX) / next.Zoom;
-        var contentY = (50 - next.OffsetY) / next.Zoom;
+        // Tree larger than the viewport, so the scroll offset is what moves.
+        var start = BreedingTreeViewState.Centered(1, 2000, 1200, 800, 500);
+        var next = start.ZoomAt(2, 100, 50, 2000, 1200, 800, 500);
+        var contentX = (next.ScrollX + 100) / next.Zoom;
+        var contentY = (next.ScrollY + 50) / next.Zoom;
+        var beforeX = (start.ScrollX + 100) / start.Zoom;
+        var beforeY = (start.ScrollY + 50) / start.Zoom;
         Assert.AreEqual(2, next.Zoom, 0.0001);
-        Assert.AreEqual(100, contentX, 0.01);
-        Assert.AreEqual(50, contentY, 0.01);
+        Assert.AreEqual(beforeX, contentX, 0.01);
+        Assert.AreEqual(beforeY, contentY, 0.01);
 
         var tiny = BreedingTreeViewState.Identity;
         for (var i = 0; i < 40; i++)
-            tiny = tiny.ZoomAt(0.5, 0, 0);
+            tiny = tiny.ZoomAt(0.5, 0, 0, 2000, 1200, 800, 500);
         Assert.AreEqual(BreedingTreeMetrics.MinZoom, tiny.Zoom, 0.0001);
 
         var huge = BreedingTreeViewState.Identity;
         for (var i = 0; i < 40; i++)
-            huge = huge.ZoomAt(2, 10, 10);
+            huge = huge.ZoomAt(2, 10, 10, 400, 200, 800, 500);
         Assert.AreEqual(BreedingTreeMetrics.MaxZoom, huge.Zoom, 0.0001);
     }
 
@@ -131,10 +182,17 @@ public class BreedingTreeViewModelTests
 
     private static void AssertCentered(BreedingTreeViewModel tree, double viewportWidth, double viewportHeight)
     {
-        var midX = tree.OffsetX + tree.ContentWidth * tree.Zoom / 2;
-        var midY = tree.OffsetY + tree.ContentHeight * tree.Zoom / 2;
-        Assert.AreEqual(viewportWidth / 2, midX, 1);
-        Assert.AreEqual(viewportHeight / 2, midY, 1);
+        var scaledWidth = tree.ContentWidth * tree.Zoom;
+        var scaledHeight = tree.ContentHeight * tree.Zoom;
+        if (scaledWidth <= viewportWidth)
+            Assert.AreEqual(0, tree.ScrollX, 1);
+        else
+            Assert.AreEqual((scaledWidth - viewportWidth) / 2, tree.ScrollX, 1);
+
+        if (scaledHeight <= viewportHeight)
+            Assert.AreEqual(0, tree.ScrollY, 1);
+        else
+            Assert.AreEqual((scaledHeight - viewportHeight) / 2, tree.ScrollY, 1);
     }
 
     private static IPalReference Chain()

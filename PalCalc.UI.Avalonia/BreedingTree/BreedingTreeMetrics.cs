@@ -14,6 +14,13 @@ public static class BreedingTreeMetrics
     public const double MinZoom = 0.35;
     public const double MaxZoom = 2.0;
 
+    // Fit may enlarge a short path so it fills the tab, but stops at 1.5x.
+    // The wheel and the zoom buttons can still go to MaxZoom.
+    public const double FitMaxZoom = 1.5;
+
+    // Breathing room between the cards and the viewport edge after a fit.
+    public const double FitPadding = 28;
+
     public static double CardHeight(
         string nickname,
         string locationText,

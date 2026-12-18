@@ -14,7 +14,8 @@ namespace PalCalc.UI.Avalonia.ViewModels;
 /// <summary>
 /// The Breeding tree tab. It watches the Solve tab's selected path and redraws
 /// that same pal, so the list and the diagram never disagree about which plan
-/// is open. Pan and zoom live here too, so a test can fit the tree without a window.
+/// is open. Zoom and the scroll offset live here too, so a test can fit the
+/// tree without a window. The view copies those numbers onto the ScrollViewer.
 /// </summary>
 public partial class BreedingTreeViewModel : ViewModelBase
 {
@@ -25,6 +26,9 @@ public partial class BreedingTreeViewModel : ViewModelBase
     private double _viewportWidth;
     private double _viewportHeight;
     private bool _needsFit = true;
+    // Once the user zooms or pans, a later resize must not throw that away.
+    // Opening the tab, changing path, and Reset view clear this and fit again.
+    private bool _userAdjusted;
 
     public BreedingTreeViewModel(
         LoadSaveViewModel loadSave,
@@ -90,42 +94,79 @@ public partial class BreedingTreeViewModel : ViewModelBase
     [ObservableProperty]
     public partial double Zoom { get; private set; } = 1;
 
+    /// <summary>Horizontal scroll offset. The view copies this onto the ScrollViewer.</summary>
     [ObservableProperty]
-    public partial double OffsetX { get; private set; }
+    public partial double ScrollX { get; private set; }
+
+    /// <summary>Vertical scroll offset. The view copies this onto the ScrollViewer.</summary>
+    [ObservableProperty]
+    public partial double ScrollY { get; private set; }
+
+    /// <summary>
+    /// Last measured viewport. The centering grid uses it as a minimum size so a
+    /// tree smaller than the tab sits in the middle instead of the corner.
+    /// </summary>
+    [ObservableProperty]
+    public partial double ViewportWidth { get; private set; }
 
     [ObservableProperty]
-    public partial double OffsetY { get; private set; }
+    public partial double ViewportHeight { get; private set; }
 
     public void SetViewport(double width, double height)
     {
+        // A hidden tab reports 0×0. Fitting then would zoom to nonsense, and the
+        // tree would still be wrong when the real size arrives.
         if (width <= 1 || height <= 1)
             return;
 
+        var changed = Math.Abs(width - _viewportWidth) > 0.5 || Math.Abs(height - _viewportHeight) > 0.5;
         _viewportWidth = width;
         _viewportHeight = height;
-        if (_needsFit)
+        ViewportWidth = width;
+        ViewportHeight = height;
+        if (!changed && !_needsFit)
+            return;
+
+        if (_needsFit || !_userAdjusted)
             ApplyFit();
+        else
+            Apply(Current.ClampTo(ContentWidth, ContentHeight, _viewportWidth, _viewportHeight));
+    }
+
+    public void SetScroll(double x, double y)
+    {
+        if (Math.Abs(x - ScrollX) < 0.5 && Math.Abs(y - ScrollY) < 0.5)
+            return;
+
+        ScrollX = x;
+        ScrollY = y;
+        _userAdjusted = true;
     }
 
     public void ZoomAt(double factor, double anchorX, double anchorY)
     {
-        if (!HasPath)
+        if (!HasPath || _viewportWidth <= 1 || _viewportHeight <= 1)
             return;
 
-        Apply(Current.ZoomAt(factor, anchorX, anchorY));
+        Apply(Current.ZoomAt(factor, anchorX, anchorY, ContentWidth, ContentHeight, _viewportWidth, _viewportHeight));
+        _userAdjusted = true;
+        _needsFit = false;
     }
 
     public void PanBy(double deltaX, double deltaY)
     {
-        if (!HasPath)
+        if (!HasPath || _viewportWidth <= 1 || _viewportHeight <= 1)
             return;
 
-        Apply(Current.Pan(deltaX, deltaY));
+        Apply(Current.Pan(deltaX, deltaY, ContentWidth, ContentHeight, _viewportWidth, _viewportHeight));
+        _userAdjusted = true;
+        _needsFit = false;
     }
 
     [RelayCommand(CanExecute = nameof(HasPath))]
     private void ResetView()
     {
+        _userAdjusted = false;
         _needsFit = true;
         ApplyFit();
     }
@@ -154,7 +195,7 @@ public partial class BreedingTreeViewModel : ViewModelBase
 
     partial void OnZoomChanged(double value) => OnPropertyChanged(nameof(ZoomLabel));
 
-    private BreedingTreeViewState Current => new(Zoom, OffsetX, OffsetY);
+    private BreedingTreeViewState Current => new(Zoom, ScrollX, ScrollY);
 
     private int SelectedIndex => SelectedPath is null ? -1 : Paths.IndexOf(SelectedPath);
 
@@ -197,6 +238,7 @@ public partial class BreedingTreeViewModel : ViewModelBase
             ContentHeight = 0;
             Summary = "";
             _needsFit = true;
+            _userAdjusted = false;
             Apply(BreedingTreeViewState.Identity);
             NotifyChrome();
             return;
@@ -216,6 +258,7 @@ public partial class BreedingTreeViewModel : ViewModelBase
         ContentHeight = layout.Height;
         Summary = Summarize(pal, layout);
         _needsFit = true;
+        _userAdjusted = false;
         ApplyFit();
         NotifyChrome();
     }
@@ -235,8 +278,8 @@ public partial class BreedingTreeViewModel : ViewModelBase
     private void Apply(BreedingTreeViewState state)
     {
         Zoom = state.Zoom;
-        OffsetX = state.OffsetX;
-        OffsetY = state.OffsetY;
+        ScrollX = state.ScrollX;
+        ScrollY = state.ScrollY;
     }
 
     private void NotifyChrome()

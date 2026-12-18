@@ -23,7 +23,10 @@
     </UserControl.Styles>
 
     <!-- The canvas takes the leftover height. 1280×720 leaves a wide viewport;
-         at 900×600 the same canvas is just smaller and the user pans. -->
+         at 900×600 the same canvas is just smaller. The ScrollViewer owns the
+         scrollbars. Zoom is a layout transform from the top-left, so the
+         scrollable size is the scaled tree and the fit math stays honest.
+         A centered RenderTransformOrigin would shove that tree into a corner. -->
     <Grid Margin="8,12,8,8" RowDefinitions="Auto,*" RowSpacing="10">
         <StackPanel Spacing="8">
             <TextBlock Text="Breeding tree" FontSize="26" FontWeight="SemiBold"/>
@@ -66,26 +69,31 @@
                     BorderThickness="1"
                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                     Background="Transparent"
-                    Cursor="SizeAll"
-                    PointerWheelChanged="OnWheel"
-                    PointerPressed="OnPressed"
-                    PointerMoved="OnMoved"
-                    PointerReleased="OnReleased"
-                    PointerCaptureLost="OnCaptureLost"
                     AutomationProperties.Name="Breeding tree">
+                <ScrollViewer x:Name="TreeScroller"
+                              HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Auto"
+                              Background="Transparent"
+                              PointerWheelChanged="OnWheel"
+                              PointerPressed="OnPressed"
+                              PointerMoved="OnMoved"
+                              PointerReleased="OnReleased"
+                              PointerCaptureLost="OnCaptureLost">
+                <!-- Min size matches the viewport so a tree that already fits is
+                     centered. A larger tree grows the grid and the scrollbars appear. -->
+                <Grid MinWidth="{Binding ViewportWidth}" MinHeight="{Binding ViewportHeight}">
+                <LayoutTransformControl HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        RenderTransformOrigin="0,0">
+                    <LayoutTransformControl.LayoutTransform>
+                        <ScaleTransform ScaleX="{Binding Zoom}" ScaleY="{Binding Zoom}"/>
+                    </LayoutTransformControl.LayoutTransform>
                 <Canvas x:Name="Surface"
                         HorizontalAlignment="Left"
                         VerticalAlignment="Top"
                         Background="Transparent"
                         Width="{Binding ContentWidth}"
                         Height="{Binding ContentHeight}">
-                    <Canvas.RenderTransform>
-                        <TransformGroup>
-                            <ScaleTransform ScaleX="{Binding Zoom}" ScaleY="{Binding Zoom}"/>
-                            <TranslateTransform X="{Binding OffsetX}" Y="{Binding OffsetY}"/>
-                        </TransformGroup>
-                    </Canvas.RenderTransform>
-
                     <views:BreedingTreeEdgeCanvas
                         IsHitTestVisible="False"
                         Width="{Binding ContentWidth}"
@@ -187,6 +195,9 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </Canvas>
+                </LayoutTransformControl>
+                </Grid>
+                </ScrollViewer>
             </Border>
 
             <Border Classes="card" MaxWidth="480"
