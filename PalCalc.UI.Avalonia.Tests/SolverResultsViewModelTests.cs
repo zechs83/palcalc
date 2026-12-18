@@ -456,7 +456,7 @@ public class SolverResultsViewModelTests
     private static Harness NewHarness()
     {
         var saves = new FakeSaves();
-        var load = new LoadSaveViewModel(saves, new FakeFolders());
+        var load = new LoadSaveViewModel(saves, new FakeSaveFilePicker());
         var target = new TargetSelectionViewModel(Db);
         var engine = new ScriptedEngine();
         var vm = new SolverResultsViewModel(load, target, Db, engine, new InlineUiThread());
@@ -597,9 +597,9 @@ public class SolverResultsViewModelTests
         public LoadedSave Load(string path) => Result ?? throw new InvalidOperationException("Fake save was not set.");
     }
 
-    private sealed class FakeFolders : IFolderPicker
+    private sealed class FakeSaveFilePicker : ISaveFilePicker
     {
-        public Task<string?> PickFolderAsync() => Task.FromResult<string?>(null);
+        public Task<string?> PickSaveFileAsync() => Task.FromResult<string?>(null);
     }
 
     private sealed record Harness(

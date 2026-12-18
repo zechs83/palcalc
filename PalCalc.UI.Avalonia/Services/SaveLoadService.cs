@@ -10,7 +10,7 @@ public interface ISaveLoadService
     /// <summary>
     /// Reads one Palworld world into memory.
     /// </summary>
-    /// <param name="path">World folder, <c>Level.sav</c> path, or a parent folder with exactly one world.</param>
+    /// <param name="path">World folder, a <c>Level.sav</c> path or any other file in that folder, or a parent folder with exactly one world.</param>
     /// <remarks>
     /// Throws <see cref="SaveLoadException"/> with a message that can be shown as-is.
     /// The returned lists are plain model objects. The save's folder watcher is already disposed.

@@ -1,0 +1,154 @@
+using PalCalc.Model;
+using PalCalc.UI.Avalonia.Services;
+using PalCalc.UI.Avalonia.ViewModels;
+
+namespace PalCalc.UI.Avalonia.Tests;
+
+[TestClass]
+public class MainWindowViewModelTests
+{
+    [TestMethod]
+    public void Startup_HidesTargetAndSolve()
+    {
+        var window = NewWindow(out var load);
+
+        Assert.IsFalse(load.HasSave);
+        Assert.IsFalse(window.HasLoadedSave);
+        Assert.AreEqual(0, window.SelectedTabIndex);
+    }
+
+    [TestMethod]
+    public void HiddenTabs_CannotStaySelected()
+    {
+        var window = NewWindow(out _);
+
+        window.SelectedTabIndex = 1;
+        Assert.AreEqual(0, window.SelectedTabIndex);
+
+        window.SelectedTabIndex = 2;
+        Assert.AreEqual(0, window.SelectedTabIndex);
+    }
+
+    [TestMethod]
+    public async Task SuccessfulLoad_ShowsTargetAndSolve()
+    {
+        var saves = new FakeSaveLoadService { Result = Sample() };
+        var window = NewWindow(out var load, saves);
+        load.SavePath = "/saves/user/world";
+
+        await load.LoadCommand.ExecuteAsync(null);
+
+        Assert.IsTrue(window.HasLoadedSave);
+        window.SelectedTabIndex = 2;
+        Assert.AreEqual(2, window.SelectedTabIndex);
+        window.SelectedTabIndex = 1;
+        Assert.AreEqual(1, window.SelectedTabIndex);
+    }
+
+    [TestMethod]
+    public async Task FailedInitialLoad_KeepsTargetAndSolveHidden()
+    {
+        var entered = new ManualResetEventSlim(false);
+        var release = new ManualResetEventSlim(false);
+        var saves = new FakeSaveLoadService
+        {
+            Handler = _ =>
+            {
+                entered.Set();
+                release.Wait();
+                throw new SaveLoadException("Couldn't find \"/missing\".");
+            },
+        };
+        var window = NewWindow(out var load, saves);
+        load.SavePath = "/missing";
+
+        var task = load.LoadCommand.ExecuteAsync(null);
+        Assert.IsTrue(entered.Wait(TimeSpan.FromSeconds(5)), "Load did not start.");
+        Assert.IsTrue(load.IsLoading);
+        Assert.IsFalse(window.HasLoadedSave);
+        Assert.AreEqual(0, window.SelectedTabIndex);
+
+        release.Set();
+        await task;
+
+        Assert.IsFalse(load.HasSave);
+        Assert.IsFalse(window.HasLoadedSave);
+        Assert.AreEqual(0, window.SelectedTabIndex);
+        window.SelectedTabIndex = 2;
+        Assert.AreEqual(0, window.SelectedTabIndex);
+    }
+
+    [TestMethod]
+    public async Task FailedReload_HidesTheOtherTabsAndReturnsToLoadSave()
+    {
+        var entered = new ManualResetEventSlim(false);
+        var release = new ManualResetEventSlim(false);
+        var saves = new FakeSaveLoadService { Result = Sample() };
+        var window = NewWindow(out var load, saves);
+        load.SavePath = "/saves/user/world";
+        await load.LoadCommand.ExecuteAsync(null);
+        window.SelectedTabIndex = 2;
+        Assert.IsTrue(window.HasLoadedSave);
+
+        saves.Result = null;
+        saves.Handler = _ =>
+        {
+            entered.Set();
+            release.Wait();
+            throw new SaveLoadException("Couldn't find \"/missing\".");
+        };
+        var task = load.LoadCommand.ExecuteAsync(null);
+        Assert.IsTrue(entered.Wait(TimeSpan.FromSeconds(5)), "Reload did not start.");
+        Assert.IsTrue(load.IsLoading);
+        // The previous save is cleared at the start of the read. The tabs stay up
+        // until that read fails, so the window isn't blank in the meantime.
+        Assert.IsTrue(window.HasLoadedSave);
+        Assert.AreEqual(2, window.SelectedTabIndex);
+
+        release.Set();
+        await task;
+
+        Assert.IsFalse(load.HasSave);
+        Assert.IsFalse(window.HasLoadedSave);
+        Assert.AreEqual(0, window.SelectedTabIndex);
+    }
+
+    private static MainWindowViewModel NewWindow(out LoadSaveViewModel load, FakeSaveLoadService? saves = null)
+    {
+        saves ??= new FakeSaveLoadService();
+        load = new LoadSaveViewModel(saves, new FakeSaveFilePicker());
+        var db = PalDB.MakeEmptyUnsafe("test");
+        var target = new TargetSelectionViewModel(db);
+        // The solver object is only here so the window can be built. These tests never run a search.
+        var solve = new SolverResultsViewModel(load, target, db);
+        return new MainWindowViewModel(load, target, solve);
+    }
+
+    private static LoadedSave Sample() => new()
+    {
+        WorldFolder = "/saves/user/world",
+        WorldName = "My World",
+        LastModified = new DateTime(2026, 12, 1),
+        Players = [],
+        Guilds = [],
+        Pals = [],
+    };
+
+    private sealed class FakeSaveLoadService : ISaveLoadService
+    {
+        public LoadedSave? Result { get; set; }
+        public Func<string, LoadedSave>? Handler { get; set; }
+
+        public LoadedSave Load(string path)
+        {
+            if (Handler is not null)
+                return Handler(path);
+            return Result ?? throw new InvalidOperationException("Fake save was not set.");
+        }
+    }
+
+    private sealed class FakeSaveFilePicker : ISaveFilePicker
+    {
+        public Task<string?> PickSaveFileAsync() => Task.FromResult<string?>(null);
+    }
+}
