@@ -5,8 +5,8 @@ using PalCalc.Solver.ResultPruning;
 namespace PalCalc.UI.Avalonia.Services;
 
 /// <summary>
-/// The four knobs the Solve screen shows. Other solver options stay at the
-/// beginner defaults from the WPF window and the CLI.
+/// The four knobs the Solve screen shows above the surgery group. Other solver
+/// options stay at the beginner defaults from the WPF window and the CLI.
 /// </summary>
 public readonly record struct SolverSearchLimits(
     int MaxBreedingSteps,
@@ -15,8 +15,19 @@ public readonly record struct SolverSearchLimits(
     TimeSpan MaxEffort);
 
 /// <summary>
+/// Gender Reversers and the Surgery Table. <see cref="AllowedSurgeryPassives"/> is
+/// the checked list, which a new window fills from <see cref="SurgeryPassiveDefaults"/>.
+/// </summary>
+public readonly record struct SurgerySearchOptions(
+    bool UseGenderReversers,
+    int MaxGoldCost,
+    bool SkipSurgerySearch,
+    IReadOnlyList<PassiveSkill> AllowedSurgeryPassives);
+
+/// <summary>
 /// Builds a <see cref="BreedingSolverSettings"/> the same way a new PalCalc window does,
-/// plus the CLI's 7-day effort cap when the caller asks for it.
+/// plus the CLI's 7-day effort cap when the caller asks for it. Game timers come from
+/// the Load save tab. Surgery and Gender Reversers come from the Solve tab.
 /// </summary>
 public static class SolverSettingsFactory
 {
@@ -39,10 +50,17 @@ public static class SolverSettingsFactory
         "ChickenPal_Gold",
     ];
 
-    public static BreedingSolverSettings Create(PalDB db, IEnumerable<PalInstance> ownedPals, SolverSearchLimits limits)
+    public static BreedingSolverSettings Create(
+        PalDB db,
+        IEnumerable<PalInstance> ownedPals,
+        SolverSearchLimits limits,
+        GameSettings gameSettings,
+        SurgerySearchOptions surgery)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(ownedPals);
+        ArgumentNullException.ThrowIfNull(gameSettings);
+        ArgumentNullException.ThrowIfNull(surgery.AllowedSurgeryPassives);
 
         var catalog = db.PalsById is null ? [] : db.Pals.Where(pal => pal is not null).ToList();
         var bannedWild = new HashSet<string>(BannedWildInternalNames, StringComparer.OrdinalIgnoreCase);
@@ -50,8 +68,9 @@ public static class SolverSettingsFactory
         return new BreedingSolverSettings(
             db: db,
             breedingDB: PalBreedingDB.LoadEmbedded(db),
-            // A private copy so a later edit to GameSettings.Defaults can't change this run.
-            gameSettings: new GameSettings(),
+            // The Load save tab builds a new GameSettings on each read. This search
+            // keeps the copy it was given, so later edits don't move the timers mid-run.
+            gameSettings: gameSettings,
             ownedPals: ownedPals.Where(pal => pal is not null),
             resultPruning: ResultPruningPolicy.Default,
             maxBreedingSteps: limits.MaxBreedingSteps,
@@ -65,12 +84,11 @@ public static class SolverSettingsFactory
             maxBredIrrelevantPassives: DefaultMaxBredIrrelevantPassives,
             maxEffort: limits.MaxEffort,
             maxThreads: limits.MaxThreads,
-            // Surgery and gender reversers stay off, matching a new WPF window
-            // (gold cap 0, reversers unchecked). This screen doesn't ask about them yet.
-            maxSurgeryCost: 0,
-            allowedSurgeryPassives: [],
-            skipSurgeryPassivesDuringSearch: false,
-            useGenderReversers: false,
+            // Gold is clamped again here so a caller can't sneak a negative cap past the text box.
+            maxSurgeryCost: Math.Clamp(surgery.MaxGoldCost, SurgeryPassiveDefaults.MinGoldCost, SurgeryPassiveDefaults.MaxGoldCost),
+            allowedSurgeryPassives: surgery.AllowedSurgeryPassives.Where(skill => skill is not null),
+            skipSurgeryPassivesDuringSearch: surgery.SkipSurgerySearch,
+            useGenderReversers: surgery.UseGenderReversers,
             // Cakes are only for inheriting several attacks. The Target screen doesn't
             // ask for attacks, so this matches the WPF and CLI default of "cakes off".
             specialCakePolicy: SpecialCakePolicy.AttackInheritanceOnly,

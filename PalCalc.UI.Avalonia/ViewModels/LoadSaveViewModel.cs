@@ -14,12 +14,21 @@ public partial class LoadSaveViewModel : ViewModelBase
     // The solver needs the model objects, not the formatted rows. Replacing the list
     // (instead of clearing it) keeps a search that already copied the old pals stable.
     private List<PalInstance> _pals = [];
+    // int.MinValue so the first real size always counts as a change, even if it is 6×5.
+    private int _appliedPalboxWidth = int.MinValue;
+    private int _appliedPalboxHeight = int.MinValue;
 
     public LoadSaveViewModel(ISaveLoadService saves, IFolderPicker folders)
     {
         _saves = saves;
         _folders = folders;
+        // The same object the Solve tab reads when it builds BreedingSolverSettings.
+        // Location labels subscribe here so a Palbox size edit renumbers the list.
+        GameSettings = new GameSettingsViewModel();
+        GameSettings.SettingsChanged += (_, _) => ApplyPalboxLabels();
     }
+
+    public GameSettingsViewModel GameSettings { get; }
 
     [ObservableProperty]
     public partial string SavePath { get; set; } = "";
@@ -186,9 +195,11 @@ public partial class LoadSaveViewModel : ViewModelBase
         GuildsLine = "Guilds: " + JoinNames(guilds.Select(GuildLabel).ToList());
         ModifiedLine = "Last written " + save.LastModified.ToString("g");
 
+        var settings = GameSettings.ToModel();
+        RememberPalbox(settings);
         _allPals.Clear();
         _allPals.AddRange(save.Pals
-            .Select(PalRowViewModel.From)
+            .Select(pal => PalRowViewModel.From(pal, settings))
             .OrderBy(row => row.Species, StringComparer.OrdinalIgnoreCase)
             .ThenBy(row => row.Nickname, StringComparer.OrdinalIgnoreCase)
             .ThenByDescending(row => row.Level));
@@ -220,6 +231,28 @@ public partial class LoadSaveViewModel : ViewModelBase
         OnPropertyChanged(nameof(Pals));
         _allPals.Clear();
         RefreshFilter();
+    }
+
+    private void ApplyPalboxLabels()
+    {
+        var settings = GameSettings.ToModel();
+        var width = settings.LocationTypeGridWidths[LocationType.Palbox];
+        var height = settings.LocationTypeGridHeights[LocationType.Palbox] ?? 0;
+        if (width == _appliedPalboxWidth && height == _appliedPalboxHeight)
+            return;
+
+        RememberPalbox(settings);
+        if (_allPals is null)
+            return;
+
+        foreach (var row in _allPals)
+            row.ApplyLocation(settings);
+    }
+
+    private void RememberPalbox(GameSettings settings)
+    {
+        _appliedPalboxWidth = settings.LocationTypeGridWidths[LocationType.Palbox];
+        _appliedPalboxHeight = settings.LocationTypeGridHeights[LocationType.Palbox] ?? 0;
     }
 
     private void RefreshFilter()

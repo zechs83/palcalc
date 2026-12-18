@@ -120,8 +120,78 @@ public class SolverResultsViewModelTests
         Assert.AreEqual(TimeSpan.FromDays(7), request.Settings.MaxEffort);
         Assert.AreEqual(SpecialCakePolicy.AttackInheritanceOnly, request.Settings.SpecialCakePolicy);
         Assert.IsFalse(request.Settings.AllowedWildPals.Any(pal => pal.InternalName is "PlantSlime_Flower" or "ChickenPal_Gold"));
+        Assert.AreEqual(TimeSpan.FromMinutes(5), request.Settings.GameSettings.BreedingTime);
+        Assert.AreEqual(TimeSpan.FromHours(2), request.Settings.GameSettings.MassiveEggIncubationTime);
+        Assert.IsFalse(request.Settings.GameSettings.MultipleBreedingFarms);
+        Assert.AreEqual(6, request.Settings.GameSettings.LocationTypeGridWidths[LocationType.Palbox]);
+        Assert.AreEqual(5, request.Settings.GameSettings.LocationTypeGridHeights[LocationType.Palbox]);
+        Assert.AreEqual(0, request.Settings.MaxSurgeryCost);
+        Assert.IsFalse(request.Settings.UseGenderReversers);
+        Assert.IsFalse(request.Settings.SkipSurgeryPassivesDuringSearch);
+        // Swift is a disposable implant, so a new window leaves it unchecked. Serious is ordinary surgery.
+        Assert.IsFalse(request.Settings.SurgeryPassives.Any(pal => pal.InternalName == "MoveSpeed_up_3"));
+        Assert.IsTrue(request.Settings.SurgeryPassives.Any(pal => pal.InternalName == "CraftSpeed_up1"));
         Assert.AreEqual("Found 1 breeding path, fastest first.", harness.Vm.OutcomeMessage);
         Assert.IsFalse(harness.Vm.IsRunning);
+    }
+
+    [TestMethod]
+    public async Task Run_PassesGameSettingsAndSurgeryChoices()
+    {
+        var harness = await LoadedHarness();
+        Choose(harness, "Lamball");
+        harness.Load.GameSettings.BreedingTimeSecondsText = "90";
+        harness.Load.GameSettings.MassiveEggIncubationMinutesText = "30";
+        harness.Load.GameSettings.MultipleBreedingFarms = true;
+        harness.Load.GameSettings.PalboxTabWidthText = "4";
+        harness.Load.GameSettings.PalboxTabHeightText = "3";
+        harness.Vm.Surgery.UseGenderReversers = true;
+        harness.Vm.Surgery.SkipSurgerySearch = true;
+        harness.Vm.Surgery.MaxGoldCostText = "2500";
+        harness.Vm.Surgery.ClearCommand.Execute(null);
+        var serious = harness.Vm.Surgery.Passives.Single(option => option.Skill.InternalName == "CraftSpeed_up1");
+        serious.IsAllowed = true;
+
+        await harness.Vm.RunCommand.ExecuteAsync(null);
+
+        var settings = harness.Engine.Request!.Settings;
+        Assert.AreEqual(TimeSpan.FromSeconds(90), settings.GameSettings.BreedingTime);
+        Assert.AreEqual(TimeSpan.FromMinutes(30), settings.GameSettings.MassiveEggIncubationTime);
+        Assert.IsTrue(settings.GameSettings.MultipleBreedingFarms);
+        Assert.AreEqual(4, settings.GameSettings.LocationTypeGridWidths[LocationType.Palbox]);
+        Assert.AreEqual(3, settings.GameSettings.LocationTypeGridHeights[LocationType.Palbox]);
+        // A party slot keeps the built-in width. Only the Palbox entry is edited.
+        Assert.AreEqual(GameSettings.Defaults.LocationTypeGridWidths[LocationType.PlayerParty], settings.GameSettings.LocationTypeGridWidths[LocationType.PlayerParty]);
+        Assert.IsTrue(settings.UseGenderReversers);
+        Assert.IsTrue(settings.SkipSurgeryPassivesDuringSearch);
+        Assert.AreEqual(2500, settings.MaxSurgeryCost);
+        Assert.HasCount(1, settings.SurgeryPassives);
+        Assert.AreEqual("CraftSpeed_up1", settings.SurgeryPassives[0].InternalName);
+        StringAssert.Contains(harness.Vm.TimeAssumption, "90 seconds");
+        StringAssert.Contains(harness.Vm.TimeAssumption, "30 minutes");
+    }
+
+    [TestMethod]
+    public async Task InvalidGameSettings_DisableTheRun()
+    {
+        var harness = await LoadedHarness();
+        Choose(harness, "Lamball");
+
+        harness.Load.GameSettings.BreedingTimeSecondsText = "abc";
+
+        Assert.IsFalse(harness.Vm.SettingsAreValid);
+        Assert.IsFalse(harness.Vm.RunCommand.CanExecute(null));
+        StringAssert.Contains(harness.Vm.SettingsHelp, "Breeding time");
+        StringAssert.Contains(harness.Vm.Readiness, "Breeding time");
+
+        harness.Load.GameSettings.BreedingTimeSecondsText = "300";
+        harness.Vm.Surgery.MaxGoldCostText = "";
+        Assert.IsFalse(harness.Vm.SettingsAreValid);
+        StringAssert.Contains(harness.Vm.SettingsHelp, "Max gold");
+
+        harness.Vm.Surgery.MaxGoldCostText = "0";
+        Assert.IsTrue(harness.Vm.SettingsAreValid);
+        Assert.IsTrue(harness.Vm.RunCommand.CanExecute(null));
     }
 
     [TestMethod]
@@ -178,11 +248,15 @@ public class SolverResultsViewModelTests
         Assert.IsTrue(started.Wait(TimeSpan.FromSeconds(5)));
         Assert.IsTrue(harness.Vm.IsRunning);
         Assert.IsFalse(harness.Vm.CanEditSettings);
+        Assert.IsFalse(harness.Vm.Surgery.IsEditingEnabled);
+        Assert.IsFalse(harness.Vm.Surgery.SelectAllCommand.CanExecute(null));
         Assert.IsFalse(harness.Vm.RunCommand.CanExecute(null));
         Assert.IsTrue(harness.Vm.CancelCommand.CanExecute(null));
 
         harness.Vm.PauseCommand.Execute(null);
         Assert.IsTrue(harness.Vm.IsPaused);
+        Assert.IsFalse(harness.Vm.CanEditSettings);
+        Assert.IsFalse(harness.Vm.Surgery.IsEditingEnabled);
         Assert.IsFalse(harness.Vm.PauseCommand.CanExecute(null));
         Assert.IsTrue(harness.Vm.ResumeCommand.CanExecute(null));
 

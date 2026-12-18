@@ -7,24 +7,26 @@ namespace PalCalc.UI.Avalonia.Services;
 
 /// <summary>
 /// Turns a solver pal into plain-English lines: who the parents are, where an owned
-/// pal is standing, and how many eggs the step should take.
+/// pal is standing, how many eggs the step should take, and any Surgery Table or
+/// Gender Reverser step along the way.
 /// </summary>
 public static class BreedingPathFormatter
 {
-    public static string Format(IPalReference pal)
+    public static string Format(IPalReference pal, GameSettings? settings = null, PalDB? database = null)
     {
         ArgumentNullException.ThrowIfNull(pal);
 
+        var context = new FormatContext(settings ?? GameSettings.Defaults, database);
+        var steps = NumberSteps(pal);
         var lines = new List<string>
         {
-            $"Overall: {FormatTotalEffort(pal.BreedingEffort, pal.NumTotalBreedingSteps)}. {FormatSteps(pal.NumTotalBreedingSteps)}. {FormatWildPals(pal.NumTotalWildPals)}.",
+            OverallLine(pal, steps),
         };
 
-        var steps = NumberSteps(pal);
         if (steps.Count == 0)
         {
-            lines.Add(LeafSentence(pal));
-            lines.AddRange(LeafExtraLines(pal));
+            lines.Add(LeafSentence(pal, context));
+            lines.AddRange(LeafExtraLines(pal, context));
             return string.Join(Environment.NewLine, lines);
         }
 
@@ -34,10 +36,13 @@ public static class BreedingPathFormatter
             switch (pair.Key)
             {
                 case BredPalReference bred:
-                    AppendBred(lines, bred, steps);
+                    AppendBred(lines, bred, steps, context);
                     break;
                 case SurgeryTablePalReference surgery:
-                    AppendSurgery(lines, surgery, steps);
+                    AppendSurgery(lines, surgery, steps, context);
+                    break;
+                case OwnedPalReference owned:
+                    AppendGenderReverser(lines, owned, steps, context);
                     break;
             }
 
@@ -134,6 +139,12 @@ public static class BreedingPathFormatter
                     if (!steps.ContainsKey(surgery))
                         steps.Add(surgery, next++);
                     break;
+                case OwnedPalReference owned when UsesGenderReverser(owned):
+                    // The solver doesn't add a node for the item. It just rewrites the
+                    // owned pal's gender, so the step list has to notice the mismatch.
+                    if (!steps.ContainsKey(owned))
+                        steps.Add(owned, next++);
+                    break;
             }
         }
     }
@@ -141,7 +152,8 @@ public static class BreedingPathFormatter
     private static void AppendBred(
         List<string> lines,
         BredPalReference bred,
-        Dictionary<IPalReference, int> steps)
+        Dictionary<IPalReference, int> steps,
+        FormatContext context)
     {
         var step = steps[bred];
         lines.Add($"Step {step.ToString(CultureInfo.InvariantCulture)}. Breed {ShortParent(bred.Parent1, steps)} with {ShortParent(bred.Parent2, steps)}.");
@@ -149,14 +161,15 @@ public static class BreedingPathFormatter
         lines.Add($"    This step takes {FormatEggs(bred.AvgRequiredBreedings)} and {FormatDuration(bred.SelfBreedingEffort)}.");
         lines.Add($"    Expected passives: {FormatPassives(bred.EffectivePassives)}.");
         lines.Add($"    Expected IVs: {FormatIvs(bred.IVs)}.");
-        AppendParentDetail(lines, 1, bred.Parent1, steps);
-        AppendParentDetail(lines, 2, bred.Parent2, steps);
+        AppendParentDetail(lines, 1, bred.Parent1, steps, context);
+        AppendParentDetail(lines, 2, bred.Parent2, steps, context);
     }
 
     private static void AppendSurgery(
         List<string> lines,
         SurgeryTablePalReference surgery,
-        Dictionary<IPalReference, int> steps)
+        Dictionary<IPalReference, int> steps,
+        FormatContext context)
     {
         var step = steps[surgery];
         var from = surgery.Input is not null && steps.TryGetValue(surgery.Input, out var inputStep)
@@ -172,23 +185,40 @@ public static class BreedingPathFormatter
                 lines.Add($"    {DescribeOperation(operation)}");
         }
 
+        // TotalCost is the gold on this node, including every operation already folded in.
+        lines.Add($"    {FormatSurgeryBill(surgery.TotalCost)}");
         lines.Add($"    Passives afterward: {FormatPassives(surgery.EffectivePassives)}.");
         lines.Add($"    IVs stay {FormatIvs(surgery.IVs)}.");
         lines.Add("    Surgery doesn't add breeding time.");
 
         if (surgery.Input is not null && !steps.ContainsKey(surgery.Input))
         {
-            lines.Add($"    Starting pal: {LeafSentence(surgery.Input)}");
-            foreach (var extra in LeafExtraLines(surgery.Input))
+            lines.Add($"    Starting pal: {LeafSentence(surgery.Input, context)}");
+            foreach (var extra in LeafExtraLines(surgery.Input, context))
                 lines.Add($"    {extra}");
         }
+    }
+
+    private static void AppendGenderReverser(
+        List<string> lines,
+        OwnedPalReference owned,
+        Dictionary<IPalReference, int> steps,
+        FormatContext context)
+    {
+        var step = steps[owned];
+        var actual = owned.UnderlyingInstance?.Gender ?? PalGender.NONE;
+        lines.Add($"Step {step.ToString(CultureInfo.InvariantCulture)}. Use a Gender Reverser on the owned {GenderWord(actual)} {OwnedNickname(owned)} so it counts as {GenderWord(owned.Gender)}.");
+        lines.Add($"    The save has this pal as {GenderWord(actual)}. After the reverser it counts as {GenderWord(owned.Gender)}.");
+        lines.Add($"    It stays in {Where(owned, context)}. Passives: {FormatPassives(owned.ActualPassives ?? owned.EffectivePassives)}. IVs: {InstanceIvs(owned)}.");
+        lines.Add("    A Gender Reverser doesn't add breeding time.");
     }
 
     private static void AppendParentDetail(
         List<string> lines,
         int parentNumber,
         IPalReference? parent,
-        Dictionary<IPalReference, int> steps)
+        Dictionary<IPalReference, int> steps,
+        FormatContext context)
     {
         if (parent is not null && steps.TryGetValue(parent, out var step))
         {
@@ -196,11 +226,11 @@ public static class BreedingPathFormatter
             return;
         }
 
-        lines.Add($"    Parent {parentNumber.ToString(CultureInfo.InvariantCulture)}: {LeafSentence(parent)}");
+        lines.Add($"    Parent {parentNumber.ToString(CultureInfo.InvariantCulture)}: {LeafSentence(parent, context)}");
         if (parent is null)
             return;
 
-        foreach (var extra in LeafExtraLines(parent))
+        foreach (var extra in LeafExtraLines(parent, context))
             lines.Add($"    {extra}");
     }
 
@@ -221,57 +251,52 @@ public static class BreedingPathFormatter
         };
     }
 
-    private static string LeafSentence(IPalReference? pal) => pal switch
+    private static string LeafSentence(IPalReference? pal, FormatContext context) => pal switch
     {
         null => "an unknown pal.",
-        OwnedPalReference owned => DescribeOwned(owned),
-        WildPalReference wild => DescribeWild(wild),
+        OwnedPalReference owned => DescribeOwned(owned, context),
+        WildPalReference wild => DescribeWild(wild, context),
         CompositeOwnedPalReference composite => DescribeComposite(composite),
         BredPalReference bred => $"the bred {NameOf(bred.Pal)}.",
         SurgeryTablePalReference surgery => $"the {NameOf(surgery.Pal)} after surgery.",
         _ => $"{NameOf(pal.Pal)} ({pal.GetType().Name}).",
     };
 
-    private static IEnumerable<string> LeafExtraLines(IPalReference pal)
+    private static IEnumerable<string> LeafExtraLines(IPalReference pal, FormatContext context)
     {
         if (pal is not CompositeOwnedPalReference composite)
             yield break;
 
-        yield return GenderLine("Male", composite.Male);
-        yield return GenderLine("Female", composite.Female);
+        yield return GenderLine("Male", composite.Male, context);
+        yield return GenderLine("Female", composite.Female, context);
     }
 
-    private static string DescribeOwned(OwnedPalReference owned)
+    private static string DescribeOwned(OwnedPalReference owned, FormatContext context)
     {
-        var instance = owned.UnderlyingInstance;
-        var where = instance?.Location is null ? "an unknown place" : instance.Location.ToString();
-        // The instance IVs are the numbers in the save. The reference IVs are only
-        // the ones the search cared about, which is what we show on the child.
-        var ivs = instance is null
-            ? FormatIvs(owned.IVs)
-            : $"HP {instance.IV_HP.ToString(CultureInfo.InvariantCulture)}, Attack {instance.IV_Shot.ToString(CultureInfo.InvariantCulture)}, Defense {instance.IV_Defense.ToString(CultureInfo.InvariantCulture)}";
         var passives = FormatPassives(owned.ActualPassives ?? owned.EffectivePassives);
-        return $"owned {OwnedWithNickname(owned)} in {where}. Passives: {passives}. IVs: {ivs}.";
+        return $"owned {OwnedWithNickname(owned)} in {Where(owned, context)}. Passives: {passives}. IVs: {InstanceIvs(owned)}.";
     }
 
-    private static string DescribeWild(WildPalReference wild)
+    private static string DescribeWild(WildPalReference wild, FormatContext context)
     {
         // BreedingEffort already stretches one catch by the odds of rolling few enough
         // random passives. Say that, so a 4 minute catch isn't a promise.
-        return $"{WildShort(wild)}. Catching it takes {FormatDuration(wild.BreedingEffort)}, including the odds of a useful passive roll. Passives: {FormatPassives(wild.EffectivePassives)}. IVs: any.";
+        var body = $"{WildShort(wild)}. Catching it takes {FormatDuration(wild.BreedingEffort)}, including the odds of a useful passive roll. Passives: {FormatPassives(wild.EffectivePassives)}. IVs: any.";
+        var reverser = GenderReverserSentence(wild, context.Database);
+        return reverser.Length == 0 ? body : $"{body} {reverser}";
     }
 
     private static string DescribeComposite(CompositeOwnedPalReference composite) =>
         $"owned {NameOf(composite.Pal)} pals of both genders, so the farm can use either.";
 
-    private static string GenderLine(string label, OwnedPalReference? owned)
+    private static string GenderLine(string label, OwnedPalReference? owned, FormatContext context)
     {
         if (owned is null || owned.UnderlyingInstance is not { } instance)
             return $"{label}: missing.";
 
         var nickname = Clean(instance.NickName);
         var name = nickname.Length == 0 ? "" : $" \"{nickname}\"";
-        var where = instance.Location is null ? "an unknown place" : instance.Location.ToString();
+        var where = PalLocationFormatter.Format(instance.Location, context.Settings);
         var ivs = $"HP {instance.IV_HP.ToString(CultureInfo.InvariantCulture)}, Attack {instance.IV_Shot.ToString(CultureInfo.InvariantCulture)}, Defense {instance.IV_Defense.ToString(CultureInfo.InvariantCulture)}";
         return $"{label}{name}: {where}. Passives: {FormatPassives(owned.ActualPassives ?? owned.EffectivePassives)}. IVs: {ivs}.";
     }
@@ -295,10 +320,12 @@ public static class BreedingPathFormatter
 
     private static string DescribeOperation(ISurgeryOperation? operation) => operation switch
     {
-        AddPassiveSurgeryOperation add => $"Add {Clean(add.AddedPassive?.Name)} for {FormatGold(add.GoldCost)}.",
-        ReplacePassiveSurgeryOperation replace => $"Replace {Clean(replace.RemovedPassive?.Name)} with {Clean(replace.AddedPassive?.Name)} for {FormatGold(replace.GoldCost)}.",
+        AddPassiveSurgeryOperation add => $"Add {PassiveName(add.AddedPassive)} for {FormatGold(add.GoldCost)}.",
+        ReplacePassiveSurgeryOperation replace => $"Replace {PassiveName(replace.RemovedPassive)} with {PassiveName(replace.AddedPassive)} for {FormatGold(replace.GoldCost)}.",
         null => "Do a surgery step.",
-        _ => "Do a surgery step.",
+        _ => operation.GoldCost > 0
+            ? $"Do a surgery step for {FormatGold(operation.GoldCost)}."
+            : "Do a surgery step.",
     };
 
     private static string FormatGold(int gold) =>
@@ -392,4 +419,99 @@ public static class BreedingPathFormatter
     }
 
     private static string Plural(int count, string word) => count == 1 ? word : word + "s";
+
+    private static string OverallLine(IPalReference pal, Dictionary<IPalReference, int> steps)
+    {
+        var line = $"Overall: {FormatTotalEffort(pal.BreedingEffort, pal.NumTotalBreedingSteps)}. {FormatSteps(pal.NumTotalBreedingSteps)}. {FormatWildPals(pal.NumTotalWildPals)}.";
+        var notes = new List<string>();
+        var surgeries = steps.Keys.OfType<SurgeryTablePalReference>().Count();
+        var reversers = steps.Keys.OfType<OwnedPalReference>().Count(UsesGenderReverser);
+        if (surgeries == 1)
+            notes.Add("1 surgery visit");
+        else if (surgeries > 1)
+            notes.Add($"{surgeries.ToString(CultureInfo.InvariantCulture)} surgery visits");
+        if (reversers == 1)
+            notes.Add("1 Gender Reverser");
+        else if (reversers > 1)
+            notes.Add($"{reversers.ToString(CultureInfo.InvariantCulture)} Gender Reversers");
+
+        if (notes.Count > 0)
+            line += " Includes " + string.Join(" and ", notes) + ".";
+        if (pal.TotalCost > 0)
+            line += $" Gold spent: {pal.TotalCost.ToString("N0", CultureInfo.InvariantCulture)}.";
+        return line;
+    }
+
+    // Owned pals record the save gender on the instance. WithGuaranteedGender only
+    // changes the reference, and it throws unless a Gender Reverser is allowed.
+    private static bool UsesGenderReverser(OwnedPalReference owned)
+    {
+        var actual = owned.UnderlyingInstance?.Gender ?? PalGender.NONE;
+        if (actual is PalGender.NONE or PalGender.WILDCARD)
+            return false;
+
+        return owned.Gender != actual;
+    }
+
+    // A wild pal doesn't store a reverser flag. Without one, a 50/50 species needs
+    // about two catches for a chosen gender. CapturesRequiredForGender stays 1 when
+    // the reverser made that gender free, which is how we tell the cases apart.
+    private static string GenderReverserSentence(WildPalReference wild, PalDB? database)
+    {
+        if (database?.BreedingGenderProbability is null)
+            return "";
+        if (wild.Gender is not (PalGender.MALE or PalGender.FEMALE))
+            return "";
+        if (wild.CapturesRequiredForGender != 1)
+            return "";
+        if (!database.BreedingGenderProbability.TryGetValue(wild.Pal, out var probabilities))
+            return "";
+        if (!probabilities.TryGetValue(wild.Gender, out var probability) || probability <= 0)
+            return "";
+
+        var catchesWithout = (int)Math.Round(1d / probability);
+        if (catchesWithout <= 1)
+            return "";
+
+        return $"Use a Gender Reverser so this catch counts as {GenderWord(wild.Gender)} without extra catches.";
+    }
+
+    private static string Where(OwnedPalReference owned, FormatContext context)
+    {
+        var location = owned.UnderlyingInstance?.Location;
+        return location is null ? "an unknown place" : PalLocationFormatter.Format(location, context.Settings);
+    }
+
+    private static string InstanceIvs(OwnedPalReference owned)
+    {
+        // The instance IVs are the numbers in the save. The reference IVs are only
+        // the ones the search cared about, which is what we show on the child.
+        var instance = owned.UnderlyingInstance;
+        return instance is null
+            ? FormatIvs(owned.IVs)
+            : $"HP {instance.IV_HP.ToString(CultureInfo.InvariantCulture)}, Attack {instance.IV_Shot.ToString(CultureInfo.InvariantCulture)}, Defense {instance.IV_Defense.ToString(CultureInfo.InvariantCulture)}";
+    }
+
+    private static string OwnedNickname(OwnedPalReference owned)
+    {
+        var nickname = Clean(owned.UnderlyingInstance?.NickName);
+        return nickname.Length == 0 ? NameOf(owned.Pal) : $"{NameOf(owned.Pal)} \"{nickname}\"";
+    }
+
+    private static string PassiveName(PassiveSkill? skill)
+    {
+        var name = Clean(skill?.Name);
+        if (name.Length > 0)
+            return name;
+
+        name = Clean(skill?.InternalName);
+        return name.Length == 0 ? "a passive" : name;
+    }
+
+    private static string FormatSurgeryBill(int gold) =>
+        gold <= 0
+            ? "Total gold cost: none."
+            : $"Total gold cost: {gold.ToString("N0", CultureInfo.InvariantCulture)}.";
+
+    private readonly record struct FormatContext(GameSettings Settings, PalDB? Database);
 }

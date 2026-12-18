@@ -1,8 +1,8 @@
 namespace PalCalc.UI.Avalonia.ViewModels;
 
 /// <summary>
-/// Owns the three screens. Load save keeps the pals, Target builds a PalSpecifier,
-/// and Solve runs BreedingSolver with both.
+/// Owns the three screens. Load save keeps the pals and the game timers, Target builds
+/// a PalSpecifier, and Solve runs BreedingSolver with both plus surgery and Gender Reversers.
 /// </summary>
 public sealed class MainWindowViewModel : ViewModelBase
 {

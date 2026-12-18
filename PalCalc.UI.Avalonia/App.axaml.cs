@@ -21,7 +21,8 @@ public partial class App : Application
         {
             // Hand-wired on purpose. Three screens don't need a DI container yet.
             // The target list comes from the embedded game data. LoadEmbedded caches the parse,
-            // and the solver screen uses that same database.
+            // and the solver screen uses that same database. Game Settings live on the load
+            // screen; Solve reads that object when it builds the search.
             var database = PalDB.LoadEmbedded();
             var loadSave = new LoadSaveViewModel(new SaveLoadService(), new AvaloniaFolderPicker());
             var target = new TargetSelectionViewModel(database);

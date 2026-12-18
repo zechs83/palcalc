@@ -1,11 +1,14 @@
+using CommunityToolkit.Mvvm.ComponentModel;
 using PalCalc.Model;
+using PalCalc.UI.Avalonia.Services;
 
 namespace PalCalc.UI.Avalonia.ViewModels;
 
 /// <summary>
 /// One row in the loaded-pal list. Strings are already formatted so the view doesn't need converters.
+/// <see cref="Location"/> is the exception: it is rewritten when the Palbox tab size changes.
 /// </summary>
-public sealed class PalRowViewModel
+public sealed partial class PalRowViewModel : ViewModelBase
 {
     public required string Species { get; init; }
     public required string Nickname { get; init; }
@@ -15,10 +18,20 @@ public sealed class PalRowViewModel
     public int Hp { get; init; }
     public int Attack { get; init; }
     public int Defense { get; init; }
-    public required string Location { get; init; }
 
-    public static PalRowViewModel From(PalInstance pal)
+    /// <summary>
+    /// The save slot. Kept so a Palbox size change can renumber the label without reading the save again.
+    /// </summary>
+    public PalLocation? SourceLocation { get; init; }
+
+    [ObservableProperty]
+    public partial string Location { get; set; } = "";
+
+    public static PalRowViewModel From(PalInstance pal, GameSettings? settings = null)
     {
+        ArgumentNullException.ThrowIfNull(pal);
+        settings ??= GameSettings.Defaults;
+
         return new PalRowViewModel
         {
             Species = string.IsNullOrWhiteSpace(pal.Pal?.Name) ? "Unknown pal" : pal.Pal.Name,
@@ -30,8 +43,15 @@ public sealed class PalRowViewModel
             Hp = pal.IV_HP,
             Attack = pal.IV_Shot,
             Defense = pal.IV_Defense,
-            Location = pal.Location?.ToString() ?? "Unknown",
+            SourceLocation = pal.Location,
+            Location = PalLocationFormatter.Format(pal.Location, settings),
         };
+    }
+
+    public void ApplyLocation(GameSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        Location = PalLocationFormatter.Format(SourceLocation, settings);
     }
 
     /// <summary>

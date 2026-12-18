@@ -7,7 +7,7 @@
              x:Class="PalCalc.UI.Avalonia.Views.LoadSaveView"
              x:DataType="vm:LoadSaveViewModel">
 
-    <Grid Margin="8,12,8,4" RowDefinitions="Auto,Auto,Auto,*" RowSpacing="16">
+    <Grid Margin="8,12,8,4" RowDefinitions="Auto,Auto,Auto,Auto,*" RowSpacing="16">
         <StackPanel Spacing="4">
             <TextBlock Text="Load a Palworld save" FontSize="26" FontWeight="SemiBold"/>
             <TextBlock Classes="muted"
@@ -27,7 +27,51 @@
             <Button Grid.Column="2" Classes="primary" Content="Load" Command="{Binding LoadCommand}" MinWidth="96"/>
         </Grid>
 
-        <StackPanel Grid.Row="2" Spacing="8">
+        <!-- Same spot as the WPF Game Settings expander: next to the save, not on the Solve tab. -->
+        <Expander Grid.Row="2" Header="Game Settings" IsExpanded="True">
+            <Border Classes="card" Margin="0,8,0,0">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="muted"
+                               Text="These change the time estimate and how Palbox slots are numbered. PalCalc still only reads the save."/>
+                    <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="8">
+                        <TextBlock VerticalAlignment="Center" Text="Breeding time (seconds)"
+                                   ToolTip.Tip="How long the farm takes to lay one egg. PalCalc doubles this because pals rest overnight."/>
+                        <TextBox Grid.Column="1" Width="120"
+                                 Text="{Binding GameSettings.BreedingTimeSecondsText, Mode=TwoWay}"
+                                 AutomationProperties.Name="Breeding time (seconds)"/>
+
+                        <TextBlock Grid.Row="1" VerticalAlignment="Center" Text="Massive egg incubation time (minutes)"
+                                   ToolTip.Tip="How long a massive egg takes with no temperature bonus. Smaller eggs are faster."/>
+                        <TextBox Grid.Row="1" Grid.Column="1" Width="120"
+                                 Text="{Binding GameSettings.MassiveEggIncubationMinutesText, Mode=TwoWay}"
+                                 AutomationProperties.Name="Massive egg incubation time (minutes)"/>
+
+                        <TextBlock Grid.Row="2" VerticalAlignment="Center" Text="Multiple breeding farms"
+                                   ToolTip.Tip="When this is on, two bred parents can be raised at the same time. When it is off, their times add up."/>
+                        <CheckBox Grid.Row="2" Grid.Column="1"
+                                  IsChecked="{Binding GameSettings.MultipleBreedingFarms, Mode=TwoWay}"
+                                  AutomationProperties.Name="Multiple breeding farms"/>
+
+                        <TextBlock Grid.Row="3" VerticalAlignment="Center" Text="Palbox tab size"
+                                   ToolTip.Tip="Width and height of one Palbox tab, from 1 to 100. The usual size is 6 by 5. Change this only if a mod changes the tab."/>
+                        <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                            <TextBox Width="56"
+                                     Text="{Binding GameSettings.PalboxTabWidthText, Mode=TwoWay}"
+                                     AutomationProperties.Name="Palbox tab width"/>
+                            <TextBlock VerticalAlignment="Center" Text="×"/>
+                            <TextBox Width="56"
+                                     Text="{Binding GameSettings.PalboxTabHeightText, Mode=TwoWay}"
+                                     AutomationProperties.Name="Palbox tab height"/>
+                        </StackPanel>
+                    </Grid>
+                    <TextBlock Classes="invalid"
+                               Text="{Binding GameSettings.ValidationMessage}"
+                               IsVisible="{Binding GameSettings.HasValidationMessage}"/>
+                </StackPanel>
+            </Border>
+        </Expander>
+
+        <StackPanel Grid.Row="3" Spacing="8">
             <StackPanel Spacing="6" IsVisible="{Binding IsLoading}">
                 <ProgressBar IsIndeterminate="True" Height="4"/>
                 <TextBlock Classes="muted"
@@ -51,7 +95,7 @@
             </Border>
         </StackPanel>
 
-        <Grid Grid.Row="3">
+        <Grid Grid.Row="4">
             <TextBlock Text="No save loaded yet."
                        Classes="muted"
                        IsVisible="{Binding ShowWelcome}"

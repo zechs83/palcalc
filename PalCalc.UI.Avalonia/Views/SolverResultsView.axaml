@@ -57,6 +57,60 @@
                 </StackPanel>
             </Grid>
 
+            <!-- The expander itself stays clickable during a search so the list can be tucked away.
+                 The controls inside follow CanEditSettings, including while the search is paused. -->
+            <Expander Header="Surgery &amp; Gender Reversers" IsExpanded="True">
+                <Border Classes="card" Margin="0,8,0,0" IsEnabled="{Binding CanEditSettings}">
+                    <StackPanel Spacing="8">
+                        <TextBlock Classes="muted" Text="{Binding Surgery.Help}"/>
+                        <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
+                            <CheckBox Content="Use Gender Reversers"
+                                      IsChecked="{Binding Surgery.UseGenderReversers, Mode=TwoWay}"
+                                      ToolTip.Tip="Count a pal as the other gender without extra eggs or catches. Each reverser is named in the breeding steps."
+                                      AutomationProperties.Name="Use Gender Reversers"/>
+                            <CheckBox Grid.Column="1" Content="Skip Surgery Search"
+                                      IsChecked="{Binding Surgery.SkipSurgerySearch, Mode=TwoWay}"
+                                      ToolTip.Tip="Apply surgery passives only after the search. Faster, and it can miss a parent that already has the passive."
+                                      AutomationProperties.Name="Skip Surgery Search"/>
+                            <StackPanel Grid.Column="2" Spacing="4">
+                                <TextBlock Text="Max Gold Cost"
+                                           ToolTip.Tip="The most gold a path may spend at the surgery table. 0 blocks paid surgery. The cap is 1,000,000."/>
+                                <TextBox Text="{Binding Surgery.MaxGoldCostText, Mode=TwoWay}"
+                                         AutomationProperties.Name="Max gold cost"/>
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock Classes="invalid"
+                                   Text="{Binding Surgery.ValidationMessage}"
+                                   IsVisible="{Binding Surgery.HasValidationMessage}"/>
+
+                        <TextBlock Text="Allowed Surgery Passives"/>
+                        <TextBox Text="{Binding Surgery.PassiveQuery, Mode=TwoWay}"
+                                 PlaceholderText="Search surgery passives"
+                                 AutomationProperties.Name="Search surgery passives"/>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="Select all" Command="{Binding Surgery.SelectAllCommand}" MinWidth="96"/>
+                            <Button Content="Clear" Command="{Binding Surgery.ClearCommand}" MinWidth="96"/>
+                            <Button Content="Reset to defaults" Command="{Binding Surgery.ResetToDefaultsCommand}" MinWidth="140"/>
+                        </StackPanel>
+                        <TextBlock Classes="muted" Text="{Binding Surgery.FilterStatus}"/>
+                        <ScrollViewer MaxHeight="200" HorizontalScrollBarVisibility="Disabled">
+                            <ItemsControl ItemsSource="{Binding Surgery.FilteredPassives}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:SurgeryPassiveOption">
+                                        <CheckBox Margin="0,2" IsChecked="{Binding IsAllowed, Mode=TwoWay}">
+                                            <StackPanel Spacing="0">
+                                                <TextBlock Text="{Binding Name}"/>
+                                                <TextBlock Classes="muted" Text="{Binding Detail}"/>
+                                            </StackPanel>
+                                        </CheckBox>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </StackPanel>
+                </Border>
+            </Expander>
+
             <TextBlock Classes="muted" Text="{Binding SettingsHelp}" IsVisible="{Binding SettingsAreValid}"/>
             <TextBlock Classes="invalid" Text="{Binding SettingsHelp}" IsVisible="{Binding !SettingsAreValid}"/>
             <TextBlock Classes="muted" Text="{Binding TimeAssumption}"/>
