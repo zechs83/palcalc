@@ -11,8 +11,9 @@ using PalCalc.UI.Avalonia.Services;
 namespace PalCalc.UI.Avalonia.ViewModels;
 
 /// <summary>
-/// Runs <see cref="BreedingSolver"/> against the loaded save and the current target,
-/// then shows the paths it found. The search itself never runs on the UI thread.
+/// Runs <see cref="BreedingSolver"/> against the loaded save, the current target,
+/// the Load save tab's <see cref="GameSettingsViewModel"/>, and <see cref="Surgery"/>.
+/// The search itself never runs on the UI thread.
 /// </summary>
 public partial class SolverResultsViewModel : ViewModelBase
 {
@@ -35,9 +36,9 @@ public partial class SolverResultsViewModel : ViewModelBase
     private readonly IBreedingSolverEngine _engine;
     private readonly IUiThread _ui;
     private readonly string _settingsHelp;
-    private readonly string _timeAssumption;
 
     private SolverSearchLimits _limits;
+    private GameSettings _runSettings = new();
     private CancellationTokenSource? _cts;
     private SolverStateController? _controller;
     private int _runId;
@@ -45,6 +46,7 @@ public partial class SolverResultsViewModel : ViewModelBase
     private bool _ready;
     private string _capturedSave = "";
     private string _capturedTarget = "";
+    private string _capturedSettings = "";
 
     public SolverResultsViewModel(
         LoadSaveViewModel loadSave,
@@ -63,10 +65,8 @@ public partial class SolverResultsViewModel : ViewModelBase
         _engine = engine ?? new BreedingSolverEngine();
         _ui = uiThread ?? new AvaloniaUiThread();
         ProcessorCount = Math.Max(1, Environment.ProcessorCount);
+        Surgery = new SurgerySettingsViewModel(db);
 
-        var timer = new GameSettings();
-        var minutes = Math.Max(1, (int)Math.Round(timer.BreedingTime.TotalMinutes));
-        _timeAssumption = $"Each egg is estimated at {minutes.ToString(CultureInfo.InvariantCulture)} minutes, then doubled because pals rest overnight. That is PalCalc's usual timer.";
         _settingsHelp =
             $"Breeding steps is how deep the family tree can get ({MinBreedingSteps} to {MaxBreedingStepsLimit}). " +
             $"Wild pals are catches, not pals you own (up to {MaxWildPalsLimit}). " +
@@ -88,19 +88,29 @@ public partial class SolverResultsViewModel : ViewModelBase
                 or nameof(TargetSelectionViewModel.PalSpecifier))
                 RefreshInputs();
         };
+        _loadSave.GameSettings.SettingsChanged += (_, _) => OnOutsideSettingsChanged();
+        Surgery.SettingsChanged += (_, _) => OnOutsideSettingsChanged();
 
         // Property initializers can run the text setters before this body, and those
         // setters would refresh commands that don't exist yet. Recompute once we're ready.
         _ready = true;
+        RefreshTimeAssumption();
         RecomputeSettings();
         RefreshInputs();
     }
+
+    /// <summary>
+    /// Surgery Table and Gender Reverser choices. Editing is turned off for the whole
+    /// group while a search is running or paused, same as the step and thread boxes.
+    /// </summary>
+    public SurgerySettingsViewModel Surgery { get; }
 
     public int ProcessorCount { get; }
 
     public ObservableCollection<BreedingSolutionRow> Solutions { get; } = [];
 
-    public string TimeAssumption => _timeAssumption;
+    [ObservableProperty]
+    public partial string TimeAssumption { get; private set; } = "";
 
     [ObservableProperty]
     public partial string MaxBreedingStepsText { get; set; } = SolverSettingsFactory.DefaultMaxBreedingSteps.ToString(CultureInfo.InvariantCulture);
@@ -195,6 +205,7 @@ public partial class SolverResultsViewModel : ViewModelBase
         RefreshInputs();
         _capturedSave = SaveSummary;
         _capturedTarget = TargetSummary;
+        _capturedSettings = SettingsStamp();
 
         var runId = ++_runId;
         _cts = new CancellationTokenSource();
@@ -214,9 +225,13 @@ public partial class SolverResultsViewModel : ViewModelBase
         SolverRunResult result;
         try
         {
+            // Snapshot the timers and the surgery list now. ToModel and ToOptions each
+            // return a new object, so edits after Run don't change this search.
+            var gameSettings = _loadSave.GameSettings.ToModel();
+            _runSettings = gameSettings;
             var request = new BreedingSolverRequest(
                 spec,
-                SolverSettingsFactory.Create(_db, _loadSave.Pals, limits));
+                SolverSettingsFactory.Create(_db, _loadSave.Pals, limits, gameSettings, Surgery.ToOptions()));
             result = await Task.Run(() => _engine.Solve(request, controller, status => OnStatus(runId, status)));
         }
         catch (OperationCanceledException)
@@ -289,6 +304,8 @@ public partial class SolverResultsViewModel : ViewModelBase
 
     partial void OnIsRunningChanged(bool value)
     {
+        // Paused still counts as running, so the surgery checks stay locked until the search ends.
+        Surgery.IsEditingEnabled = !value;
         OnPropertyChanged(nameof(CanEditSettings));
         RefreshInputs();
         NotifyCommands();
@@ -471,7 +488,7 @@ public partial class SolverResultsViewModel : ViewModelBase
         _controller = null;
     }
 
-    private static BreedingSolutionRow MakeRow(IPalReference pal, int rank)
+    private BreedingSolutionRow MakeRow(IPalReference pal, int rank)
     {
         var palName = pal.Pal?.Name;
         var name = string.IsNullOrWhiteSpace(palName) ? pal.Pal?.InternalName : palName;
@@ -486,7 +503,9 @@ public partial class SolverResultsViewModel : ViewModelBase
             WildLabel = BreedingPathFormatter.FormatWildPals(pal.NumTotalWildPals),
             PassivesLabel = BreedingPathFormatter.FormatPassives(pal.EffectivePassives),
             IvsLabel = BreedingPathFormatter.FormatIvs(pal.IVs),
-            PathText = BreedingPathFormatter.Format(pal),
+            // _runSettings is the snapshot from Run, so a Palbox edit afterward doesn't
+            // renumber a path the search already described.
+            PathText = BreedingPathFormatter.Format(pal, _runSettings, _db),
             Effort = pal.BreedingEffort,
         };
     }
@@ -519,10 +538,13 @@ public partial class SolverResultsViewModel : ViewModelBase
         else
             Readiness = "Ready to search.";
 
-        var changed = IsRunning && (SaveSummary != _capturedSave || TargetSummary != _capturedTarget);
+        var changed = IsRunning && (
+            SaveSummary != _capturedSave
+            || TargetSummary != _capturedTarget
+            || SettingsStamp() != _capturedSettings);
         HasRunningNote = changed;
         RunningNote = changed
-            ? "This search is still using the save and target from when you pressed Run."
+            ? "This search is still using the save, target, and settings from when you pressed Run."
             : "";
 
         NotifyCommands();
@@ -548,10 +570,57 @@ public partial class SolverResultsViewModel : ViewModelBase
             return false;
         if (!TryReadInt(MaxEffortDaysText, MinEffortDays, MaxEffortDaysLimit, "Max days", out var days, out error))
             return false;
+        if (!_loadSave.GameSettings.IsValid)
+        {
+            error = _loadSave.GameSettings.ValidationMessage;
+            return false;
+        }
+        if (!Surgery.IsValid)
+        {
+            error = Surgery.ValidationMessage;
+            return false;
+        }
 
         limits = new SolverSearchLimits(steps, wild, threads, TimeSpan.FromDays(days));
         error = "";
         return true;
+    }
+
+    private void OnOutsideSettingsChanged()
+    {
+        if (!_ready)
+            return;
+
+        RefreshTimeAssumption();
+        RecomputeSettings();
+    }
+
+    private void RefreshTimeAssumption()
+    {
+        var settings = _loadSave.GameSettings.ToModel();
+        var seconds = Math.Max(1, (int)Math.Round(settings.BreedingTime.TotalSeconds));
+        var minutes = Math.Max(0, (int)Math.Round(settings.MassiveEggIncubationTime.TotalMinutes));
+        var farms = settings.MultipleBreedingFarms
+            ? "Multiple breeding farms can run at the same time, so two bred parents overlap."
+            : "One breeding farm is assumed, so parent trees happen one after another.";
+        TimeAssumption =
+            $"Each egg is estimated at {seconds.ToString(CultureInfo.InvariantCulture)} seconds of breeding, then doubled because pals rest overnight. " +
+            $"A massive egg takes {minutes.ToString(CultureInfo.InvariantCulture)} {Plural(minutes, "minute")} to incubate. {farms}";
+    }
+
+    private string SettingsStamp()
+    {
+        var game = _loadSave.GameSettings.ToModel();
+        var width = game.LocationTypeGridWidths[LocationType.Palbox];
+        var height = game.LocationTypeGridHeights[LocationType.Palbox] ?? 0;
+        return string.Join(
+            "|",
+            game.BreedingTime.TotalSeconds.ToString(CultureInfo.InvariantCulture),
+            game.MassiveEggIncubationTime.TotalMinutes.ToString(CultureInfo.InvariantCulture),
+            game.MultipleBreedingFarms,
+            width.ToString(CultureInfo.InvariantCulture),
+            height.ToString(CultureInfo.InvariantCulture),
+            Surgery.Stamp());
     }
 
     private static bool TryReadInt(string? text, int min, int max, string label, out int value, out string error)

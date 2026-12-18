@@ -141,6 +141,42 @@ public class LoadSaveViewModelTests
     }
 
     [TestMethod]
+    public async Task PalboxTabSize_RenumbersLocations()
+    {
+        var saves = new FakeSaveLoadService
+        {
+            Result = new LoadedSave
+            {
+                WorldFolder = "/saves/user/world",
+                WorldName = "My World",
+                LastModified = new DateTime(2026, 12, 1),
+                Players = [],
+                Guilds = [],
+                Pals =
+                [
+                    Pal("Lamball", null, PalGender.FEMALE, 1, "Swift", 1, 1, 1, LocationType.Palbox, 8),
+                    Pal("Cattiva", null, PalGender.MALE, 1, "Nightwing", 1, 1, 1, LocationType.PlayerParty),
+                ],
+            },
+        };
+        var vm = NewViewModel(saves);
+        vm.SavePath = "/saves/user/world";
+        await vm.LoadCommand.ExecuteAsync(null);
+
+        var lamball = vm.FilteredPals.Single(row => row.Species == "Lamball");
+        var cattiva = vm.FilteredPals.Single(row => row.Species == "Cattiva");
+        // Index 8 on the default 6×5 tab is column 3, row 2. A 4×2 tab moves it to tab 2.
+        Assert.AreEqual("Palbox (Tab 1 at (3,2))", lamball.Location);
+        Assert.AreEqual("PlayerParty (Slot #1)", cattiva.Location);
+
+        vm.GameSettings.PalboxTabWidthText = "4";
+        vm.GameSettings.PalboxTabHeightText = "2";
+
+        Assert.AreEqual("Palbox (Tab 2 at (1,1))", lamball.Location);
+        Assert.AreEqual("PlayerParty (Slot #1)", cattiva.Location);
+    }
+
+    [TestMethod]
     public async Task Browse_WritesThePickedPath()
     {
         var picker = new FakeFolderPicker { NextPath = "/saves/user/world" };
@@ -212,7 +248,8 @@ public class LoadSaveViewModelTests
         int hp,
         int attack,
         int defense,
-        LocationType where) => new()
+        LocationType where,
+        int index = 0) => new()
     {
         Pal = new Pal { Name = species },
         NickName = nickname,
@@ -222,7 +259,7 @@ public class LoadSaveViewModelTests
         IV_HP = hp,
         IV_Shot = attack,
         IV_Defense = defense,
-        Location = new PalLocation { Type = where, Index = 0 },
+        Location = new PalLocation { Type = where, Index = index },
     };
 
     private sealed class FakeSaveLoadService : ISaveLoadService

@@ -3,18 +3,23 @@
              xmlns:vm="using:PalCalc.UI.Avalonia.ViewModels"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             mc:Ignorable="d" d:DesignWidth="1040" d:DesignHeight="640"
+             mc:Ignorable="d" d:DesignWidth="1240" d:DesignHeight="680"
              x:Class="PalCalc.UI.Avalonia.Views.LoadSaveView"
              x:DataType="vm:LoadSaveViewModel">
 
-    <Grid Margin="8,12,8,4" RowDefinitions="Auto,Auto,Auto,*" RowSpacing="16">
+    <!-- Page scroller so Game Settings (expanded) plus the save summary can't push the
+         pal list off the bottom of a 1280×720 window. The list has its own min/max height
+         instead of a "*" row: a star row inside this scroller would be measured with
+         infinite height and would either collapse or grow to every pal. -->
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+    <StackPanel Margin="8,12,8,16" Spacing="16">
         <StackPanel Spacing="4">
             <TextBlock Text="Load a Palworld save" FontSize="26" FontWeight="SemiBold"/>
             <TextBlock Classes="muted"
                        Text="Pick the folder that contains Level.sav, or paste that folder or the Level.sav path. PalCalc only reads the save. It doesn't change it."/>
         </StackPanel>
 
-        <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
             <TextBox Text="{Binding SavePath, Mode=TwoWay}"
                      PlaceholderText="Save folder or Level.sav path"
                      IsEnabled="{Binding CanEditPath}"
@@ -27,7 +32,51 @@
             <Button Grid.Column="2" Classes="primary" Content="Load" Command="{Binding LoadCommand}" MinWidth="96"/>
         </Grid>
 
-        <StackPanel Grid.Row="2" Spacing="8">
+        <!-- Same spot as the WPF Game Settings expander: next to the save, not on the Solve tab. -->
+        <Expander Header="Game Settings" IsExpanded="True">
+            <Border Classes="card" Margin="0,8,0,0">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="muted"
+                               Text="These change the time estimate and how Palbox slots are numbered. PalCalc still only reads the save."/>
+                    <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="8">
+                        <TextBlock VerticalAlignment="Center" Text="Breeding time (seconds)"
+                                   ToolTip.Tip="How long the farm takes to lay one egg. PalCalc doubles this because pals rest overnight."/>
+                        <TextBox Grid.Column="1" Width="120"
+                                 Text="{Binding GameSettings.BreedingTimeSecondsText, Mode=TwoWay}"
+                                 AutomationProperties.Name="Breeding time (seconds)"/>
+
+                        <TextBlock Grid.Row="1" VerticalAlignment="Center" Text="Massive egg incubation time (minutes)"
+                                   ToolTip.Tip="How long a massive egg takes with no temperature bonus. Smaller eggs are faster."/>
+                        <TextBox Grid.Row="1" Grid.Column="1" Width="120"
+                                 Text="{Binding GameSettings.MassiveEggIncubationMinutesText, Mode=TwoWay}"
+                                 AutomationProperties.Name="Massive egg incubation time (minutes)"/>
+
+                        <TextBlock Grid.Row="2" VerticalAlignment="Center" Text="Multiple breeding farms"
+                                   ToolTip.Tip="When this is on, two bred parents can be raised at the same time. When it is off, their times add up."/>
+                        <CheckBox Grid.Row="2" Grid.Column="1"
+                                  IsChecked="{Binding GameSettings.MultipleBreedingFarms, Mode=TwoWay}"
+                                  AutomationProperties.Name="Multiple breeding farms"/>
+
+                        <TextBlock Grid.Row="3" VerticalAlignment="Center" Text="Palbox tab size"
+                                   ToolTip.Tip="Width and height of one Palbox tab, from 1 to 100. The usual size is 6 by 5. Change this only if a mod changes the tab."/>
+                        <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                            <TextBox Width="56"
+                                     Text="{Binding GameSettings.PalboxTabWidthText, Mode=TwoWay}"
+                                     AutomationProperties.Name="Palbox tab width"/>
+                            <TextBlock VerticalAlignment="Center" Text="×"/>
+                            <TextBox Width="56"
+                                     Text="{Binding GameSettings.PalboxTabHeightText, Mode=TwoWay}"
+                                     AutomationProperties.Name="Palbox tab height"/>
+                        </StackPanel>
+                    </Grid>
+                    <TextBlock Classes="invalid"
+                               Text="{Binding GameSettings.ValidationMessage}"
+                               IsVisible="{Binding GameSettings.HasValidationMessage}"/>
+                </StackPanel>
+            </Border>
+        </Expander>
+
+        <StackPanel Spacing="8">
             <StackPanel Spacing="6" IsVisible="{Binding IsLoading}">
                 <ProgressBar IsIndeterminate="True" Height="4"/>
                 <TextBlock Classes="muted"
@@ -51,25 +100,23 @@
             </Border>
         </StackPanel>
 
-        <Grid Grid.Row="3">
-            <TextBlock Text="No save loaded yet."
-                       Classes="muted"
-                       IsVisible="{Binding ShowWelcome}"
-                       HorizontalAlignment="Center"
-                       VerticalAlignment="Center"/>
+        <TextBlock Text="No save loaded yet."
+                   Classes="muted"
+                   IsVisible="{Binding ShowWelcome}"
+                   Margin="0,24,0,0"
+                   HorizontalAlignment="Center"/>
 
-            <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8" IsVisible="{Binding HasSave}">
+        <StackPanel Spacing="8" IsVisible="{Binding HasSave}">
                 <TextBox Text="{Binding SearchText, Mode=TwoWay}"
                          PlaceholderText="Filter by species, nickname, skill, gender, or location"
                          IsEnabled="{Binding CanFilter}"
                          AutomationProperties.Name="Filter pals"/>
-                <TextBlock Grid.Row="1" Text="{Binding ListStatus}" Classes="muted"/>
+                <TextBlock Text="{Binding ListStatus}" Classes="muted"/>
 
                 <!-- Column widths are duplicated in the header and each row so they line up.
                      The header's extra right padding leaves room for the list scrollbar. -->
-                <Grid Grid.Row="2" RowDefinitions="Auto,*">
-                    <Border Padding="12,8,26,8" BorderThickness="0,0,0,1"
-                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                <Border Padding="12,8,26,8" BorderThickness="0,0,0,1"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
                         <Grid ColumnDefinitions="160,140,76,44,2*,48,48,48,2*">
                             <TextBlock Classes="colHead" Text="Species"/>
                             <TextBlock Grid.Column="1" Classes="colHead" Text="Nickname"/>
@@ -81,11 +128,11 @@
                             <TextBlock Grid.Column="7" Classes="colHead" Text="Def" ToolTip.Tip="Defense IV"/>
                             <TextBlock Grid.Column="8" Classes="colHead" Text="Location"/>
                         </Grid>
-                    </Border>
+                </Border>
 
-                    <ListBox Grid.Row="1"
-                             ItemsSource="{Binding FilteredPals}"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBox ItemsSource="{Binding FilteredPals}"
+                         MinHeight="320" MaxHeight="560"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                         <ListBox.Styles>
                             <Style Selector="ListBoxItem">
                                 <Setter Property="Padding" Value="12,6"/>
@@ -107,9 +154,8 @@
                                 </Grid>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
-                    </ListBox>
-                </Grid>
-            </Grid>
-        </Grid>
-    </Grid>
+                </ListBox>
+        </StackPanel>
+    </StackPanel>
+    </ScrollViewer>
 </UserControl>

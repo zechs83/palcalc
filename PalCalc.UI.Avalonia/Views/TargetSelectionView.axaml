@@ -3,12 +3,16 @@
              xmlns:vm="using:PalCalc.UI.Avalonia.ViewModels"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             mc:Ignorable="d" d:DesignWidth="1040" d:DesignHeight="640"
+             mc:Ignorable="d" d:DesignWidth="1240" d:DesignHeight="680"
              x:Class="PalCalc.UI.Avalonia.Views.TargetSelectionView"
              x:DataType="vm:TargetSelectionViewModel">
 
     <!-- Three columns so species, passives, and the IV/summary stay on screen together.
-         Each long list scrolls on its own. A page-level scroller was covering the heading. -->
+         Each long list scrolls on its own inside the bounded star row. A page scroller
+         would measure that row with infinite height and the lists would stop scrolling.
+         At 1280×720 the gender and IV block fits above the summary card, and that card
+         scrolls if the notes run long. ClipToBounds keeps a too-small window from painting
+         past the tab instead of letting the columns spill off the screen. -->
     <Grid Margin="8,12,8,4" RowDefinitions="Auto,*" ClipToBounds="True">
         <StackPanel Spacing="2">
             <TextBlock Text="Choose a breeding target" FontSize="26" FontWeight="SemiBold"/>

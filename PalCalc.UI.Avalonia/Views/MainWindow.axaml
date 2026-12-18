@@ -4,15 +4,16 @@
         xmlns:views="using:PalCalc.UI.Avalonia.Views"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        mc:Ignorable="d" d:DesignWidth="1080" d:DesignHeight="720"
+        mc:Ignorable="d" d:DesignWidth="1280" d:DesignHeight="720"
         x:Class="PalCalc.UI.Avalonia.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="PalCalc"
-        Width="1080" Height="720"
-        MinWidth="880" MinHeight="560"
+        Width="1280" Height="720"
+        MinWidth="900" MinHeight="600"
         WindowStartupLocation="CenterScreen">
 
-    <!-- Tabs keep each screen full width. Side by side is cramped at the minimum window size. -->
+    <!-- Tabs keep each screen full width. Side by side is cramped at the minimum window size.
+         1280×720 is the size we lay the tabs out for; 900×600 is as small as the text still fits. -->
     <TabControl Margin="16,12,16,16">
         <TabItem Header="Load save">
             <views:LoadSaveView DataContext="{Binding LoadSave}"/>
