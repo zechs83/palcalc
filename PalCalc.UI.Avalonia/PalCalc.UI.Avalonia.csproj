@@ -36,7 +36,7 @@
   <ItemGroup>
     <ProjectReference Include="..\PalCalc.Model\PalCalc.Model.csproj" />
     <ProjectReference Include="..\PalCalc.SaveReader\PalCalc.SaveReader.csproj" />
-    <!-- Not called by the Load Save screen yet. Referenced so later breeding screens can use the solver without another project setup. -->
+    <!-- The Target screen builds a PalSpecifier. A later screen will call the solver with it. -->
     <ProjectReference Include="..\PalCalc.Solver\PalCalc.Solver.csproj" />
   </ItemGroup>
 </Project>

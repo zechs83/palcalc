@@ -1,0 +1,177 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:PalCalc.UI.Avalonia.ViewModels"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="1040" d:DesignHeight="640"
+             x:Class="PalCalc.UI.Avalonia.Views.TargetSelectionView"
+             x:DataType="vm:TargetSelectionViewModel">
+
+    <!-- Three columns so species, passives, and the IV/summary stay on screen together.
+         Each long list scrolls on its own. A page-level scroller was covering the heading. -->
+    <Grid Margin="8,12,8,4" RowDefinitions="Auto,*" ClipToBounds="True">
+        <StackPanel Spacing="2">
+            <TextBlock Text="Choose a breeding target" FontSize="26" FontWeight="SemiBold"/>
+            <TextBlock Classes="muted"
+                       Text="Pick a species, up to four passives, a gender, and minimum IVs. This becomes the PalSpecifier the solver will use."/>
+        </StackPanel>
+
+        <Grid Grid.Row="1" Margin="0,12,0,0" ColumnDefinitions="*,*,300" ColumnSpacing="16">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,8">
+                    <TextBlock Classes="section" Text="Species"/>
+                    <TextBlock Classes="muted" Text="English name or Paldex number. A variant ends in .1."/>
+                    <TextBox Text="{Binding SpeciesQuery, Mode=TwoWay}"
+                             PlaceholderText="Search by English name or Paldex number"
+                             AutomationProperties.Name="Search species"/>
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Text="{Binding SpeciesStatus}" Classes="muted" VerticalAlignment="Center"/>
+                        <Button Grid.Column="1" Content="Clear" Command="{Binding ClearSpeciesCommand}"
+                                IsVisible="{Binding HasSpecies}" MinWidth="72"/>
+                    </Grid>
+                    <Border Padding="10,8" CornerRadius="8" BorderThickness="1"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                            IsVisible="{Binding ShowOffListSelection}">
+                        <TextBlock Text="{Binding SelectedSpeciesDisplay}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                    </Border>
+                </StackPanel>
+
+                <ListBox ItemsSource="{Binding FilteredSpecies}"
+                         SelectedItem="{Binding ListedSpecies, Mode=TwoWay}"
+                         AutomationProperties.Name="Species"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.Styles>
+                        <Style Selector="ListBoxItem">
+                            <Setter Property="Padding" Value="10,6"/>
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                        </Style>
+                    </ListBox.Styles>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:PalSpeciesOption">
+                            <TextBlock Text="{Binding Display}"/>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+
+            <DockPanel Grid.Column="1">
+                <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,8">
+                    <TextBlock Classes="section" Text="Passive skills"/>
+                    <TextBlock Classes="muted" Text="{Binding PassiveHelp}"/>
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Text="{Binding SelectedPassiveLabel}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <Button Grid.Column="1" Content="Clear skills" Command="{Binding ClearPassivesCommand}"
+                                IsVisible="{Binding HasSelectedPassives}"/>
+                    </Grid>
+                    <TextBlock Text="No skills yet." Classes="muted" IsVisible="{Binding !HasSelectedPassives}"/>
+                    <ItemsControl ItemsSource="{Binding SelectedPassives}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:SelectedPassiveViewModel">
+                                <Border Margin="0,0,0,6" Padding="8,6" CornerRadius="8" BorderThickness="1"
+                                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                        <Button Grid.Column="1"
+                                                Content="{Binding RequirementLabel}"
+                                                Command="{Binding ToggleRequiredCommand}"
+                                                MinWidth="96"
+                                                ToolTip.Tip="Required skills have to be on the bred pal. Optional skills are kept when they fit."/>
+                                        <Button Grid.Column="2" Content="Remove" Command="{Binding RemoveCommand}" MinWidth="72"/>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Text="{Binding PassiveMessage}" Classes="invalid" IsVisible="{Binding HasPassiveMessage}"/>
+                    <TextBox Text="{Binding PassiveQuery, Mode=TwoWay}"
+                             PlaceholderText="Search passive skills"
+                             AutomationProperties.Name="Search passive skills"/>
+                    <TextBlock Text="{Binding PassiveStatus}" Classes="muted"/>
+                </StackPanel>
+
+                <ListBox ItemsSource="{Binding FilteredPassives}"
+                         AutomationProperties.Name="Passive skills"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.Styles>
+                        <Style Selector="ListBoxItem">
+                            <Setter Property="Padding" Value="10,4"/>
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                        </Style>
+                    </ListBox.Styles>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:PassiveSkillOption">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Name}"/>
+                                    <TextBlock Text="{Binding Detail}" Classes="muted" FontSize="12"/>
+                                </StackPanel>
+                                <Button Grid.Column="1"
+                                        Content="{Binding AddLabel}"
+                                        Command="{Binding AddCommand}"
+                                        MinWidth="72"
+                                        VerticalAlignment="Center"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+
+            <DockPanel Grid.Column="2">
+                <StackPanel DockPanel.Dock="Top" Spacing="10">
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="section" Text="Gender"/>
+                        <ComboBox ItemsSource="{Binding Genders}"
+                                  SelectedItem="{Binding SelectedGender, Mode=TwoWay}"
+                                  HorizontalAlignment="Stretch"
+                                  AutomationProperties.Name="Gender">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:GenderChoice">
+                                    <TextBlock Text="{Binding Label}"/>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
+
+                    <StackPanel Spacing="6">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Classes="section" Text="Minimum IVs" VerticalAlignment="Center"/>
+                            <Button Grid.Column="1" Content="Clear" Command="{Binding ClearIvsCommand}"/>
+                        </Grid>
+                        <TextBlock Classes="muted" Text="Empty or 0 means any. Use 1–100 for a minimum."/>
+                        <Grid ColumnDefinitions="68,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="6" ColumnSpacing="8">
+                            <TextBlock Text="HP" VerticalAlignment="Center"/>
+                            <TextBox Grid.Column="1" Text="{Binding MinHpText, Mode=TwoWay}" PlaceholderText="Any"
+                                     AutomationProperties.Name="Minimum HP IV"/>
+                            <TextBlock Grid.Row="1" Text="Attack" VerticalAlignment="Center"/>
+                            <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding MinAttackText, Mode=TwoWay}" PlaceholderText="Any"
+                                     AutomationProperties.Name="Minimum Attack IV"/>
+                            <TextBlock Grid.Row="2" Text="Defense" VerticalAlignment="Center"/>
+                            <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding MinDefenseText, Mode=TwoWay}" PlaceholderText="Any"
+                                     AutomationProperties.Name="Minimum Defense IV"/>
+                        </Grid>
+                        <TextBlock Text="{Binding HpHint}" IsVisible="{Binding !HpIsValid}" Classes="invalid"/>
+                        <TextBlock Text="{Binding AttackHint}" IsVisible="{Binding !AttackIsValid}" Classes="invalid"/>
+                        <TextBlock Text="{Binding DefenseHint}" IsVisible="{Binding !DefenseIsValid}" Classes="invalid"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <Border Classes="card" Margin="0,12,0,0">
+                    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Spacing="8">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Text="{Binding ReadinessLabel}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <Button Grid.Column="1" Content="Reset" Command="{Binding ResetTargetCommand}" MinWidth="72"/>
+                            </Grid>
+                            <TextBlock Text="{Binding Summary}" TextWrapping="Wrap"/>
+                            <Border Classes="error" IsVisible="{Binding HasValidationMessage}">
+                                <TextBlock Text="{Binding ValidationMessage}" TextWrapping="Wrap"/>
+                            </Border>
+                            <TextBlock Classes="section" Text="PalSpecifier" Margin="0,4,0,0"/>
+                            <TextBlock Text="{Binding SpecifierDetails}" Classes="muted"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+            </DockPanel>
+        </Grid>
+    </Grid>
+</UserControl>
