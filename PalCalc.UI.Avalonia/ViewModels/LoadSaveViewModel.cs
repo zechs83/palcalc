@@ -11,6 +11,9 @@ public partial class LoadSaveViewModel : ViewModelBase
     private readonly ISaveLoadService _saves;
     private readonly IFolderPicker _folders;
     private readonly List<PalRowViewModel> _allPals = [];
+    // The solver needs the model objects, not the formatted rows. Replacing the list
+    // (instead of clearing it) keeps a search that already copied the old pals stable.
+    private List<PalInstance> _pals = [];
 
     public LoadSaveViewModel(ISaveLoadService saves, IFolderPicker folders)
     {
@@ -67,6 +70,12 @@ public partial class LoadSaveViewModel : ViewModelBase
     public partial int GuildCount { get; private set; }
 
     public ObservableCollection<PalRowViewModel> FilteredPals { get; } = [];
+
+    /// <summary>
+    /// Pals from the loaded save, in save order. The search box filters
+    /// <see cref="FilteredPals"/> only, so it can't hide a parent from the solver.
+    /// </summary>
+    public IReadOnlyList<PalInstance> Pals => _pals;
 
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
 
@@ -184,6 +193,9 @@ public partial class LoadSaveViewModel : ViewModelBase
             .ThenBy(row => row.Nickname, StringComparer.OrdinalIgnoreCase)
             .ThenByDescending(row => row.Level));
 
+        _pals = (save.Pals ?? []).Where(pal => pal is not null).ToList();
+        OnPropertyChanged(nameof(Pals));
+
         // Set this before the filter so an empty save still counts as loaded.
         HasSave = true;
         RefreshFilter();
@@ -191,6 +203,9 @@ public partial class LoadSaveViewModel : ViewModelBase
 
     private void ClearLoaded()
     {
+        // Drop the model list before HasSave flips, but tell listeners after the
+        // counts are cleared so they don't read a half-reset save.
+        _pals = [];
         HasSave = false;
         WorldName = "";
         WorldFolder = "";
@@ -202,6 +217,7 @@ public partial class LoadSaveViewModel : ViewModelBase
         PalCount = 0;
         PlayerCount = 0;
         GuildCount = 0;
+        OnPropertyChanged(nameof(Pals));
         _allPals.Clear();
         RefreshFilter();
     }
