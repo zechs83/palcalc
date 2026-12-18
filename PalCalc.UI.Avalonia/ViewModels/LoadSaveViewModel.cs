@@ -9,7 +9,7 @@ namespace PalCalc.UI.Avalonia.ViewModels;
 public partial class LoadSaveViewModel : ViewModelBase
 {
     private readonly ISaveLoadService _saves;
-    private readonly IFolderPicker _folders;
+    private readonly ISaveFilePicker _files;
     private readonly List<PalRowViewModel> _allPals = [];
     // The solver needs the model objects, not the formatted rows. Replacing the list
     // (instead of clearing it) keeps a search that already copied the old pals stable.
@@ -18,10 +18,10 @@ public partial class LoadSaveViewModel : ViewModelBase
     private int _appliedPalboxWidth = int.MinValue;
     private int _appliedPalboxHeight = int.MinValue;
 
-    public LoadSaveViewModel(ISaveLoadService saves, IFolderPicker folders)
+    public LoadSaveViewModel(ISaveLoadService saves, ISaveFilePicker files)
     {
         _saves = saves;
-        _folders = folders;
+        _files = files;
         // The same object the Solve tab reads when it builds BreedingSolverSettings.
         // Location labels subscribe here so a Palbox size edit renumbers the list.
         GameSettings = new GameSettingsViewModel();
@@ -99,13 +99,19 @@ public partial class LoadSaveViewModel : ViewModelBase
     [RelayCommand(CanExecute = nameof(CanLoad))]
     private async Task LoadAsync()
     {
-        var path = SavePath;
         IsLoading = true;
         ErrorMessage = null;
         ClearLoaded();
 
         try
         {
+            // Browse and the text box both accept Level.sav, another file in that folder,
+            // or the folder itself. Normalize first so the read gets the folder and the
+            // box drops quotes, extra spaces, and the file name.
+            var path = SaveFolderResolver.NormalizeSavePath(SavePath);
+            if (!string.Equals(path, SavePath, StringComparison.Ordinal))
+                SavePath = path;
+
             // Level.sav is decompressed and walked on this call. Doing that on the UI
             // thread freezes the window, so the parse runs in the background and we
             // only touch these properties after the await (back on the UI thread).
@@ -131,9 +137,14 @@ public partial class LoadSaveViewModel : ViewModelBase
     {
         try
         {
-            var path = await _folders.PickFolderAsync();
-            if (!string.IsNullOrWhiteSpace(path))
-                SavePath = path;
+            var picked = await _files.PickSaveFileAsync();
+            if (string.IsNullOrWhiteSpace(picked))
+                return;
+
+            // The dialog returns Level.sav (or another file). The box stores the save folder.
+            var folder = SaveFolderResolver.NormalizeSavePath(picked);
+            if (folder.Length > 0)
+                SavePath = folder;
         }
         catch (SaveLoadException ex)
         {
@@ -141,7 +152,7 @@ public partial class LoadSaveViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            ErrorMessage = "Couldn't open the folder picker. Paste the save path instead. " + ex.Message;
+            ErrorMessage = "Couldn't open the file picker. Paste the save path instead. " + ex.Message;
         }
     }
 

@@ -13,15 +13,17 @@
         WindowStartupLocation="CenterScreen">
 
     <!-- Tabs keep each screen full width. Side by side is cramped at the minimum window size.
-         1280×720 is the size we lay the tabs out for; 900×600 is as small as the text still fits. -->
-    <TabControl Margin="16,12,16,16">
+         1280×720 is the size we lay the tabs out for; 900×600 is as small as the text still fits.
+         Target and Solve stay hidden until a save loads. SelectedIndex is on the view model
+         so a failed load can put the window back on Load save instead of a tab that vanished. -->
+    <TabControl Margin="16,12,16,16" SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}">
         <TabItem Header="Load save">
             <views:LoadSaveView DataContext="{Binding LoadSave}"/>
         </TabItem>
-        <TabItem Header="Target">
+        <TabItem Header="Target" IsVisible="{Binding HasLoadedSave}">
             <views:TargetSelectionView DataContext="{Binding Target}"/>
         </TabItem>
-        <TabItem Header="Solve">
+        <TabItem Header="Solve" IsVisible="{Binding HasLoadedSave}">
             <views:SolverResultsView DataContext="{Binding Solve}"/>
         </TabItem>
     </TabControl>

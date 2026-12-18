@@ -48,14 +48,66 @@ public class SaveFolderResolverTests
     }
 
     [TestMethod]
-    public void OtherFile_IsRejected()
+    public void FileOutsideASave_IsRejected()
     {
         using var tree = new TempSaveTree();
         var notes = tree.Touch(tree.Root, "notes.txt");
 
         var ex = Assert.ThrowsExactly<SaveLoadException>(() => SaveFolderResolver.ResolveWorldFolder(notes));
 
-        StringAssert.Contains(ex.Message, "isn't a Palworld level save");
+        StringAssert.Contains(ex.Message, "doesn't look like a Palworld save");
+    }
+
+    [TestMethod]
+    public void PickedLevelSav_BecomesTheParentFolder()
+    {
+        using var tree = new TempSaveTree();
+        var world = tree.DirectoryAt("world");
+        var level = Path.Combine(world, "Level.sav");
+
+        // The file doesn't have to exist yet. The name is enough to mean "the folder around it".
+        Assert.AreEqual(Path.GetFullPath(world), SaveFolderResolver.NormalizeSavePath(level));
+        Assert.AreEqual(Path.GetFullPath(world), SaveFolderResolver.NormalizeSavePath("  \"" + level + "\"  "));
+    }
+
+    [TestMethod]
+    public void FolderPath_StaysAFolder()
+    {
+        using var tree = new TempSaveTree();
+        var world = tree.DirectoryAt("world");
+        tree.Touch(world, "Level.sav");
+        var players = tree.DirectoryAt("world", "Players");
+
+        Assert.AreEqual(Path.GetFullPath(world), SaveFolderResolver.NormalizeSavePath(world));
+        Assert.AreEqual(Path.GetFullPath(world), SaveFolderResolver.NormalizeSavePath("  \"" + world + Path.DirectorySeparatorChar + "\"  "));
+        // A folder the user typed stays that folder. Only a file path climbs to the world.
+        Assert.AreEqual(Path.GetFullPath(players), SaveFolderResolver.NormalizeSavePath(players));
+    }
+
+    [TestMethod]
+    public void QuotesWhitespaceAndLevelSavCasing_ResolveToTheFolder()
+    {
+        using var tree = new TempSaveTree();
+        var world = tree.DirectoryAt("world");
+        var level = Path.Combine(world, "level.sav");
+
+        Assert.AreEqual(Path.GetFullPath(world), SaveFolderResolver.NormalizeSavePath(" \t'" + world + "' \r\n"));
+        Assert.AreEqual(Path.GetFullPath(world), SaveFolderResolver.NormalizeSavePath("\"" + level + "\""));
+    }
+
+    [TestMethod]
+    public void AnyFileInsideTheSave_UsesTheWorldFolder()
+    {
+        using var tree = new TempSaveTree();
+        var world = tree.DirectoryAt("world");
+        tree.Touch(world, "Level.sav");
+        var meta = tree.Touch(world, "LevelMeta.sav");
+        var player = tree.Touch(tree.DirectoryAt("world", "Players"), "000000.sav");
+
+        Assert.AreEqual(Path.GetFullPath(world), SaveFolderResolver.NormalizeSavePath("  \"" + meta + "\"  "));
+        Assert.AreEqual(Path.GetFullPath(world), SaveFolderResolver.ResolveWorldFolder(meta));
+        Assert.AreEqual(Path.GetFullPath(world), SaveFolderResolver.NormalizeSavePath(player));
+        Assert.AreEqual(Path.GetFullPath(world), SaveFolderResolver.ResolveWorldFolder(player));
     }
 
     [TestMethod]

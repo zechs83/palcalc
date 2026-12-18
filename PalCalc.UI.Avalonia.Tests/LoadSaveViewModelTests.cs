@@ -177,9 +177,9 @@ public class LoadSaveViewModelTests
     }
 
     [TestMethod]
-    public async Task Browse_WritesThePickedPath()
+    public async Task Browse_LevelSav_StoresTheParentFolder()
     {
-        var picker = new FakeFolderPicker { NextPath = "/saves/user/world" };
+        var picker = new FakeSaveFilePicker { NextPath = "/saves/user/world/Level.sav" };
         var vm = new LoadSaveViewModel(new FakeSaveLoadService(), picker);
 
         await vm.BrowseCommand.ExecuteAsync(null);
@@ -189,9 +189,20 @@ public class LoadSaveViewModelTests
     }
 
     [TestMethod]
+    public async Task Browse_QuotedLevelSav_StoresTheParentFolder()
+    {
+        var picker = new FakeSaveFilePicker { NextPath = "  \"/saves/user/world/Level.sav\"  " };
+        var vm = new LoadSaveViewModel(new FakeSaveLoadService(), picker);
+
+        await vm.BrowseCommand.ExecuteAsync(null);
+
+        Assert.AreEqual("/saves/user/world", vm.SavePath);
+    }
+
+    [TestMethod]
     public async Task Browse_Cancel_LeavesThePathAlone()
     {
-        var vm = new LoadSaveViewModel(new FakeSaveLoadService(), new FakeFolderPicker());
+        var vm = new LoadSaveViewModel(new FakeSaveLoadService(), new FakeSaveFilePicker());
         vm.SavePath = "/already/there";
 
         await vm.BrowseCommand.ExecuteAsync(null);
@@ -202,7 +213,7 @@ public class LoadSaveViewModelTests
     [TestMethod]
     public async Task Browse_PickerError_IsShown()
     {
-        var picker = new FakeFolderPicker { Error = new SaveLoadException("Paste the save path instead.") };
+        var picker = new FakeSaveFilePicker { Error = new SaveLoadException("Paste the save path instead.") };
         var vm = new LoadSaveViewModel(new FakeSaveLoadService(), picker);
 
         await vm.BrowseCommand.ExecuteAsync(null);
@@ -210,8 +221,77 @@ public class LoadSaveViewModelTests
         Assert.AreEqual("Paste the save path instead.", vm.ErrorMessage);
     }
 
+    [TestMethod]
+    public async Task Load_LevelSavPath_IsNormalizedBeforeTheRead()
+    {
+        string? seen = null;
+        var saves = new FakeSaveLoadService
+        {
+            Handler = path =>
+            {
+                seen = path;
+                return Sample();
+            },
+        };
+        var vm = NewViewModel(saves);
+        vm.SavePath = "  \"/saves/user/world/Level.sav\"  ";
+
+        await vm.LoadCommand.ExecuteAsync(null);
+
+        Assert.AreEqual("/saves/user/world", seen);
+        Assert.AreEqual("/saves/user/world", vm.SavePath);
+        Assert.IsTrue(vm.HasSave);
+    }
+
+    [TestMethod]
+    public async Task Load_FileInsideTheSaveFolder_IsNormalizedBeforeTheRead()
+    {
+        using var tree = new TempSaveTree();
+        var world = tree.DirectoryAt("world");
+        tree.Touch(world, "Level.sav");
+        var player = tree.Touch(tree.DirectoryAt("world", "Players"), "000.sav");
+        string? seen = null;
+        var saves = new FakeSaveLoadService
+        {
+            Handler = path =>
+            {
+                seen = path;
+                return Sample();
+            },
+        };
+        var vm = NewViewModel(saves);
+        vm.SavePath = " \"" + player + "\" ";
+
+        await vm.LoadCommand.ExecuteAsync(null);
+
+        Assert.AreEqual(Path.GetFullPath(world), seen);
+        Assert.AreEqual(Path.GetFullPath(world), vm.SavePath);
+        Assert.IsTrue(vm.HasSave);
+    }
+
+    [TestMethod]
+    public async Task Load_FolderPath_KeepsTheFolder()
+    {
+        string? seen = null;
+        var saves = new FakeSaveLoadService
+        {
+            Handler = path =>
+            {
+                seen = path;
+                return Sample();
+            },
+        };
+        var vm = NewViewModel(saves);
+        vm.SavePath = "  \"/saves/user/world\"  ";
+
+        await vm.LoadCommand.ExecuteAsync(null);
+
+        Assert.AreEqual("/saves/user/world", seen);
+        Assert.AreEqual("/saves/user/world", vm.SavePath);
+    }
+
     private static LoadSaveViewModel NewViewModel(FakeSaveLoadService saves) =>
-        new(saves, new FakeFolderPicker());
+        new(saves, new FakeSaveFilePicker());
 
     private static LoadedSave Sample() => new()
     {
@@ -278,12 +358,12 @@ public class LoadSaveViewModelTests
         }
     }
 
-    private sealed class FakeFolderPicker : IFolderPicker
+    private sealed class FakeSaveFilePicker : ISaveFilePicker
     {
         public string? NextPath { get; set; }
         public Exception? Error { get; set; }
 
-        public Task<string?> PickFolderAsync()
+        public Task<string?> PickSaveFileAsync()
         {
             if (Error is not null)
                 return Task.FromException<string?>(Error);

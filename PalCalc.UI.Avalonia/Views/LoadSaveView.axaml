@@ -15,20 +15,22 @@
     <StackPanel Margin="8,12,8,16" Spacing="16">
         <StackPanel Spacing="4">
             <TextBlock Text="Load a Palworld save" FontSize="26" FontWeight="SemiBold"/>
-            <TextBlock Classes="muted"
-                       Text="Pick the folder that contains Level.sav, or paste that folder or the Level.sav path. PalCalc only reads the save. It doesn't change it."/>
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       Text="Choose Level.sav with Browse, or paste a save folder path or a Level.sav path. A path to any other file in that folder works too. PalCalc only reads the save. It doesn't change it."/>
         </StackPanel>
 
         <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
             <TextBox Text="{Binding SavePath, Mode=TwoWay}"
-                     PlaceholderText="Save folder or Level.sav path"
+                     PlaceholderText="Level.sav or save folder path"
                      IsEnabled="{Binding CanEditPath}"
-                     AutomationProperties.Name="Save folder path">
+                     ToolTip.Tip="Pick Level.sav, or paste a save folder path or a path that ends in Level.sav. Quotes and extra spaces are fine."
+                     AutomationProperties.Name="Level.sav or save folder path">
                 <TextBox.KeyBindings>
                     <KeyBinding Gesture="Enter" Command="{Binding LoadCommand}"/>
                 </TextBox.KeyBindings>
             </TextBox>
-            <Button Grid.Column="1" Content="Browse…" Command="{Binding BrowseCommand}" MinWidth="96"/>
+            <Button Grid.Column="1" Content="Browse…" Command="{Binding BrowseCommand}" MinWidth="96"
+                    ToolTip.Tip="Choose the Level.sav file inside your Palworld save folder."/>
             <Button Grid.Column="2" Classes="primary" Content="Load" Command="{Binding LoadCommand}" MinWidth="96"/>
         </Grid>
 
