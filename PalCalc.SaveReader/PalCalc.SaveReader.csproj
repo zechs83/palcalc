@@ -2,10 +2,17 @@
 
 	<PropertyGroup>
 		<OutputType>Library</OutputType>
-		<TargetFramework>net9.0-windows10.0.17763.0</TargetFramework>
+		<!--
+		  Two targets on purpose. PalCalc.UI is net9.0-windows and still needs the
+		  Xbox/WinRT code. PalCalc.UI.Avalonia is a plain net11.0 app, and a non-Windows
+		  TFM can't reference net9.0-windows, so we also build a plain net9.0 asset.
+		  Linux doesn't have the Windows targeting pack, so it only builds net9.0.
+		-->
+		<TargetFrameworks>net9.0;net9.0-windows10.0.17763.0</TargetFrameworks>
+		<TargetFrameworks Condition="'$(OS)' != 'Windows_NT'">net9.0</TargetFrameworks>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>disable</Nullable>
-		<SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+		<SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-windows'))">10.0.17763.0</SupportedOSPlatformVersion>
 		<CETCompat>false</CETCompat>
 		<!-- https://github.com/tylercamp/palcalc/issues/85 -->
 		<NoWarn>0067,9107</NoWarn>
@@ -38,6 +45,11 @@
 		<ProjectReference Include="..\PalCalc.Model\PalCalc.Model.csproj" />
 	</ItemGroup>
 
+	<!-- Xbox WGS readers call WinRT. The plain net9.0 asset leaves them out. -->
+	<ItemGroup Condition="'$(TargetFramework)' == 'net9.0'">
+		<Compile Remove="SaveFile\Xbox\**\*.cs" />
+	</ItemGroup>
+
 	<!--
 	Weird config for libooz - we want it bundled in `Release` mode (and it needs to be in `costura-win-x64` for
 	that) but we want it next to the DLL in all other modes
@@ -62,6 +74,24 @@
 		<Content Include="costura-win-x64\**\*.*">
 			<Link>%(RecursiveDir)%(Filename)%(Extension)</Link>
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</Content>
+	</ItemGroup>
+
+	<!--
+	  linux-x64 libooz.so from https://github.com/zao/ooz (see libooz.source.txt).
+	  Copied next to the assembly as libooz.so. The Windows DLL above is unchanged:
+	  Release still embeds costura-win-x64/libooz.dll, and other configs still copy it.
+	-->
+	<ItemGroup>
+		<Content Include="runtimes\linux-x64\native\libooz.so">
+			<Link>libooz.so</Link>
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+			<CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+		</Content>
+		<Content Include="runtimes\linux-x64\native\libooz.so">
+			<Link>runtimes\linux-x64\native\libooz.so</Link>
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+			<CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
 		</Content>
 	</ItemGroup>
 

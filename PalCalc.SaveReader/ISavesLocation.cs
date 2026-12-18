@@ -1,6 +1,8 @@
 ﻿using PalCalc.Model;
 using PalCalc.SaveReader.SaveFile;
+#if WINDOWS
 using PalCalc.SaveReader.SaveFile.Xbox;
+#endif
 using Serilog;
 using System;
 using System.Collections.Generic;
@@ -9,11 +11,13 @@ using System.Reflection.Metadata.Ecma335;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
+#if WINDOWS
 using Windows.ApplicationModel;
 using Windows.ApplicationModel.Email.DataProvider;
 using Windows.Management.Deployment;
 using Windows.Security.Cryptography.Core;
 using Windows.Storage;
+#endif
 
 namespace PalCalc.SaveReader
 {
@@ -81,6 +85,8 @@ namespace PalCalc.SaveReader
         }
     }
 
+#if WINDOWS
+    // WinRT-only. The plain net9.0 build used by the Avalonia app doesn't include this type.
     // possible thanks to https://github.com/Tom60chat/Xbox-Live-Save-Exporter/
     // (where that was possible thanks to "HunterStanton" and "snoozbuster", see that repo's README)
     public class XboxSavesLocation : ISavesLocation
@@ -145,4 +151,5 @@ namespace PalCalc.SaveReader
 
         public IEnumerable<ISaveGame> AllSaveGames { get; }
     }
+#endif
 }

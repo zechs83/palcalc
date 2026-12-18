@@ -1,4 +1,6 @@
-﻿using PalCalc.SaveReader.SaveFile.Xbox;
+﻿#if WINDOWS
+using PalCalc.SaveReader.SaveFile.Xbox;
+#endif
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -34,6 +36,8 @@ namespace PalCalc.SaveReader
                 : [];
     }
 
+#if WINDOWS
+    // These sources read Xbox WGS containers. They're left out of the plain net9.0 build.
     public class XboxFileSource(XboxWgsFolder saveFolder, Func<string, bool> matcher) : IFileSource
     {
         public IEnumerable<XboxWgsEntry> XboxContent => saveFolder.Entries.Where(xbf => matcher(xbf.FileName)).ToList();
@@ -52,4 +56,5 @@ namespace PalCalc.SaveReader
 
         public IEnumerable<string> Content => XboxContent.Select(e => e.FilePath).ToList();
     }
+#endif
 }
