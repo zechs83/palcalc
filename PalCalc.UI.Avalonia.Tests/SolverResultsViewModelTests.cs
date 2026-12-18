@@ -76,7 +76,7 @@ public class SolverResultsViewModelTests
         harness.Vm.MaxWildPalsText = "16";
         Assert.IsFalse(harness.Vm.SettingsAreValid);
 
-        harness.Vm.MaxWildPalsText = "1";
+        harness.Vm.MaxWildPalsText = "0";
         harness.Vm.MaxThreadsText = (harness.Vm.ProcessorCount + 1).ToString();
         Assert.IsFalse(harness.Vm.SettingsAreValid);
 
@@ -114,8 +114,10 @@ public class SolverResultsViewModelTests
         Assert.HasCount(2, request.Settings.OwnedPals);
         Assert.IsFalse(request.Settings.OwnedPals.Any(pal => pal.Gender == PalGender.NONE));
         Assert.AreEqual(SolverSettingsFactory.DefaultMaxBreedingSteps, request.Settings.MaxBreedingSteps);
-        Assert.AreEqual(SolverSettingsFactory.DefaultMaxBreedingSteps, request.Settings.MaxSolverIterations);
+        Assert.AreEqual(SolverSettingsFactory.DefaultMaxSolverIterations, request.Settings.MaxSolverIterations);
         Assert.AreEqual(SolverSettingsFactory.DefaultMaxWildPals, request.Settings.MaxWildPals);
+        Assert.AreEqual(SolverSettingsFactory.DefaultMaxInputIrrelevantPassives, request.Settings.MaxInputIrrelevantPassives);
+        Assert.AreEqual(SolverSettingsFactory.DefaultMaxBredIrrelevantPassives, request.Settings.MaxBredIrrelevantPassives);
         Assert.AreEqual(Environment.ProcessorCount, request.Settings.MaxThreads);
         Assert.AreEqual(TimeSpan.FromDays(7), request.Settings.MaxEffort);
         Assert.AreEqual(SpecialCakePolicy.AttackInheritanceOnly, request.Settings.SpecialCakePolicy);

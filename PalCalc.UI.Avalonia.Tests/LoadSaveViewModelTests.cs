@@ -8,6 +8,14 @@ namespace PalCalc.UI.Avalonia.Tests;
 public class LoadSaveViewModelTests
 {
     [TestMethod]
+    public void GameSettings_StartsCollapsed()
+    {
+        var vm = NewViewModel(new FakeSaveLoadService());
+
+        Assert.IsFalse(vm.GameSettingsExpanded);
+    }
+
+    [TestMethod]
     public void CanLoad_RequiresAPathAndAFreeWindow()
     {
         var vm = NewViewModel(new FakeSaveLoadService());
@@ -49,6 +57,32 @@ public class LoadSaveViewModelTests
         Assert.AreEqual("Lamball", vm.FilteredPals[1].Species);
         Assert.AreEqual("Swift", vm.FilteredPals[1].Passives);
         StringAssert.Contains(vm.FilteredPals[1].Location, "Palbox");
+        Assert.AreEqual("—", vm.FilteredPals[0].Owner);
+        Assert.AreEqual("—", vm.FilteredPals[1].Owner);
+    }
+
+    [TestMethod]
+    public async Task GuildFilter_HidesUncheckedPlayersFromThePalList_AndShowsOwner()
+    {
+        var db = PalDB.LoadEmbedded();
+        var saves = new FakeSaveLoadService { Result = OwnedSample() };
+        var vm = NewViewModel(saves);
+        var filters = new FiltersViewModel(vm, db);
+        vm.AttachFilters(filters);
+        vm.SavePath = "/saves/user/world";
+        await vm.LoadCommand.ExecuteAsync(null);
+
+        Assert.HasCount(2, vm.FilteredPals);
+        Assert.AreEqual("Alex", vm.FilteredPals.Single(row => row.Species == "Lamball").Owner);
+        Assert.AreEqual("Camp", vm.FilteredPals.Single(row => row.Species == "Cattiva").Owner);
+        StringAssert.Contains(filters.IncludedSummary, "2 pals included");
+        Assert.AreEqual("2 pals", vm.ListStatus);
+
+        filters.Guilds.Single(guild => guild.Label == "Camp").IsChecked = false;
+
+        Assert.IsEmpty(vm.FilteredPals);
+        Assert.AreEqual("No pals match the guild and player filter.", vm.ListStatus);
+        StringAssert.Contains(filters.IncludedSummary, "0 of 2");
     }
 
     [TestMethod]
@@ -292,6 +326,52 @@ public class LoadSaveViewModelTests
 
     private static LoadSaveViewModel NewViewModel(FakeSaveLoadService saves) =>
         new(saves, new FakeSaveFilePicker());
+
+    private static LoadedSave OwnedSample() => new()
+    {
+        WorldFolder = "/saves/user/world",
+        WorldName = "My World",
+        LastModified = new DateTime(2026, 12, 1),
+        Players =
+        [
+            new PlayerInstance { Name = "Alex", PlayerId = "p1" },
+        ],
+        Guilds =
+        [
+            new GuildInstance { Name = "Camp", Id = "g1", InternalName = "Camp", MemberIds = ["p1"] },
+        ],
+        Bases =
+        [
+            new BaseInstance
+            {
+                Id = "base-1",
+                OwnerGuildId = "g1",
+                Container = new BasePalContainer { Id = "base-box", BaseId = "base-1" },
+                ViewingCages = [],
+            },
+        ],
+        Pals =
+        [
+            new PalInstance
+            {
+                Pal = new Pal { Name = "Lamball" },
+                OwnerPlayerId = "p1",
+                Gender = PalGender.FEMALE,
+                Level = 1,
+                PassiveSkills = [],
+                Location = new PalLocation { Type = LocationType.Palbox, ContainerId = "box-p1", Index = 0 },
+            },
+            new PalInstance
+            {
+                Pal = new Pal { Name = "Cattiva" },
+                OwnerPlayerId = "p1",
+                Gender = PalGender.MALE,
+                Level = 1,
+                PassiveSkills = [],
+                Location = new PalLocation { Type = LocationType.Base, ContainerId = "base-box", Index = 0 },
+            },
+        ],
+    };
 
     private static LoadedSave Sample() => new()
     {

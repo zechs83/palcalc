@@ -33,6 +33,10 @@ public sealed class LoadedSave
     public required IReadOnlyList<PlayerInstance> Players { get; init; }
     public required IReadOnlyList<GuildInstance> Guilds { get; init; }
     public required IReadOnlyList<PalInstance> Pals { get; init; }
+    // Bases and containers let the player filter match WPF: base and cage pals
+    // belong to a guild, not only to OwnerPlayerId. Empty lists fall back to owner.
+    public IReadOnlyList<BaseInstance> Bases { get; init; } = [];
+    public IReadOnlyList<IPalContainer> PalContainers { get; init; } = [];
 }
 
 /// <summary>
@@ -107,6 +111,8 @@ public sealed class SaveLoadService : ISaveLoadService
                 Players = data.Players ?? [],
                 Guilds = data.Guilds ?? [],
                 Pals = data.Pals ?? [],
+                Bases = data.Bases ?? [],
+                PalContainers = data.PalContainers ?? [],
             };
         }
         catch (SaveLoadException)

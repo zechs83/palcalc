@@ -12,7 +12,8 @@ namespace PalCalc.UI.Avalonia.ViewModels;
 
 /// <summary>
 /// Runs <see cref="BreedingSolver"/> against the loaded save, the current target,
-/// the Load save tab's <see cref="GameSettingsViewModel"/>, and <see cref="Surgery"/>.
+/// the Load save tab's <see cref="GameSettingsViewModel"/>, <see cref="Filters"/>,
+/// <see cref="Settings"/>, and <see cref="Surgery"/>.
 /// The search itself never runs on the UI thread. Open in Breeding tree asks the
 /// window to show the diagram for <see cref="SelectedSolution"/>.
 /// </summary>
@@ -20,12 +21,12 @@ public partial class SolverResultsViewModel : ViewModelBase
 {
     // Caps keep a typo like "99" from starting a search the window can't finish.
     // The defaults underneath them match a new WPF window plus the CLI's 7-day cap.
-    public const int MinBreedingSteps = 1;
-    public const int MaxBreedingStepsLimit = 20;
-    public const int MinWildPals = 0;
-    public const int MaxWildPalsLimit = 15;
-    public const int MinEffortDays = 1;
-    public const int MaxEffortDaysLimit = 60;
+    public const int MinBreedingSteps = SolverSettingsViewModel.MinBreedingSteps;
+    public const int MaxBreedingStepsLimit = SolverSettingsViewModel.MaxBreedingStepsLimit;
+    public const int MinWildPals = SolverSettingsViewModel.MinWildPals;
+    public const int MaxWildPalsLimit = SolverSettingsViewModel.MaxWildPalsLimit;
+    public const int MinEffortDays = SolverSettingsViewModel.MinEffortDays;
+    public const int MaxEffortDaysLimit = SolverSettingsViewModel.MaxEffortDaysLimit;
 
     // The solver can return hundreds of near-duplicates. The list stays readable
     // if we keep the fastest ones; the outcome text says when some were hidden.
@@ -36,7 +37,6 @@ public partial class SolverResultsViewModel : ViewModelBase
     private readonly PalDB _db;
     private readonly IBreedingSolverEngine _engine;
     private readonly IUiThread _ui;
-    private readonly string _settingsHelp;
 
     private SolverSearchLimits _limits;
     private GameSettings _runSettings = new();
@@ -54,7 +54,9 @@ public partial class SolverResultsViewModel : ViewModelBase
         TargetSelectionViewModel target,
         PalDB db,
         IBreedingSolverEngine? engine = null,
-        IUiThread? uiThread = null)
+        IUiThread? uiThread = null,
+        FiltersViewModel? filters = null,
+        SolverSettingsViewModel? settings = null)
     {
         ArgumentNullException.ThrowIfNull(loadSave);
         ArgumentNullException.ThrowIfNull(target);
@@ -65,14 +67,13 @@ public partial class SolverResultsViewModel : ViewModelBase
         _db = db;
         _engine = engine ?? new BreedingSolverEngine();
         _ui = uiThread ?? new AvaloniaUiThread();
-        ProcessorCount = Math.Max(1, Environment.ProcessorCount);
+        // Tests that only build Solve still get a Filters object wired to the same save.
+        Filters = filters ?? loadSave.Filters ?? new FiltersViewModel(loadSave, db);
+        if (loadSave.Filters is null)
+            loadSave.AttachFilters(Filters);
+        Settings = settings ?? new SolverSettingsViewModel();
+        ProcessorCount = Settings.ProcessorCount;
         Surgery = new SurgerySettingsViewModel(db);
-
-        _settingsHelp =
-            $"Breeding steps is how deep the family tree can get ({MinBreedingSteps} to {MaxBreedingStepsLimit}). " +
-            $"Wild pals are catches, not pals you own (up to {MaxWildPalsLimit}). " +
-            $"Threads 0 uses every core on this computer ({ProcessorCount}). " +
-            $"Days drops any path slower than that. Higher steps or more wild pals make the search much slower.";
 
         _loadSave.PropertyChanged += (_, args) =>
         {
@@ -91,6 +92,26 @@ public partial class SolverResultsViewModel : ViewModelBase
         };
         _loadSave.GameSettings.SettingsChanged += (_, _) => OnOutsideSettingsChanged();
         Surgery.SettingsChanged += (_, _) => OnOutsideSettingsChanged();
+        Filters.SettingsChanged += (_, _) => OnOutsideSettingsChanged();
+        Settings.SettingsChanged += (_, _) => OnOutsideSettingsChanged();
+        Settings.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName is nameof(SolverSettingsViewModel.MaxBreedingStepsText)
+                or nameof(SolverSettingsViewModel.MaxWildPalsText)
+                or nameof(SolverSettingsViewModel.MaxSolverIterationsText)
+                or nameof(SolverSettingsViewModel.MaxThreadsText)
+                or nameof(SolverSettingsViewModel.MaxEffortDaysText)
+                or nameof(SolverSettingsViewModel.MaxInputIrrelevantPassivesText)
+                or nameof(SolverSettingsViewModel.MaxBredIrrelevantPassivesText)
+                or nameof(SolverSettingsViewModel.AllowSpecialCakesForPassives)
+                or nameof(SolverSettingsViewModel.SettingsAreValid)
+                or nameof(SolverSettingsViewModel.SettingsHelp))
+            {
+                OnPropertyChanged(args.PropertyName);
+                OnPropertyChanged(nameof(SettingsAreValid));
+                OnPropertyChanged(nameof(SettingsHelp));
+            }
+        };
 
         // Property initializers can run the text setters before this body, and those
         // setters would refresh commands that don't exist yet. Recompute once we're ready.
@@ -99,6 +120,18 @@ public partial class SolverResultsViewModel : ViewModelBase
         RecomputeSettings();
         RefreshInputs();
     }
+
+    /// <summary>
+    /// Player, container, and allowed-parent filters. Solve reads
+    /// <see cref="FiltersViewModel.SourcePals"/> instead of every pal in the save.
+    /// </summary>
+    public FiltersViewModel Filters { get; }
+
+    /// <summary>
+    /// Breeding-step, wild-pal, thread, cake, and irrelevant-passive knobs.
+    /// The Solve tab binds these; PR #8 can bind the same object.
+    /// </summary>
+    public SolverSettingsViewModel Settings { get; }
 
     /// <summary>
     /// Surgery Table and Gender Reverser choices. Editing is turned off for the whole
@@ -113,17 +146,54 @@ public partial class SolverResultsViewModel : ViewModelBase
     [ObservableProperty]
     public partial string TimeAssumption { get; private set; } = "";
 
-    [ObservableProperty]
-    public partial string MaxBreedingStepsText { get; set; } = SolverSettingsFactory.DefaultMaxBreedingSteps.ToString(CultureInfo.InvariantCulture);
+    // These forward to Settings so existing tests and the Solve tab can keep the old names.
+    public string MaxBreedingStepsText
+    {
+        get => Settings.MaxBreedingStepsText;
+        set => Settings.MaxBreedingStepsText = value;
+    }
 
-    [ObservableProperty]
-    public partial string MaxWildPalsText { get; set; } = SolverSettingsFactory.DefaultMaxWildPals.ToString(CultureInfo.InvariantCulture);
+    public string MaxWildPalsText
+    {
+        get => Settings.MaxWildPalsText;
+        set => Settings.MaxWildPalsText = value;
+    }
 
-    [ObservableProperty]
-    public partial string MaxThreadsText { get; set; } = "0";
+    public string MaxSolverIterationsText
+    {
+        get => Settings.MaxSolverIterationsText;
+        set => Settings.MaxSolverIterationsText = value;
+    }
 
-    [ObservableProperty]
-    public partial string MaxEffortDaysText { get; set; } = SolverSettingsFactory.DefaultMaxEffort.TotalDays.ToString("0", CultureInfo.InvariantCulture);
+    public string MaxThreadsText
+    {
+        get => Settings.MaxThreadsText;
+        set => Settings.MaxThreadsText = value;
+    }
+
+    public string MaxEffortDaysText
+    {
+        get => Settings.MaxEffortDaysText;
+        set => Settings.MaxEffortDaysText = value;
+    }
+
+    public string MaxInputIrrelevantPassivesText
+    {
+        get => Settings.MaxInputIrrelevantPassivesText;
+        set => Settings.MaxInputIrrelevantPassivesText = value;
+    }
+
+    public string MaxBredIrrelevantPassivesText
+    {
+        get => Settings.MaxBredIrrelevantPassivesText;
+        set => Settings.MaxBredIrrelevantPassivesText = value;
+    }
+
+    public bool AllowSpecialCakesForPassives
+    {
+        get => Settings.AllowSpecialCakesForPassives;
+        set => Settings.AllowSpecialCakesForPassives = value;
+    }
 
     [ObservableProperty]
     public partial string SaveSummary { get; private set; } = "";
@@ -236,9 +306,10 @@ public partial class SolverResultsViewModel : ViewModelBase
             // return a new object, so edits after Run don't change this search.
             var gameSettings = _loadSave.GameSettings.ToModel();
             _runSettings = gameSettings;
+            var parents = new ParentAllowLists(Filters.WildPals.AllowedPals, Filters.BredPals.BannedPals);
             var request = new BreedingSolverRequest(
                 spec,
-                SolverSettingsFactory.Create(_db, _loadSave.Pals, limits, gameSettings, Surgery.ToOptions()));
+                SolverSettingsFactory.Create(_db, Filters.SourcePals, limits, gameSettings, Surgery.ToOptions(), parents));
             result = await Task.Run(() => _engine.Solve(request, controller, status => OnStatus(runId, status)));
         }
         catch (OperationCanceledException)
@@ -306,18 +377,12 @@ public partial class SolverResultsViewModel : ViewModelBase
 
     private bool CanResume() => IsRunning && IsPaused;
 
-    partial void OnMaxBreedingStepsTextChanged(string value) => OnSettingTextChanged();
-
-    partial void OnMaxWildPalsTextChanged(string value) => OnSettingTextChanged();
-
-    partial void OnMaxThreadsTextChanged(string value) => OnSettingTextChanged();
-
-    partial void OnMaxEffortDaysTextChanged(string value) => OnSettingTextChanged();
-
     partial void OnIsRunningChanged(bool value)
     {
         // Paused still counts as running, so the surgery checks stay locked until the search ends.
         Surgery.IsEditingEnabled = !value;
+        Settings.IsEditingEnabled = !value;
+        Filters.IsEditingEnabled = !value;
         OnPropertyChanged(nameof(CanEditSettings));
         RefreshInputs();
         NotifyCommands();
@@ -336,12 +401,6 @@ public partial class SolverResultsViewModel : ViewModelBase
         OnPropertyChanged(nameof(HasSelection));
         OnPropertyChanged(nameof(SelectedPathText));
         OpenInBreedingTreeCommand?.NotifyCanExecuteChanged();
-    }
-
-    private void OnSettingTextChanged()
-    {
-        if (_ready)
-            RecomputeSettings();
     }
 
     private void OnStatus(int runId, SolverStatus status)
@@ -535,7 +594,12 @@ public partial class SolverResultsViewModel : ViewModelBase
         else if (_loadSave.PalCount <= 0)
             SaveSummary = $"Save loaded: {name}, but it has no pals. Wild pals can still be used if you allow them.";
         else
-            SaveSummary = $"Save loaded: {name}, {_loadSave.PalCount.ToString(CultureInfo.InvariantCulture)} {Plural(_loadSave.PalCount, "pal")}.";
+        {
+            var included = Filters.SourcePals.Count;
+            SaveSummary = included == _loadSave.PalCount
+                ? $"Save loaded: {name}, {_loadSave.PalCount.ToString(CultureInfo.InvariantCulture)} {Plural(_loadSave.PalCount, "pal")}."
+                : $"Save loaded: {name}, {included.ToString(CultureInfo.InvariantCulture)} of {_loadSave.PalCount.ToString(CultureInfo.InvariantCulture)} pals included as source pals.";
+        }
 
         TargetSummary = string.IsNullOrWhiteSpace(_target.Summary)
             ? "No valid target yet. The Target tab turns your choices into a PalSpecifier."
@@ -567,7 +631,9 @@ public partial class SolverResultsViewModel : ViewModelBase
     private void RecomputeSettings()
     {
         SettingsAreValid = TryReadLimits(out _limits, out var error);
-        SettingsHelp = SettingsAreValid ? _settingsHelp : error;
+        SettingsHelp = SettingsAreValid ? Settings.SettingsHelp : error;
+        OnPropertyChanged(nameof(SettingsAreValid));
+        OnPropertyChanged(nameof(SettingsHelp));
         // RefreshInputs decides the readiness sentence. A missing save wins over a bad number.
         if (_ready)
             RefreshInputs();
@@ -576,13 +642,7 @@ public partial class SolverResultsViewModel : ViewModelBase
     private bool TryReadLimits(out SolverSearchLimits limits, out string error)
     {
         limits = _limits;
-        if (!TryReadInt(MaxBreedingStepsText, MinBreedingSteps, MaxBreedingStepsLimit, "Breeding steps", out var steps, out error))
-            return false;
-        if (!TryReadInt(MaxWildPalsText, MinWildPals, MaxWildPalsLimit, "Wild pals", out var wild, out error))
-            return false;
-        if (!TryReadInt(MaxThreadsText, 0, ProcessorCount, "Threads", out var threads, out error))
-            return false;
-        if (!TryReadInt(MaxEffortDaysText, MinEffortDays, MaxEffortDaysLimit, "Max days", out var days, out error))
+        if (!Settings.TryReadLimits(out limits, out error))
             return false;
         if (!_loadSave.GameSettings.IsValid)
         {
@@ -595,7 +655,6 @@ public partial class SolverResultsViewModel : ViewModelBase
             return false;
         }
 
-        limits = new SolverSearchLimits(steps, wild, threads, TimeSpan.FromDays(days));
         error = "";
         return true;
     }
@@ -634,22 +693,9 @@ public partial class SolverResultsViewModel : ViewModelBase
             game.MultipleBreedingFarms,
             width.ToString(CultureInfo.InvariantCulture),
             height.ToString(CultureInfo.InvariantCulture),
-            Surgery.Stamp());
-    }
-
-    private static bool TryReadInt(string? text, int min, int max, string label, out int value, out string error)
-    {
-        value = 0;
-        error = $"{label} needs a whole number from {min.ToString(CultureInfo.InvariantCulture)} to {max.ToString(CultureInfo.InvariantCulture)}.";
-        if (string.IsNullOrWhiteSpace(text))
-            return false;
-        if (!int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value))
-            return false;
-        if (value < min || value > max)
-            return false;
-
-        error = "";
-        return true;
+            Surgery.Stamp(),
+            Settings.Stamp(),
+            Filters.Stamp());
     }
 
     private void ClearOutcome()

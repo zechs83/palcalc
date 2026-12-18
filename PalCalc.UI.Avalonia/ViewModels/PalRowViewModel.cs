@@ -18,6 +18,13 @@ public sealed partial class PalRowViewModel : ViewModelBase
     public int Hp { get; init; }
     public int Attack { get; init; }
     public int Defense { get; init; }
+    public required string Owner { get; init; }
+
+    /// <summary>
+    /// The save pal this row was built from. The guild/player filter uses it
+    /// to hide rows without dropping the pal from the loaded save.
+    /// </summary>
+    public PalInstance? SourcePal { get; init; }
 
     /// <summary>
     /// The save slot. Kept so a Palbox size change can renumber the label without reading the save again.
@@ -27,7 +34,7 @@ public sealed partial class PalRowViewModel : ViewModelBase
     [ObservableProperty]
     public partial string Location { get; set; } = "";
 
-    public static PalRowViewModel From(PalInstance pal, GameSettings? settings = null)
+    public static PalRowViewModel From(PalInstance pal, GameSettings? settings = null, LoadedSave? save = null)
     {
         ArgumentNullException.ThrowIfNull(pal);
         settings ??= GameSettings.Defaults;
@@ -43,6 +50,8 @@ public sealed partial class PalRowViewModel : ViewModelBase
             Hp = pal.IV_HP,
             Attack = pal.IV_Shot,
             Defense = pal.IV_Defense,
+            Owner = PalOwnerFormatter.Format(pal, save),
+            SourcePal = pal,
             SourceLocation = pal.Location,
             Location = PalLocationFormatter.Format(pal.Location, settings),
         };
@@ -67,6 +76,7 @@ public sealed partial class PalRowViewModel : ViewModelBase
             || Contains(Nickname)
             || Contains(Passives)
             || Contains(Location)
+            || Contains(Owner)
             || Contains(Level.ToString())
             || Contains(Hp.ToString())
             || Contains(Attack.ToString())

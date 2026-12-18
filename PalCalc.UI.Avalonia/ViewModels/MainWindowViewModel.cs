@@ -5,17 +5,19 @@ using PalCalc.Model;
 namespace PalCalc.UI.Avalonia.ViewModels;
 
 /// <summary>
-/// Owns the four screens. Load save keeps the pals and the game timers, Target builds
-/// a PalSpecifier, Solve runs BreedingSolver, and Breeding tree draws the selected path.
-/// Target, Solve, and Breeding tree stay hidden until a save loads, so a new window
-/// only offers Load save.
+/// Owns the five screens. Load save keeps the pals and the game timers, Filters
+/// chooses source pals and allowed parents, Target builds a PalSpecifier, Solve
+/// runs BreedingSolver, and Breeding tree draws the selected path.
+/// Filters, Target, Solve, and Breeding tree stay hidden until a save loads, so
+/// a new window only offers Load save.
 /// </summary>
 public sealed partial class MainWindowViewModel : ViewModelBase
 {
     public const int LoadSaveTab = 0;
-    public const int TargetTab = 1;
-    public const int SolveTab = 2;
-    public const int BreedingTreeTab = 3;
+    public const int FiltersTab = 1;
+    public const int TargetTab = 2;
+    public const int SolveTab = 3;
+    public const int BreedingTreeTab = 4;
 
     // Survives the HasSave=false that starts every load, so a reload doesn't hide
     // the other tabs for the whole time the read is running.
@@ -25,7 +27,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         LoadSaveViewModel loadSave,
         TargetSelectionViewModel target,
         SolverResultsViewModel solve,
-        PalDB? database = null)
+        PalDB? database = null,
+        FiltersViewModel? filters = null)
     {
         ArgumentNullException.ThrowIfNull(loadSave);
         ArgumentNullException.ThrowIfNull(target);
@@ -34,6 +37,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         LoadSave = loadSave;
         Target = target;
         Solve = solve;
+        Filters = filters ?? solve.Filters;
+        if (LoadSave.Filters is null)
+            LoadSave.AttachFilters(Filters);
         BreedingTree = new BreedingTreeViewModel(loadSave, target, solve, database);
 
         LoadSave.PropertyChanged += OnLoadSaveChanged;
@@ -43,6 +49,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     public LoadSaveViewModel LoadSave { get; }
 
+    public FiltersViewModel Filters { get; }
+
     public TargetSelectionViewModel Target { get; }
 
     public SolverResultsViewModel Solve { get; }
@@ -50,13 +58,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     public BreedingTreeViewModel BreedingTree { get; }
 
     /// <summary>
-    /// Whether Target, Solve, and Breeding tree are on screen. False until a save
-    /// loads, and false again when a load fails and nothing is left loaded.
+    /// Whether Filters, Target, Solve, and Breeding tree are on screen. False until
+    /// a save loads, and false again when a load fails and nothing is left loaded.
     /// </summary>
     public bool HasLoadedSave => _showOtherTabs;
 
     /// <summary>
-    /// 0 is Load save, 1 is Target, 2 is Solve, 3 is Breeding tree.
+    /// 0 is Load save, 1 is Filters, 2 is Target, 3 is Solve, 4 is Breeding tree.
     /// A hidden tab is never left selected.
     /// </summary>
     [ObservableProperty]
