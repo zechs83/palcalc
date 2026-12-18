@@ -1,0 +1,202 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:PalCalc.UI.Avalonia.ViewModels"
+             xmlns:tree="using:PalCalc.UI.Avalonia.BreedingTree"
+             xmlns:views="using:PalCalc.UI.Avalonia.Views"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="1240" d:DesignHeight="640"
+             x:Class="PalCalc.UI.Avalonia.Views.BreedingTreeView"
+             x:DataType="vm:BreedingTreeViewModel">
+
+    <UserControl.Resources>
+        <views:PalIconConverter x:Key="PalIcon"/>
+        <views:BreedingTreeSourceBrushConverter x:Key="SourceBrush"/>
+        <views:BreedingTreePassiveBrushConverter x:Key="PassiveBrush"/>
+    </UserControl.Resources>
+
+    <UserControl.Styles>
+        <Style Selector="Border.accent">
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}"/>
+            <Setter Property="BorderThickness" Value="2"/>
+        </Style>
+    </UserControl.Styles>
+
+    <!-- The canvas takes the leftover height. 1280×720 leaves a wide viewport;
+         at 900×600 the same canvas is just smaller and the user pans. -->
+    <Grid Margin="8,12,8,8" RowDefinitions="Auto,*" RowSpacing="10">
+        <StackPanel Spacing="8">
+            <TextBlock Text="Breeding tree" FontSize="26" FontWeight="SemiBold"/>
+            <TextBlock Classes="muted"
+                       Text="Parents start on the left. Each breeding, surgery, or Gender Reverser step moves right, and the target pal is the last card."/>
+
+            <WrapPanel Orientation="Horizontal">
+                <Button Margin="0,0,8,8" Content="Previous" Command="{Binding PreviousPathCommand}" MinWidth="88"
+                        ToolTip.Tip="Show the previous ranked path."/>
+                <ComboBox Margin="0,0,8,8" MinWidth="240" MaxWidth="420"
+                          ItemsSource="{Binding Paths}"
+                          SelectedItem="{Binding SelectedPath, Mode=TwoWay}"
+                          PlaceholderText="No path yet"
+                          AutomationProperties.Name="Breeding path">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:BreedingSolutionRow">
+                            <TextBlock Text="{Binding TitleLine}"/>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <Button Margin="0,0,8,8" Content="Next" Command="{Binding NextPathCommand}" MinWidth="88"
+                        ToolTip.Tip="Show the next ranked path."/>
+                <Button Margin="0,0,8,8" Content="Zoom out" Command="{Binding ZoomOutCommand}" MinWidth="96"/>
+                <TextBlock Margin="0,8,8,8" MinWidth="48" VerticalAlignment="Center"
+                           Text="{Binding ZoomLabel}" FontWeight="SemiBold"/>
+                <Button Margin="0,0,8,8" Content="Zoom in" Command="{Binding ZoomInCommand}" MinWidth="88"/>
+                <Button Margin="0,0,8,8" Content="Reset view" Command="{Binding ResetViewCommand}" MinWidth="104"
+                        ToolTip.Tip="Fit the whole tree in the window."/>
+            </WrapPanel>
+
+            <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" TextWrapping="Wrap"
+                       IsVisible="{Binding HasPath}"/>
+        </StackPanel>
+
+        <Panel Grid.Row="1">
+            <Border x:Name="Viewport"
+                    IsVisible="{Binding HasPath}"
+                    ClipToBounds="True"
+                    CornerRadius="8"
+                    BorderThickness="1"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                    Background="Transparent"
+                    Cursor="SizeAll"
+                    PointerWheelChanged="OnWheel"
+                    PointerPressed="OnPressed"
+                    PointerMoved="OnMoved"
+                    PointerReleased="OnReleased"
+                    PointerCaptureLost="OnCaptureLost"
+                    AutomationProperties.Name="Breeding tree">
+                <Canvas x:Name="Surface"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Top"
+                        Background="Transparent"
+                        Width="{Binding ContentWidth}"
+                        Height="{Binding ContentHeight}">
+                    <Canvas.RenderTransform>
+                        <TransformGroup>
+                            <ScaleTransform ScaleX="{Binding Zoom}" ScaleY="{Binding Zoom}"/>
+                            <TranslateTransform X="{Binding OffsetX}" Y="{Binding OffsetY}"/>
+                        </TransformGroup>
+                    </Canvas.RenderTransform>
+
+                    <views:BreedingTreeEdgeCanvas
+                        IsHitTestVisible="False"
+                        Width="{Binding ContentWidth}"
+                        Height="{Binding ContentHeight}"
+                        Edges="{Binding Edges}"/>
+
+                    <ItemsControl x:Name="NodeHost"
+                                  ItemsSource="{Binding Nodes}"
+                                  Width="{Binding ContentWidth}"
+                                  Height="{Binding ContentHeight}"
+                                  Background="Transparent">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <Canvas/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="tree:BreedingTreeNode">
+                                <Border Width="{Binding Width}"
+                                        Height="{Binding Height}"
+                                        Padding="12,10,12,8"
+                                        CornerRadius="10"
+                                        ClipToBounds="True"
+                                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1"
+                                        Classes.accent="{Binding IsTarget}">
+                                    <StackPanel Spacing="4">
+                                        <Grid ColumnDefinitions="44,*" ColumnSpacing="8">
+                                            <Grid Width="44" Height="44">
+                                                <Border CornerRadius="8" Background="#243140">
+                                                    <TextBlock Text="{Binding Initials}"
+                                                               HorizontalAlignment="Center"
+                                                               VerticalAlignment="Center"
+                                                               Foreground="White"
+                                                               FontWeight="SemiBold"/>
+                                                </Border>
+                                                <Image Stretch="UniformToFill"
+                                                       Source="{Binding IconUri, Converter={StaticResource PalIcon}}"/>
+                                            </Grid>
+                                            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding SpeciesName}"
+                                                           FontSize="15"
+                                                           FontWeight="SemiBold"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           MaxHeight="22"/>
+                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                    <Border CornerRadius="8" Padding="6,1" Background="#5C6B7A">
+                                                        <TextBlock Text="{Binding GenderLabel}" Foreground="White" FontSize="11"/>
+                                                    </Border>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                            <Border CornerRadius="8" Padding="6,1"
+                                                    Background="{Binding Source, Converter={StaticResource SourceBrush}}">
+                                                <TextBlock Text="{Binding SourceLabel}" Foreground="White" FontSize="11" FontWeight="SemiBold"/>
+                                            </Border>
+                                            <Border CornerRadius="8" Padding="6,1" Background="#9D3D6A"
+                                                    IsVisible="{Binding UsesGenderReverser}">
+                                                <TextBlock Text="Gender Reverser" Foreground="White" FontSize="11" FontWeight="SemiBold"/>
+                                            </Border>
+                                        </StackPanel>
+
+                                        <TextBlock Text="{Binding Nickname}" FontStyle="Italic"
+                                                   IsVisible="{Binding HasNickname}"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Classes="muted" Text="{Binding LocationText}"
+                                                   IsVisible="{Binding HasLocation}"
+                                                   FontSize="12"/>
+                                        <TextBlock Text="{Binding DetailText}"
+                                                   IsVisible="{Binding HasDetail}"
+                                                   FontSize="12"/>
+
+                                        <ItemsControl ItemsSource="{Binding Passives}" IsVisible="{Binding HasPassives}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <WrapPanel Orientation="Horizontal"/>
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="tree:BreedingTreePassive">
+                                                    <Border CornerRadius="8" Padding="6,1" Margin="0,0,4,4"
+                                                            Background="{Binding Role, Converter={StaticResource PassiveBrush}}">
+                                                        <TextBlock Text="{Binding Name}" Foreground="White" FontSize="11"/>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+
+                                        <TextBlock Classes="muted" Text="{Binding IvsText}"
+                                                   IsVisible="{Binding ShowIvs}"
+                                                   FontSize="12"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Canvas>
+            </Border>
+
+            <Border Classes="card" MaxWidth="480"
+                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                    IsVisible="{Binding !HasPath}">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="{Binding EmptyTitle}" FontSize="20" FontWeight="SemiBold"/>
+                    <TextBlock Classes="muted" Text="{Binding EmptyMessage}"/>
+                </StackPanel>
+            </Border>
+        </Panel>
+    </Grid>
+</UserControl>

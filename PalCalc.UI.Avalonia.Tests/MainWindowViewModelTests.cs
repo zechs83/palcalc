@@ -27,6 +27,11 @@ public class MainWindowViewModelTests
 
         window.SelectedTabIndex = 2;
         Assert.AreEqual(0, window.SelectedTabIndex);
+
+        window.SelectedTabIndex = MainWindowViewModel.BreedingTreeTab;
+        Assert.AreEqual(0, window.SelectedTabIndex);
+        window.ShowBreedingTree();
+        Assert.AreEqual(0, window.SelectedTabIndex);
     }
 
     [TestMethod]
@@ -43,6 +48,8 @@ public class MainWindowViewModelTests
         Assert.AreEqual(2, window.SelectedTabIndex);
         window.SelectedTabIndex = 1;
         Assert.AreEqual(1, window.SelectedTabIndex);
+        window.ShowBreedingTree();
+        Assert.AreEqual(MainWindowViewModel.BreedingTreeTab, window.SelectedTabIndex);
     }
 
     [TestMethod]
@@ -111,6 +118,40 @@ public class MainWindowViewModelTests
         Assert.IsFalse(load.HasSave);
         Assert.IsFalse(window.HasLoadedSave);
         Assert.AreEqual(0, window.SelectedTabIndex);
+    }
+
+    [TestMethod]
+    public async Task OpenInBreedingTree_SelectsTheTreeTab_OnlyAfterASaveLoads()
+    {
+        var saves = new FakeSaveLoadService { Result = Sample() };
+        var window = NewWindow(out var load, saves);
+        var row = new BreedingSolutionRow
+        {
+            TitleLine = "1. Lamball",
+            EffortLabel = "Already owned",
+            StepsLabel = "No breeding steps",
+            WildLabel = "No wild pals",
+            PassivesLabel = "none",
+            IvsLabel = "any",
+            PathText = "owned",
+            Reference = BreedingTreeSamples.Owned("Lamball", PalGender.MALE),
+            Effort = TimeSpan.Zero,
+        };
+        window.Solve.Solutions.Add(row);
+        window.Solve.SelectedSolution = row;
+
+        window.Solve.OpenInBreedingTreeCommand.Execute(null);
+        Assert.AreEqual(0, window.SelectedTabIndex);
+        Assert.IsFalse(window.HasLoadedSave);
+        Assert.AreEqual(row, window.BreedingTree.SelectedPath);
+        Assert.IsTrue(window.BreedingTree.HasPath);
+
+        load.SavePath = "/saves/user/world";
+        await load.LoadCommand.ExecuteAsync(null);
+
+        Assert.IsTrue(window.HasLoadedSave);
+        window.Solve.OpenInBreedingTreeCommand.Execute(null);
+        Assert.AreEqual(MainWindowViewModel.BreedingTreeTab, window.SelectedTabIndex);
     }
 
     private static MainWindowViewModel NewWindow(out LoadSaveViewModel load, FakeSaveLoadService? saves = null)

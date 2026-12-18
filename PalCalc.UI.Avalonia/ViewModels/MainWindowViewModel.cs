@@ -1,23 +1,31 @@
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using PalCalc.Model;
 
 namespace PalCalc.UI.Avalonia.ViewModels;
 
 /// <summary>
-/// Owns the three screens. Load save keeps the pals and the game timers, Target builds
-/// a PalSpecifier, and Solve runs BreedingSolver with both plus surgery and Gender Reversers.
-/// Target and Solve stay hidden until a save loads, so a new window only offers Load save.
+/// Owns the four screens. Load save keeps the pals and the game timers, Target builds
+/// a PalSpecifier, Solve runs BreedingSolver, and Breeding tree draws the selected path.
+/// Target, Solve, and Breeding tree stay hidden until a save loads, so a new window
+/// only offers Load save.
 /// </summary>
 public sealed partial class MainWindowViewModel : ViewModelBase
 {
+    public const int LoadSaveTab = 0;
+    public const int TargetTab = 1;
+    public const int SolveTab = 2;
+    public const int BreedingTreeTab = 3;
+
     // Survives the HasSave=false that starts every load, so a reload doesn't hide
-    // Target and Solve for the whole time the read is running.
+    // the other tabs for the whole time the read is running.
     private bool _showOtherTabs;
 
     public MainWindowViewModel(
         LoadSaveViewModel loadSave,
         TargetSelectionViewModel target,
-        SolverResultsViewModel solve)
+        SolverResultsViewModel solve,
+        PalDB? database = null)
     {
         ArgumentNullException.ThrowIfNull(loadSave);
         ArgumentNullException.ThrowIfNull(target);
@@ -26,8 +34,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         LoadSave = loadSave;
         Target = target;
         Solve = solve;
+        BreedingTree = new BreedingTreeViewModel(loadSave, target, solve, database);
 
         LoadSave.PropertyChanged += OnLoadSaveChanged;
+        Solve.OpenBreedingTreeRequested += (_, _) => ShowBreedingTree();
         _showOtherTabs = LoadSave.HasSave;
     }
 
@@ -37,17 +47,32 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     public SolverResultsViewModel Solve { get; }
 
+    public BreedingTreeViewModel BreedingTree { get; }
+
     /// <summary>
-    /// Whether Target and Solve are on screen. False until a save loads, and false
-    /// again when a load fails and nothing is left loaded.
+    /// Whether Target, Solve, and Breeding tree are on screen. False until a save
+    /// loads, and false again when a load fails and nothing is left loaded.
     /// </summary>
     public bool HasLoadedSave => _showOtherTabs;
 
     /// <summary>
-    /// 0 is Load save, 1 is Target, 2 is Solve. A hidden tab is never left selected.
+    /// 0 is Load save, 1 is Target, 2 is Solve, 3 is Breeding tree.
+    /// A hidden tab is never left selected.
     /// </summary>
     [ObservableProperty]
     public partial int SelectedTabIndex { get; set; }
+
+    /// <summary>
+    /// Selects the Breeding tree tab. Does nothing before a save has loaded,
+    /// because that tab is not on screen yet.
+    /// </summary>
+    public void ShowBreedingTree()
+    {
+        if (!HasLoadedSave)
+            return;
+
+        SelectedTabIndex = BreedingTreeTab;
+    }
 
     private void OnLoadSaveChanged(object? sender, PropertyChangedEventArgs args)
     {

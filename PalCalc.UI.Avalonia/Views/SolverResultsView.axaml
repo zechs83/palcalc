@@ -177,7 +177,13 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Spacing="8">
-                    <TextBlock Classes="section" Text="Breeding steps"/>
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Classes="section" Text="Breeding steps" VerticalAlignment="Center"/>
+                        <Button Grid.Column="1" Content="Open in Breeding tree"
+                                Command="{Binding OpenInBreedingTreeCommand}"
+                                AutomationProperties.Name="Open in Breeding tree"
+                                ToolTip.Tip="Draw the selected path as a left-to-right tree."/>
+                    </Grid>
                     <!-- Same height band as the path list so the two columns line up.
                          The inner scroller is what moves a long tree; the page scroller does not. -->
                     <Border Classes="card" Padding="12" MinHeight="360" MaxHeight="560">
