@@ -1,0 +1,602 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using PalCalc.Model;
+using PalCalc.Solver;
+using PalCalc.Solver.PalReference;
+using PalCalc.Solver.Processing;
+using PalCalc.UI.Avalonia.Services;
+
+namespace PalCalc.UI.Avalonia.ViewModels;
+
+/// <summary>
+/// Runs <see cref="BreedingSolver"/> against the loaded save and the current target,
+/// then shows the paths it found. The search itself never runs on the UI thread.
+/// </summary>
+public partial class SolverResultsViewModel : ViewModelBase
+{
+    // Caps keep a typo like "99" from starting a search the window can't finish.
+    // The defaults underneath them match a new WPF window plus the CLI's 7-day cap.
+    public const int MinBreedingSteps = 1;
+    public const int MaxBreedingStepsLimit = 20;
+    public const int MinWildPals = 0;
+    public const int MaxWildPalsLimit = 15;
+    public const int MinEffortDays = 1;
+    public const int MaxEffortDaysLimit = 60;
+
+    // The solver can return hundreds of near-duplicates. The list stays readable
+    // if we keep the fastest ones; the outcome text says when some were hidden.
+    public const int MaxDisplayedSolutions = 40;
+
+    private readonly LoadSaveViewModel _loadSave;
+    private readonly TargetSelectionViewModel _target;
+    private readonly PalDB _db;
+    private readonly IBreedingSolverEngine _engine;
+    private readonly IUiThread _ui;
+    private readonly string _settingsHelp;
+    private readonly string _timeAssumption;
+
+    private SolverSearchLimits _limits;
+    private CancellationTokenSource? _cts;
+    private SolverStateController? _controller;
+    private int _runId;
+    private bool _acceptStatus;
+    private bool _ready;
+    private string _capturedSave = "";
+    private string _capturedTarget = "";
+
+    public SolverResultsViewModel(
+        LoadSaveViewModel loadSave,
+        TargetSelectionViewModel target,
+        PalDB db,
+        IBreedingSolverEngine? engine = null,
+        IUiThread? uiThread = null)
+    {
+        ArgumentNullException.ThrowIfNull(loadSave);
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(db);
+
+        _loadSave = loadSave;
+        _target = target;
+        _db = db;
+        _engine = engine ?? new BreedingSolverEngine();
+        _ui = uiThread ?? new AvaloniaUiThread();
+        ProcessorCount = Math.Max(1, Environment.ProcessorCount);
+
+        var timer = new GameSettings();
+        var minutes = Math.Max(1, (int)Math.Round(timer.BreedingTime.TotalMinutes));
+        _timeAssumption = $"Each egg is estimated at {minutes.ToString(CultureInfo.InvariantCulture)} minutes, then doubled because pals rest overnight. That is PalCalc's usual timer.";
+        _settingsHelp =
+            $"Breeding steps is how deep the family tree can get ({MinBreedingSteps} to {MaxBreedingStepsLimit}). " +
+            $"Wild pals are catches, not pals you own (up to {MaxWildPalsLimit}). " +
+            $"Threads 0 uses every core on this computer ({ProcessorCount}). " +
+            $"Days drops any path slower than that. Higher steps or more wild pals make the search much slower.";
+
+        _loadSave.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName is nameof(LoadSaveViewModel.HasSave)
+                or nameof(LoadSaveViewModel.PalCount)
+                or nameof(LoadSaveViewModel.WorldName)
+                or nameof(LoadSaveViewModel.Pals))
+                RefreshInputs();
+        };
+        _target.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName is nameof(TargetSelectionViewModel.IsValid)
+                or nameof(TargetSelectionViewModel.Summary)
+                or nameof(TargetSelectionViewModel.PalSpecifier))
+                RefreshInputs();
+        };
+
+        // Property initializers can run the text setters before this body, and those
+        // setters would refresh commands that don't exist yet. Recompute once we're ready.
+        _ready = true;
+        RecomputeSettings();
+        RefreshInputs();
+    }
+
+    public int ProcessorCount { get; }
+
+    public ObservableCollection<BreedingSolutionRow> Solutions { get; } = [];
+
+    public string TimeAssumption => _timeAssumption;
+
+    [ObservableProperty]
+    public partial string MaxBreedingStepsText { get; set; } = SolverSettingsFactory.DefaultMaxBreedingSteps.ToString(CultureInfo.InvariantCulture);
+
+    [ObservableProperty]
+    public partial string MaxWildPalsText { get; set; } = SolverSettingsFactory.DefaultMaxWildPals.ToString(CultureInfo.InvariantCulture);
+
+    [ObservableProperty]
+    public partial string MaxThreadsText { get; set; } = "0";
+
+    [ObservableProperty]
+    public partial string MaxEffortDaysText { get; set; } = SolverSettingsFactory.DefaultMaxEffort.TotalDays.ToString("0", CultureInfo.InvariantCulture);
+
+    [ObservableProperty]
+    public partial string SaveSummary { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial string TargetSummary { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial string Readiness { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial string SettingsHelp { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial bool SettingsAreValid { get; private set; } = true;
+
+    [ObservableProperty]
+    public partial string RunningNote { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial bool HasRunningNote { get; private set; }
+
+    [ObservableProperty]
+    public partial bool IsRunning { get; private set; }
+
+    [ObservableProperty]
+    public partial bool IsPaused { get; private set; }
+
+    [ObservableProperty]
+    public partial string StatusMessage { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial string StepDetail { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial double OverallProgress { get; private set; }
+
+    [ObservableProperty]
+    public partial double StepProgress { get; private set; }
+
+    [ObservableProperty]
+    public partial bool ShowStepProgress { get; private set; }
+
+    [ObservableProperty]
+    public partial string OutcomeMessage { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial bool HasOutcome { get; private set; }
+
+    [ObservableProperty]
+    public partial bool OutcomeIsError { get; private set; }
+
+    [ObservableProperty]
+    public partial BreedingSolutionRow? SelectedSolution { get; set; }
+
+    public bool CanEditSettings => !IsRunning;
+
+    public bool HasSolutions => Solutions.Count > 0;
+
+    public bool HasSelection => SelectedSolution is not null;
+
+    public bool ShowOutcomeInfo => HasOutcome && !OutcomeIsError;
+
+    public string SelectedPathText =>
+        SelectedSolution?.PathText
+        ?? (HasSolutions ? "Select a path to see each breeding step." : "");
+
+    [RelayCommand(CanExecute = nameof(CanRun))]
+    private async Task RunAsync()
+    {
+        if (!CanRun())
+            return;
+
+        var spec = _target.BuildPalSpecifier();
+        if (spec is null || !TryReadLimits(out var limits, out _))
+            return;
+
+        // Snapshot the sentences now. If the user loads a different save while
+        // this search is in flight, the note can say we kept the original inputs.
+        RefreshInputs();
+        _capturedSave = SaveSummary;
+        _capturedTarget = TargetSummary;
+
+        var runId = ++_runId;
+        _cts = new CancellationTokenSource();
+        _controller = new SolverStateController(_cts.Token);
+        _acceptStatus = true;
+        IsPaused = false;
+        IsRunning = true;
+        ClearOutcome();
+        ClearSolutions();
+        StatusMessage = "Starting the search...";
+        StepDetail = "";
+        OverallProgress = 0;
+        StepProgress = 0;
+        ShowStepProgress = false;
+
+        var controller = _controller;
+        SolverRunResult result;
+        try
+        {
+            var request = new BreedingSolverRequest(
+                spec,
+                SolverSettingsFactory.Create(_db, _loadSave.Pals, limits));
+            result = await Task.Run(() => _engine.Solve(request, controller, status => OnStatus(runId, status)));
+        }
+        catch (OperationCanceledException)
+        {
+            result = SolverRunResult.Canceled;
+        }
+        catch (Exception ex)
+        {
+            if (runId == _runId)
+                PublishError(ex);
+            return;
+        }
+
+        if (runId != _runId)
+            return;
+
+        try
+        {
+            Publish(result);
+        }
+        catch (Exception ex)
+        {
+            // A path we can't describe shouldn't leave the Run button disabled.
+            PublishError(ex);
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanCancel))]
+    private void Cancel()
+    {
+        // Resume first. A paused loop is blocked inside the controller, and it
+        // only notices the cancel token after it is allowed to run again.
+        _controller?.Resume();
+        _cts?.Cancel();
+        if (IsRunning)
+            StatusMessage = "Canceling the search...";
+    }
+
+    [RelayCommand(CanExecute = nameof(CanPause))]
+    private void Pause()
+    {
+        _controller?.Pause();
+        IsPaused = true;
+        StatusMessage = "Paused. Resume to keep searching, or cancel to stop.";
+    }
+
+    [RelayCommand(CanExecute = nameof(CanResume))]
+    private void Resume()
+    {
+        _controller?.Resume();
+        IsPaused = false;
+        StatusMessage = "Searching again...";
+    }
+
+    private bool CanRun() => !IsRunning && _loadSave.HasSave && _target.IsValid && SettingsAreValid;
+
+    private bool CanCancel() => IsRunning;
+
+    private bool CanPause() => IsRunning && !IsPaused;
+
+    private bool CanResume() => IsRunning && IsPaused;
+
+    partial void OnMaxBreedingStepsTextChanged(string value) => OnSettingTextChanged();
+
+    partial void OnMaxWildPalsTextChanged(string value) => OnSettingTextChanged();
+
+    partial void OnMaxThreadsTextChanged(string value) => OnSettingTextChanged();
+
+    partial void OnMaxEffortDaysTextChanged(string value) => OnSettingTextChanged();
+
+    partial void OnIsRunningChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanEditSettings));
+        RefreshInputs();
+        NotifyCommands();
+    }
+
+    partial void OnIsPausedChanged(bool value) => NotifyCommands();
+
+    partial void OnSettingsAreValidChanged(bool value) => NotifyCommands();
+
+    partial void OnHasOutcomeChanged(bool value) => OnPropertyChanged(nameof(ShowOutcomeInfo));
+
+    partial void OnOutcomeIsErrorChanged(bool value) => OnPropertyChanged(nameof(ShowOutcomeInfo));
+
+    partial void OnSelectedSolutionChanged(BreedingSolutionRow? value)
+    {
+        OnPropertyChanged(nameof(HasSelection));
+        OnPropertyChanged(nameof(SelectedPathText));
+    }
+
+    private void OnSettingTextChanged()
+    {
+        if (_ready)
+            RecomputeSettings();
+    }
+
+    private void OnStatus(int runId, SolverStatus status)
+    {
+        // StatusUpdated fires on the solver thread. Post, then drop the tick if
+        // this run already finished or a newer one has started.
+        _ui.Post(() =>
+        {
+            if (runId != _runId || !_acceptStatus)
+                return;
+
+            ApplyStatus(status);
+        });
+    }
+
+    private void ApplyStatus(SolverStatus status)
+    {
+        if (status.IsCanceled)
+        {
+            StatusMessage = "Canceling the search...";
+            return;
+        }
+
+        // A status snapshot can be older than the Pause button. Trust the controller
+        // when it already says paused, so the button doesn't flicker back to Resume.
+        if (status.IsPaused || _controller?.IsPaused == true)
+            IsPaused = true;
+        else
+            IsPaused = false;
+
+        var span = Math.Max(1, status.TargetSteps);
+        switch (status.CurrentPhase)
+        {
+            case SolverPhase.Initializing:
+                StatusMessage = "Getting the search ready...";
+                StepDetail = "";
+                ShowStepProgress = false;
+                OverallProgress = 0;
+                StepProgress = 0;
+                break;
+
+            case SolverPhase.Breeding:
+                var stepNumber = status.CurrentStepIndex + 1;
+                StatusMessage = $"Searching breeding step {stepNumber.ToString(CultureInfo.InvariantCulture)} of {span.ToString(CultureInfo.InvariantCulture)}.";
+                if (status.CurrentWorkSize > 0)
+                {
+                    var done = status.WorkProcessedCount.ToString("N0", CultureInfo.InvariantCulture);
+                    var total = status.CurrentWorkSize.ToString("N0", CultureInfo.InvariantCulture);
+                    StepDetail = $"Checked {done} of {total} pairings.";
+                    StepProgress = 100.0 * status.WorkProcessedCount / status.CurrentWorkSize;
+                    ShowStepProgress = true;
+                }
+                else
+                {
+                    StepDetail = "Looking for parent pairs...";
+                    StepProgress = 0;
+                    ShowStepProgress = false;
+                }
+
+                // One extra slot in the bar is the "getting ready" pass, matching the WPF job.
+                OverallProgress = 100.0 * stepNumber / (span + 1);
+                break;
+
+            case SolverPhase.Finalizing:
+                StatusMessage = "Tidying up the best paths...";
+                StepDetail = "";
+                ShowStepProgress = false;
+                OverallProgress = 100;
+                StepProgress = 100;
+                break;
+
+            case SolverPhase.Finished:
+                // Publish writes the real outcome. A finished tick would wipe that text.
+                break;
+        }
+    }
+
+    private void Publish(SolverRunResult result)
+    {
+        _acceptStatus = false;
+
+        if (result.IsCanceled)
+        {
+            ClearSolutions();
+            OutcomeIsError = false;
+            OutcomeMessage = "Search canceled. No breeding path was kept.";
+            HasOutcome = true;
+            StatusMessage = "Canceled.";
+            StepDetail = "";
+            ShowStepProgress = false;
+        }
+        else if (result.Results is null || result.Results.Count == 0)
+        {
+            ClearSolutions();
+            OutcomeIsError = false;
+            OutcomeMessage = "No breeding path was found. Raise the breeding-step limit, allow a wild pal, or pick an easier target.";
+            HasOutcome = true;
+            StatusMessage = "Finished with no path.";
+            StepDetail = "";
+            ShowStepProgress = false;
+        }
+        else
+        {
+            var ordered = result.Results
+                .Where(pal => pal is not null)
+                .OrderBy(pal => pal.BreedingEffort)
+                .ThenBy(pal => pal.NumTotalBreedingSteps)
+                .ThenBy(pal => pal.NumTotalWildPals)
+                .ThenBy(pal => pal.TotalCost)
+                .ThenBy(pal => pal.Pal?.Name ?? "", StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var shown = ordered.Take(MaxDisplayedSolutions).ToList();
+            Solutions.Clear();
+            SelectedSolution = null;
+            var rank = 1;
+            foreach (var pal in shown)
+                Solutions.Add(MakeRow(pal, rank++));
+
+            SelectedSolution = Solutions.FirstOrDefault();
+            NotifySolutionChrome();
+
+            OutcomeIsError = false;
+            OutcomeMessage = ordered.Count == shown.Count
+                ? $"Found {shown.Count.ToString(CultureInfo.InvariantCulture)} breeding {Plural(shown.Count, "path")}, fastest first."
+                : $"Found {ordered.Count.ToString(CultureInfo.InvariantCulture)} breeding paths. Showing the {shown.Count.ToString(CultureInfo.InvariantCulture)} fastest.";
+            HasOutcome = true;
+            StatusMessage = "Finished.";
+            StepDetail = "";
+            ShowStepProgress = false;
+            OverallProgress = 100;
+        }
+
+        FinishRun();
+    }
+
+    private void PublishError(Exception ex)
+    {
+        _acceptStatus = false;
+        ClearSolutions();
+        OutcomeIsError = true;
+        var detail = string.IsNullOrWhiteSpace(ex.Message) ? "It didn't say why." : ex.Message.Trim();
+        OutcomeMessage = "The solver hit an error and stopped. " + detail;
+        HasOutcome = true;
+        StatusMessage = "Stopped because of an error.";
+        StepDetail = "";
+        ShowStepProgress = false;
+        FinishRun();
+    }
+
+    private void FinishRun()
+    {
+        IsPaused = false;
+        IsRunning = false;
+        _cts?.Dispose();
+        _cts = null;
+        _controller = null;
+    }
+
+    private static BreedingSolutionRow MakeRow(IPalReference pal, int rank)
+    {
+        var palName = pal.Pal?.Name;
+        var name = string.IsNullOrWhiteSpace(palName) ? pal.Pal?.InternalName : palName;
+        if (string.IsNullOrWhiteSpace(name))
+            name = "Unknown pal";
+
+        return new BreedingSolutionRow
+        {
+            TitleLine = $"{rank.ToString(CultureInfo.InvariantCulture)}. {name}",
+            EffortLabel = BreedingPathFormatter.FormatTotalEffort(pal.BreedingEffort, pal.NumTotalBreedingSteps),
+            StepsLabel = BreedingPathFormatter.FormatSteps(pal.NumTotalBreedingSteps),
+            WildLabel = BreedingPathFormatter.FormatWildPals(pal.NumTotalWildPals),
+            PassivesLabel = BreedingPathFormatter.FormatPassives(pal.EffectivePassives),
+            IvsLabel = BreedingPathFormatter.FormatIvs(pal.IVs),
+            PathText = BreedingPathFormatter.Format(pal),
+            Effort = pal.BreedingEffort,
+        };
+    }
+
+    private void RefreshInputs()
+    {
+        if (!_ready)
+            return;
+
+        var name = string.IsNullOrWhiteSpace(_loadSave.WorldName) ? "this world" : _loadSave.WorldName.Trim();
+        if (!_loadSave.HasSave)
+            SaveSummary = "No save loaded yet. The Load save tab reads a world and keeps its pals for this search.";
+        else if (_loadSave.PalCount <= 0)
+            SaveSummary = $"Save loaded: {name}, but it has no pals. Wild pals can still be used if you allow them.";
+        else
+            SaveSummary = $"Save loaded: {name}, {_loadSave.PalCount.ToString(CultureInfo.InvariantCulture)} {Plural(_loadSave.PalCount, "pal")}.";
+
+        TargetSummary = string.IsNullOrWhiteSpace(_target.Summary)
+            ? "No valid target yet. The Target tab turns your choices into a PalSpecifier."
+            : _target.Summary;
+
+        if (!_loadSave.HasSave && !_target.IsValid)
+            Readiness = "Load a save and choose a target before running the solver.";
+        else if (!_loadSave.HasSave)
+            Readiness = "Load a save on the Load save tab.";
+        else if (!_target.IsValid)
+            Readiness = "Choose a species on the Target tab.";
+        else if (!SettingsAreValid)
+            Readiness = SettingsHelp;
+        else
+            Readiness = "Ready to search.";
+
+        var changed = IsRunning && (SaveSummary != _capturedSave || TargetSummary != _capturedTarget);
+        HasRunningNote = changed;
+        RunningNote = changed
+            ? "This search is still using the save and target from when you pressed Run."
+            : "";
+
+        NotifyCommands();
+    }
+
+    private void RecomputeSettings()
+    {
+        SettingsAreValid = TryReadLimits(out _limits, out var error);
+        SettingsHelp = SettingsAreValid ? _settingsHelp : error;
+        // RefreshInputs decides the readiness sentence. A missing save wins over a bad number.
+        if (_ready)
+            RefreshInputs();
+    }
+
+    private bool TryReadLimits(out SolverSearchLimits limits, out string error)
+    {
+        limits = _limits;
+        if (!TryReadInt(MaxBreedingStepsText, MinBreedingSteps, MaxBreedingStepsLimit, "Breeding steps", out var steps, out error))
+            return false;
+        if (!TryReadInt(MaxWildPalsText, MinWildPals, MaxWildPalsLimit, "Wild pals", out var wild, out error))
+            return false;
+        if (!TryReadInt(MaxThreadsText, 0, ProcessorCount, "Threads", out var threads, out error))
+            return false;
+        if (!TryReadInt(MaxEffortDaysText, MinEffortDays, MaxEffortDaysLimit, "Max days", out var days, out error))
+            return false;
+
+        limits = new SolverSearchLimits(steps, wild, threads, TimeSpan.FromDays(days));
+        error = "";
+        return true;
+    }
+
+    private static bool TryReadInt(string? text, int min, int max, string label, out int value, out string error)
+    {
+        value = 0;
+        error = $"{label} needs a whole number from {min.ToString(CultureInfo.InvariantCulture)} to {max.ToString(CultureInfo.InvariantCulture)}.";
+        if (string.IsNullOrWhiteSpace(text))
+            return false;
+        if (!int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value))
+            return false;
+        if (value < min || value > max)
+            return false;
+
+        error = "";
+        return true;
+    }
+
+    private void ClearOutcome()
+    {
+        HasOutcome = false;
+        OutcomeIsError = false;
+        OutcomeMessage = "";
+    }
+
+    private void ClearSolutions()
+    {
+        Solutions.Clear();
+        SelectedSolution = null;
+        NotifySolutionChrome();
+    }
+
+    private void NotifySolutionChrome()
+    {
+        OnPropertyChanged(nameof(HasSolutions));
+        OnPropertyChanged(nameof(HasSelection));
+        OnPropertyChanged(nameof(SelectedPathText));
+    }
+
+    private void NotifyCommands()
+    {
+        RunCommand?.NotifyCanExecuteChanged();
+        CancelCommand?.NotifyCanExecuteChanged();
+        PauseCommand?.NotifyCanExecuteChanged();
+        ResumeCommand?.NotifyCanExecuteChanged();
+    }
+
+    private static string Plural(int count, string word) => count == 1 ? word : word + "s";
+}

@@ -19,14 +19,18 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            // Hand-wired on purpose. Two screens don't need a DI container yet.
-            // The target list comes from the embedded game data. LoadEmbedded caches the parse.
+            // Hand-wired on purpose. Three screens don't need a DI container yet.
+            // The target list comes from the embedded game data. LoadEmbedded caches the parse,
+            // and the solver screen uses that same database.
             var database = PalDB.LoadEmbedded();
+            var loadSave = new LoadSaveViewModel(new SaveLoadService(), new AvaloniaFolderPicker());
+            var target = new TargetSelectionViewModel(database);
             desktop.MainWindow = new MainWindow
             {
                 DataContext = new MainWindowViewModel(
-                    new LoadSaveViewModel(new SaveLoadService(), new AvaloniaFolderPicker()),
-                    new TargetSelectionViewModel(database)),
+                    loadSave,
+                    target,
+                    new SolverResultsViewModel(loadSave, target, database)),
             };
         }
 
