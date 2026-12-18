@@ -10,6 +10,8 @@
 
   <ItemGroup>
     <PackageReference Include="MSTest" Version="4.0.2" />
+    <!-- Guild checkbox tests construct an Avalonia CheckBox and invoke Toggle. -->
+    <PackageReference Include="Avalonia" Version="12.2.2" />
   </ItemGroup>
 
   <ItemGroup>

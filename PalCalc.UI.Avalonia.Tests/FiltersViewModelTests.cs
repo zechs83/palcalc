@@ -132,6 +132,33 @@ public class FiltersViewModelTests
         Assert.IsTrue(filters.SourcePals.Any(pal => pal.Pal.Name == "Lamball"));
         // Base pals belong to the guild, so they stay while any Camp player is checked.
         Assert.IsTrue(filters.SourcePals.Any(pal => pal.Pal.Name == "Cattiva"));
+
+        // Avalonia 12.2 toggles a bound indeterminate box to false. The guild
+        // still has to check every player, matching a click on the guild name.
+        camp.IsChecked = false;
+        Assert.IsTrue(camp.IsChecked);
+        Assert.IsTrue(camp.Players.All(player => player.IsChecked));
+        Assert.IsTrue(filters.SourcePals.Any(pal => pal.Pal.Name == "Daedream"));
+    }
+
+    [TestMethod]
+    public async Task GuildClick_UnchecksAFullyCheckedGuild_AndChecksAnUncheckedGuild()
+    {
+        var filters = await LoadedFilters(MultiplayerSave());
+        var camp = filters.Guilds.Single(guild => guild.Label == "Camp");
+        Assert.IsTrue(camp.IsChecked);
+
+        // Same write Avalonia makes when IsThreeState is false and the box is checked.
+        camp.IsChecked = false;
+        Assert.IsFalse(camp.IsChecked);
+        Assert.IsTrue(camp.Players.All(player => !player.IsChecked));
+        Assert.IsFalse(filters.SourcePals.Any(pal => pal.OwnerPlayerId == "p1" && pal.Location.Type != LocationType.GlobalPalStorage));
+        StringAssert.Contains(filters.IncludedSummary, "of 5");
+
+        camp.IsChecked = true;
+        Assert.IsTrue(camp.IsChecked);
+        Assert.IsTrue(camp.Players.All(player => player.IsChecked));
+        Assert.IsTrue(filters.SourcePals.Any(pal => pal.Pal.Name == "Lamball"));
     }
 
     [TestMethod]

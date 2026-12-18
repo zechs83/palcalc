@@ -116,9 +116,12 @@ public partial class GuildFilterNode : ViewModelBase
         if (!_ready || _suppress > 0)
             return;
 
-        // A click on the guild box never leaves it indeterminate. Partial state
-        // only comes from the player rows underneath.
-        var next = value != false;
+        // A guild click never leaves the box indeterminate. Partial state only
+        // comes from the player rows. Avalonia 12.2 CheckBox with
+        // IsThreeState=False still toggles a bound null to false, so the click
+        // cannot trust the incoming value: if every player is checked, uncheck
+        // them; otherwise check every player.
+        var next = !Players.All(player => player.IsChecked);
         _suppress++;
         try
         {

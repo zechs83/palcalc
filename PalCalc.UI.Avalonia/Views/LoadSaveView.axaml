@@ -114,7 +114,10 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="vm:GuildFilterNode">
                                 <StackPanel Margin="0,4,0,8" Spacing="2">
-                                    <CheckBox IsThreeState="True"
+                                    <!-- IsThreeState stays false so a click on a checked guild
+                                         writes false, not null. Avalonia still paints the
+                                         indeterminate mark when IsChecked is bound to null. -->
+                                    <CheckBox IsThreeState="False"
                                               IsChecked="{Binding IsChecked, Mode=TwoWay}"
                                               Content="{Binding Label}"
                                               AutomationProperties.Name="{Binding Label}"/>
