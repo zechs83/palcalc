@@ -77,4 +77,22 @@
 		</Content>
 	</ItemGroup>
 
+	<!--
+	  linux-x64 libooz.so from https://github.com/zao/ooz (see libooz.source.txt).
+	  Copied next to the assembly as libooz.so. The Windows DLL above is unchanged:
+	  Release still embeds costura-win-x64/libooz.dll, and other configs still copy it.
+	-->
+	<ItemGroup>
+		<Content Include="runtimes\linux-x64\native\libooz.so">
+			<Link>libooz.so</Link>
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+			<CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+		</Content>
+		<Content Include="runtimes\linux-x64\native\libooz.so">
+			<Link>runtimes\linux-x64\native\libooz.so</Link>
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+			<CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+		</Content>
+	</ItemGroup>
+
 </Project>

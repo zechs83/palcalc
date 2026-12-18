@@ -1,10 +1,12 @@
 ﻿using Serilog;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
-using System.Text;
-using System.Threading.Tasks;
+#if !WINDOWS
+using System.Reflection;
+#endif
 
 namespace PalCalc.SaveReader
 {
@@ -13,8 +15,21 @@ namespace PalCalc.SaveReader
         private static ILogger logger = Log.ForContext(typeof(LibOoz));
 
         // https://github.com/zao/ooz
+        //
+        // Windows (the net9.0-windows build the WPF app uses) keeps the literal
+        // "libooz.dll" name. Costura embeds that file in Release, and changing the
+        // import name would stop it from finding the DLL.
+        //
+        // The plain net9.0 build is what PalCalc.UI.Avalonia references on every OS.
+        // On linux-x64 we ship runtimes/linux-x64/native/libooz.so and load it by path.
+        // On Windows that same build still looks for libooz.dll.
+#if WINDOWS
+        private const string NativeLibraryFile = "libooz.dll";
+#else
+        private const string NativeLibraryFile = "libooz";
+#endif
 
-        [DllImport("libooz.dll", CallingConvention = CallingConvention.Cdecl)]
+        [DllImport(NativeLibraryFile, CallingConvention = CallingConvention.Cdecl)]
         private static extern int Ooz_Decompress(
             byte[] src_buf,
             int src_len,
@@ -32,6 +47,47 @@ namespace PalCalc.SaveReader
             int u10
         );
 
+#if !WINDOWS
+        static LibOoz()
+        {
+            NativeLibrary.SetDllImportResolver(typeof(LibOoz).Assembly, ResolveNativeLibrary);
+        }
+
+        private static IntPtr ResolveNativeLibrary(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
+        {
+            if (libraryName.IndexOf("ooz", StringComparison.OrdinalIgnoreCase) < 0)
+                return IntPtr.Zero;
+
+            // DllImport("libooz") asks for "libooz". Pick the real filename for this OS
+            // and load it from next to the app or the SaveReader assembly, which is where
+            // the csproj copies it. Returning zero lets the default probe run if we miss.
+            var fileName = OperatingSystem.IsWindows() ? "libooz.dll" : "libooz.so";
+            foreach (var path in CandidatePaths(assembly, fileName))
+            {
+                if (NativeLibrary.TryLoad(path, out var handle))
+                    return handle;
+            }
+
+            return IntPtr.Zero;
+        }
+
+        private static IEnumerable<string> CandidatePaths(Assembly assembly, string fileName)
+        {
+            var rid = OperatingSystem.IsWindows() ? "win-x64" : "linux-x64";
+            var roots = new[]
+            {
+                AppContext.BaseDirectory,
+                Path.GetDirectoryName(assembly.Location),
+            };
+
+            foreach (var root in roots.Where(root => !string.IsNullOrEmpty(root)).Distinct(StringComparer.Ordinal))
+            {
+                yield return Path.Combine(root, fileName);
+                yield return Path.Combine(root, "runtimes", rid, "native", fileName);
+            }
+        }
+#endif
+
         public static byte[] Ooz_Decompress(byte[] srcBuf, int decompressedSize)
         {
             var resBuf = new byte[decompressedSize + 128]; // (+128 to account for `SAFE_SPACE` constant)
@@ -41,8 +97,9 @@ namespace PalCalc.SaveReader
             return resBuf;
         }
 
-        // libooz requires VC++ redistributable: https://aka.ms/vc14/vc_redist.x64.exe
-        // missing files cause DllNotFoundException: https://github.com/tylercamp/palcalc/issues/241
+        // On Windows, libooz.dll needs the VC++ redistributable: https://aka.ms/vc14/vc_redist.x64.exe
+        // A missing DLL raises DllNotFoundException: https://github.com/tylercamp/palcalc/issues/241
+        // linux-x64 ships libooz.so, so this is false there. Other systems still report it missing.
         public static bool IsMissingDependencies
         {
             get

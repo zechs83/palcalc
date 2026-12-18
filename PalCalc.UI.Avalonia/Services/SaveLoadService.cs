@@ -56,7 +56,7 @@ public sealed class SaveLoadService : ISaveLoadService
                 if (IsOodleCompressed(game) && NativeOozMissing())
                 {
                     throw new SaveLoadException(
-                        "This save is compressed with Oodle, and the libooz native library isn't available. PalCalc currently ships that library as libooz.dll for Windows, so this build can't decompress the file.");
+                        "This save is compressed with Oodle, and the libooz library isn't available for this system. PalCalc includes it for 64-bit Windows and 64-bit Linux.");
                 }
 
                 throw new SaveLoadException(
@@ -129,7 +129,7 @@ public sealed class SaveLoadService : ISaveLoadService
     private static string DescribeFailure(Exception ex)
     {
         if (ex is DllNotFoundException)
-            return "This save needs the native libooz library, and it isn't available in this build. PalCalc currently ships libooz.dll for Windows.";
+            return "This save needs the libooz library, and it isn't available for this system. PalCalc includes it for 64-bit Windows and 64-bit Linux.";
 
         var detail = string.IsNullOrWhiteSpace(ex.Message)
             ? "The save reader didn't say why."
