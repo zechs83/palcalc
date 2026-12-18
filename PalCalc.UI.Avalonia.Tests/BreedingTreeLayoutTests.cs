@@ -66,11 +66,11 @@ public class BreedingTreeLayoutTests
 
         var layout = BreedingTreeLayoutBuilder.Build(root);
 
-        Assert.AreEqual(1, layout.Nodes.Count(node => node.Nickname == "\"Shared\""));
+        Assert.AreEqual(1, layout.Nodes.Count(node => node.Nickname == "Shared"));
         var sharedEdges = layout.Edges.Count(edge =>
         {
             var parent = NodeAtOutput(layout, edge);
-            return parent.Nickname == "\"Shared\"";
+            return parent.Nickname == "Shared";
         });
         Assert.IsGreaterThanOrEqualTo(2, sharedEdges);
         AssertNoOverlap(layout);

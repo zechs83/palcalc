@@ -12,8 +12,9 @@ namespace PalCalc.UI.Avalonia.Views;
 /// </summary>
 public class BreedingTreeEdgeCanvas : Control
 {
-    private static readonly IPen Line = new Pen(new SolidColorBrush(Color.Parse("#7E93A8")), 2).ToImmutable();
-    private static readonly IBrush Joint = new SolidColorBrush(Color.Parse("#5E7488")).ToImmutable();
+    // Same light gray as the WPF breeding-tree edges.
+    private static readonly IPen Line = new Pen(new SolidColorBrush(Color.Parse("#A9A9C0")), 2).ToImmutable();
+    private static readonly IBrush Arrow = new SolidColorBrush(Color.Parse("#A9A9C0")).ToImmutable();
 
     public static readonly StyledProperty<IEnumerable?> EdgesProperty =
         AvaloniaProperty.Register<BreedingTreeEdgeCanvas, IEnumerable?>(nameof(Edges));
@@ -51,7 +52,17 @@ public class BreedingTreeEdgeCanvas : Control
             }
 
             context.DrawGeometry(null, Line, geometry);
-            context.DrawEllipse(Joint, null, new Point(edge.EndX, edge.EndY), 4, 4);
+
+            // Arrow points into the child, which sits to the right of the parent.
+            var arrow = new StreamGeometry();
+            using (var figure = arrow.Open())
+            {
+                figure.BeginFigure(new Point(edge.EndX, edge.EndY), true);
+                figure.LineTo(new Point(edge.EndX - 8, edge.EndY - 4));
+                figure.LineTo(new Point(edge.EndX - 8, edge.EndY + 4));
+            }
+
+            context.DrawGeometry(Arrow, null, arrow);
         }
     }
 }

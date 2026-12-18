@@ -250,7 +250,8 @@ public partial class BreedingTreeViewModel : ViewModelBase
             _loadSave.GameSettings.ToModel(),
             _database,
             spec?.RequiredPassives,
-            spec?.OptionalPassives);
+            spec?.OptionalPassives,
+            ownerNames: _loadSave.OwnerNames);
 
         Nodes = layout.Nodes;
         Edges = layout.Edges;

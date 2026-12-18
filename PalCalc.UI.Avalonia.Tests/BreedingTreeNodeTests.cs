@@ -19,17 +19,27 @@ public class BreedingTreeNodeTests
         Assert.AreEqual(BreedingTreeSource.Owned, palbox.Source);
         Assert.AreEqual("Owned", palbox.SourceLabel);
         Assert.AreEqual("Male", palbox.GenderLabel);
-        Assert.AreEqual("\"Ace\"", palbox.Nickname);
-        Assert.AreEqual("Palbox (Tab 2 at (1,1))", palbox.LocationText);
-        Assert.AreEqual("IVs: HP 10, Attack 20, Defense 30", palbox.IvsText);
+        Assert.AreEqual("♂", palbox.GenderSymbol);
+        Assert.AreEqual("Ace", palbox.Nickname);
+        Assert.AreEqual("Ace", palbox.TitleText);
+        Assert.AreEqual("Palbox, tab 2 at (1,1)", palbox.LocationText);
+        Assert.AreEqual("10", palbox.IvHp);
+        Assert.AreEqual("20", palbox.IvAttack);
+        Assert.AreEqual("30", palbox.IvDefense);
         Assert.IsFalse(palbox.UsesGenderReverser);
 
+        var ownedBy = BreedingTreeLayoutBuilder.Build(
+            BreedingTreeSamples.Owned("Lamball", PalGender.MALE),
+            ownerNames: new Dictionary<string, string> { ["tree-player"] = "Robin" })
+            .Nodes.Single(node => node.IsTarget);
+        Assert.AreEqual("Owned by Robin", ownedBy.OwnerText);
+
         var party = Node(BreedingTreeSamples.Owned("Cattiva", PalGender.FEMALE, location: LocationType.PlayerParty));
-        Assert.AreEqual("PlayerParty (Slot #1)", party.LocationText);
-        Assert.AreEqual("Female", party.GenderLabel);
+        Assert.AreEqual("Party, slot 1", party.LocationText);
+        Assert.AreEqual("♀", party.GenderSymbol);
 
         var basePal = Node(BreedingTreeSamples.Owned("Foxparks", PalGender.MALE, location: LocationType.Base));
-        Assert.AreEqual("Base (Slot (1,1))", basePal.LocationText);
+        Assert.AreEqual("A base, slot (1,1)", basePal.LocationText);
     }
 
     [TestMethod]
@@ -43,8 +53,10 @@ public class BreedingTreeNodeTests
         Assert.AreEqual(BreedingTreeSource.Owned, node.Source);
         Assert.IsTrue(node.UsesGenderReverser);
         Assert.AreEqual("Female", node.GenderLabel);
+        Assert.AreEqual("♀", node.GenderSymbol);
+        Assert.AreEqual("⇄", node.ReverserSymbol);
         StringAssert.Contains(node.DetailText, "male");
-        Assert.AreEqual("\"Ace\"", node.Nickname);
+        Assert.AreEqual("Ace", node.Nickname);
     }
 
     [TestMethod]
@@ -56,13 +68,13 @@ public class BreedingTreeNodeTests
         Assert.AreEqual("Female", plain.GenderLabel);
         Assert.AreEqual("Wild catch", plain.LocationText);
         Assert.IsFalse(plain.UsesGenderReverser);
-        Assert.IsFalse(plain.ShowIvs);
-        StringAssert.Contains(plain.DetailText, "Catching it takes");
+        Assert.AreEqual("-", plain.IvHp);
+        StringAssert.Contains(plain.DetailText, "attempts -");
 
         var reversed = Node(BreedingTreeSamples.Wild("Cattiva", reverser: true), database: BreedingTreeSamples.Db);
         Assert.IsTrue(reversed.UsesGenderReverser);
-        StringAssert.Contains(reversed.DetailText, "Gender Reverser");
-        Assert.AreEqual("Female", reversed.GenderLabel);
+        Assert.AreEqual("⇄", reversed.ReverserSymbol);
+        Assert.AreEqual("♀", reversed.GenderSymbol);
     }
 
     [TestMethod]
@@ -78,6 +90,7 @@ public class BreedingTreeNodeTests
 
         var node = Node(wild);
         Assert.AreEqual("Wild", node.GenderLabel);
+        Assert.AreEqual("⚤", node.GenderSymbol);
         Assert.IsFalse(node.UsesGenderReverser);
     }
 
@@ -98,16 +111,18 @@ public class BreedingTreeNodeTests
 
         Assert.AreEqual(BreedingTreeSource.Bred, bred.Source);
         Assert.AreEqual("Female", bred.GenderLabel);
-        StringAssert.Contains(bred.DetailText, "about 4 eggs");
-        StringAssert.Contains(bred.DetailText, "50% passives");
+        StringAssert.Contains(bred.DetailText, "4 attempts -");
+        StringAssert.Contains(bred.DetailText, ":");
         Assert.IsTrue(bred.ShowIvs);
-        StringAssert.Contains(bred.IvsText, "80-100");
+        Assert.AreEqual("80–100", bred.IvHp);
+        Assert.AreEqual("-", bred.IvAttack);
+        Assert.AreEqual("50", bred.IvDefense);
 
         var owned = layout.Nodes.Single(node => node.SpeciesName == "Lamball");
         Assert.AreEqual(BreedingTreePassiveRole.Required, owned.Passives.Single(chip => chip.Name == "Swift").Role);
         Assert.AreEqual(BreedingTreePassiveRole.Optional, owned.Passives.Single(chip => chip.Name == "Runner").Role);
         Assert.AreEqual(BreedingTreePassiveRole.Normal, owned.Passives.Single(chip => chip.Name == "Nimble").Role);
-        Assert.AreEqual(BreedingTreePassiveRole.Random, owned.Passives.Single(chip => chip.Name == "Random").Role);
+        Assert.AreEqual(PassiveTier.Random, owned.Passives.Single(chip => chip.Name == "(Random)").Tier);
     }
 
     [TestMethod]
@@ -123,8 +138,7 @@ public class BreedingTreeNodeTests
 
         Assert.AreEqual(BreedingTreeSource.Surgery, node.Source);
         Assert.AreEqual(2500, node.GoldCost);
-        StringAssert.Contains(node.DetailText, "Replace Runner with Swift.");
-        StringAssert.Contains(node.DetailText, "2,500 gold.");
+        StringAssert.Contains(node.DetailText, "Surgery • 2,500g: Runner → Swift");
         Assert.AreEqual("Swift", node.Passives.Single(chip => chip.Role != BreedingTreePassiveRole.Random).Name);
         Assert.IsGreaterThan(layoutLeft(surgery), node.X);
     }
@@ -139,11 +153,12 @@ public class BreedingTreeNodeTests
 
         var layout = BreedingTreeLayoutBuilder.Build(child);
         var pair = layout.Nodes.Single(node => node.Source == BreedingTreeSource.Composite);
-        var buck = layout.Nodes.Single(node => node.Nickname == "\"Buck\"");
-        var doe = layout.Nodes.Single(node => node.Nickname == "\"Doe\"");
+        var buck = layout.Nodes.Single(node => node.Nickname == "Buck");
+        var doe = layout.Nodes.Single(node => node.Nickname == "Doe");
 
         Assert.AreEqual("Owned", pair.SourceLabel);
         Assert.AreEqual("Any", pair.GenderLabel);
+        Assert.AreEqual("⚤", pair.GenderSymbol);
         StringAssert.Contains(pair.LocationText, "Male:");
         StringAssert.Contains(pair.LocationText, "Female:");
         Assert.IsLessThan(pair.X, buck.X);

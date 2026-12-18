@@ -22,7 +22,8 @@ public static class BreedingTreeLayoutBuilder
         PalDB? database = null,
         IEnumerable<PassiveSkill>? requiredPassives = null,
         IEnumerable<PassiveSkill>? optionalPassives = null,
-        IReadOnlySet<string>? iconFiles = null)
+        IReadOnlySet<string>? iconFiles = null,
+        IReadOnlyDictionary<string, string>? ownerNames = null)
     {
         ArgumentNullException.ThrowIfNull(root);
 
@@ -31,7 +32,8 @@ public static class BreedingTreeLayoutBuilder
             database,
             Names(requiredPassives),
             Names(optionalPassives),
-            iconFiles ?? PalIconCatalog.FileNames);
+            iconFiles ?? PalIconCatalog.FileNames,
+            ownerNames ?? new Dictionary<string, string>());
 
         var drafts = new Dictionary<IPalReference, Draft>(ReferenceEqualityComparer.Instance);
         var order = 0;
@@ -218,10 +220,13 @@ public static class BreedingTreeLayoutBuilder
         var passives = PassivesOf(pal, context);
         var reverser = GenderReverser.AppliesTo(pal, context.Database);
         var (source, label, location, detail, gold) = KindOf(pal, context, reverser);
-        var showIvs = ShouldShowIvs(pal);
+        // Every card shows the IV grid. Unknown values are a dash, same as the WPF tree.
+        const bool showIvs = true;
         var nickname = NicknameOf(pal);
-        var ivs = showIvs ? "IVs: " + IvsOf(pal) : "";
-        var height = BreedingTreeMetrics.CardHeight(nickname, location, detail, passives.Count, showIvs);
+        var owner = OwnerOf(pal, context);
+        var (ivHp, ivAttack, ivDefense) = IvParts(pal);
+        var ivs = $"HP {ivHp}, ATK {ivAttack}, DEF {ivDefense}";
+        var height = BreedingTreeMetrics.CardHeight(owner, location, detail, passives.Count, showIvs);
 
         var node = new BreedingTreeNode
         {
@@ -235,11 +240,18 @@ public static class BreedingTreeLayoutBuilder
             SpeciesName = species,
             InternalName = internalName,
             GenderLabel = GenderLabel(pal, source),
+            GenderSymbol = GenderSymbol(pal),
             UsesGenderReverser = reverser,
+            ReverserSymbol = reverser ? "⇄" : "",
+            TitleText = nickname.Length > 0 ? nickname : species,
             Nickname = nickname,
+            OwnerText = owner,
             LocationText = location,
             DetailText = detail,
             IvsText = ivs,
+            IvHp = ivHp,
+            IvAttack = ivAttack,
+            IvDefense = ivDefense,
             ShowIvs = showIvs,
             Passives = passives,
             Initials = icon.Initials,
@@ -262,7 +274,7 @@ public static class BreedingTreeLayoutBuilder
             "Owned",
             Where(owned, context),
             reverser
-                ? $"The save has this pal as {GenderWord(owned.UnderlyingInstance?.Gender ?? PalGender.NONE)}."
+                ? $"Save gender: {GenderWord(owned.UnderlyingInstance?.Gender ?? PalGender.NONE)}."
                 : "",
             0),
         WildPalReference wild => (
@@ -299,52 +311,53 @@ public static class BreedingTreeLayoutBuilder
 
     private static string WildDetail(WildPalReference wild, bool reverser)
     {
-        var time = BreedingPathFormatter.FormatDuration(wild.BreedingEffort);
-        var line = $"Catching it takes {time}.";
+        var attempts = Math.Max(1, wild.CapturesRequiredForGender);
+        var line = $"{attempts.ToString(CultureInfo.InvariantCulture)} attempts - {Clock(wild.BreedingEffort)}";
         if (!reverser)
             return line;
 
-        return line + $" A Gender Reverser makes this catch count as {GenderWord(wild.Gender)}.";
+        return line + $" · reverser for {GenderWord(wild.Gender)}";
     }
 
     private static string BredDetail(BredPalReference bred)
     {
-        var eggs = BreedingPathFormatter.FormatEggs(bred.AvgRequiredBreedings);
-        var time = BreedingPathFormatter.FormatDuration(bred.SelfBreedingEffort);
-        var probability = bred.PassivesProbability;
-        if (probability > 0 && probability < 1)
-        {
-            var percent = Math.Round(probability * 100).ToString("0", CultureInfo.InvariantCulture);
-            return $"{eggs} ({percent}% passives) · {time}";
-        }
+        // Same clock as the WPF tree: minutes rounded, then HH:MM:SS. The total
+        // sits in parentheses when this step is not the whole plan.
+        var line = $"{bred.AvgRequiredBreedings.ToString(CultureInfo.InvariantCulture)} attempts - {Clock(bred.SelfBreedingEffort)}";
+        if (bred.BreedingEffort != bred.SelfBreedingEffort)
+            line += $" ({Clock(bred.BreedingEffort)})";
 
-        return $"{eggs} · {time}";
+        return line;
     }
 
     private static string SurgeryDetail(SurgeryTablePalReference surgery)
     {
-        var lines = new List<string>();
+        var gold = surgery.TotalCost <= 0
+            ? "0g"
+            : $"{surgery.TotalCost.ToString("N0", CultureInfo.InvariantCulture)}g";
         if (surgery.Operations is null || surgery.Operations.Count == 0)
-            lines.Add("No surgery operations were recorded.");
-        else
-        {
-            foreach (var operation in surgery.Operations)
-                lines.Add(DescribeOperation(operation));
-        }
+            return $"Surgery • {gold}";
 
-        lines.Add(surgery.TotalCost <= 0
-            ? "No gold."
-            : $"{surgery.TotalCost.ToString("N0", CultureInfo.InvariantCulture)} gold.");
-        return string.Join("\n", lines);
+        var changes = surgery.Operations.Select(DescribeOperation);
+        return $"Surgery • {gold}: {string.Join("; ", changes)}";
     }
 
     private static string DescribeOperation(ISurgeryOperation? operation) => operation switch
     {
-        AddPassiveSurgeryOperation add => $"Add {PassiveName(add.AddedPassive)}.",
-        ReplacePassiveSurgeryOperation replace => $"Replace {PassiveName(replace.RemovedPassive)} with {PassiveName(replace.AddedPassive)}.",
-        null => "Surgery step.",
-        _ => "Surgery step.",
+        AddPassiveSurgeryOperation add => $"+ {PassiveName(add.AddedPassive)}",
+        ReplacePassiveSurgeryOperation replace => $"{PassiveName(replace.RemovedPassive)} → {PassiveName(replace.AddedPassive)}",
+        _ => "passive change",
     };
+
+    // WPF rounds the estimate to whole minutes and prints a clock, so a card
+    // reads "4 attempts - 00:40:00" instead of "about 40 minutes".
+    private static string Clock(TimeSpan time)
+    {
+        if (time < TimeSpan.Zero)
+            time = TimeSpan.Zero;
+
+        return TimeSpan.FromMinutes(Math.Round(time.TotalMinutes)).ToString();
+    }
 
     private static string CompositeLocation(CompositeOwnedPalReference composite, DescribeContext context)
     {
@@ -356,7 +369,7 @@ public static class BreedingTreeLayoutBuilder
     private static string Where(OwnedPalReference owned, DescribeContext context)
     {
         var location = owned.UnderlyingInstance?.Location;
-        return location is null ? "Unknown place" : PalLocationFormatter.Format(location, context.Settings);
+        return BreedingTreeLocation.Format(location, context.Settings);
     }
 
     private static List<BreedingTreePassive> PassivesOf(IPalReference pal, DescribeContext context)
@@ -378,7 +391,13 @@ public static class BreedingTreeLayoutBuilder
                 continue;
             if (skill is RandomPassiveSkill)
             {
-                chips.Add(new BreedingTreePassive("Random", BreedingTreePassiveRole.Random));
+                chips.Add(new BreedingTreePassive(
+                    "(Random)",
+                    BreedingTreePassiveRole.Random,
+                    0,
+                    PassiveTier.Random,
+                    PassiveTierClassifier.ChevronCount(0, random: true),
+                    PointsDown: false));
                 continue;
             }
 
@@ -389,47 +408,69 @@ public static class BreedingTreeLayoutBuilder
             else if (key.Length > 0 && context.Optional.Contains(key))
                 role = BreedingTreePassiveRole.Optional;
 
-            chips.Add(new BreedingTreePassive(PassiveName(skill), role));
+            chips.Add(new BreedingTreePassive(
+                PassiveName(skill),
+                role,
+                skill.Rank,
+                PassiveTierClassifier.Classify(skill),
+                PassiveTierClassifier.ChevronCount(skill.Rank, random: false),
+                skill.Rank < 0));
         }
 
         return chips;
     }
 
-    private static bool ShouldShowIvs(IPalReference pal)
-    {
-        if (pal is OwnedPalReference or CompositeOwnedPalReference)
-            return true;
-
-        var ivs = pal.IVs;
-        return !IsAny(ivs.HP) || !IsAny(ivs.Attack) || !IsAny(ivs.Defense);
-    }
-
-    private static bool IsAny(IV_Value iv) =>
-        iv == IV_Value.Random || (!iv.IsRelevant && iv.Min < 0);
-
-    private static string IvsOf(IPalReference pal)
+    private static (string Hp, string Attack, string Defense) IvParts(IPalReference pal)
     {
         if (pal is OwnedPalReference owned && owned.UnderlyingInstance is { } instance)
         {
-            return $"HP {instance.IV_HP.ToString(CultureInfo.InvariantCulture)}, Attack {instance.IV_Shot.ToString(CultureInfo.InvariantCulture)}, Defense {instance.IV_Defense.ToString(CultureInfo.InvariantCulture)}";
+            return (
+                instance.IV_HP.ToString(CultureInfo.InvariantCulture),
+                instance.IV_Shot.ToString(CultureInfo.InvariantCulture),
+                instance.IV_Defense.ToString(CultureInfo.InvariantCulture));
         }
 
-        if (pal is CompositeOwnedPalReference composite)
-            return BreedingPathFormatter.FormatIvs(composite.IVs);
-
-        return BreedingPathFormatter.FormatIvs(pal.IVs);
+        return (IvText(pal.IVs.HP), IvText(pal.IVs.Attack), IvText(pal.IVs.Defense));
     }
 
-    private static string NicknameOf(IPalReference pal)
+    private static string IvText(IV_Value iv)
     {
-        var nickname = pal switch
-        {
-            OwnedPalReference owned => Clean(owned.UnderlyingInstance?.NickName),
-            _ => "",
-        };
+        if (iv == IV_Value.Random || (!iv.IsRelevant && iv.Min < 0))
+            return "-";
+        if (iv.Min == iv.Max)
+            return iv.Min.ToString(CultureInfo.InvariantCulture);
 
-        return nickname.Length == 0 ? "" : $"\"{nickname}\"";
+        var low = Math.Min(iv.Min, iv.Max);
+        var high = Math.Max(iv.Min, iv.Max);
+        return $"{low.ToString(CultureInfo.InvariantCulture)}–{high.ToString(CultureInfo.InvariantCulture)}";
     }
+
+    private static string NicknameOf(IPalReference pal) => pal switch
+    {
+        OwnedPalReference owned => Clean(owned.UnderlyingInstance?.NickName),
+        _ => "",
+    };
+
+    private static string OwnerOf(IPalReference pal, DescribeContext context)
+    {
+        if (pal is not OwnedPalReference owned)
+            return "";
+
+        var id = owned.UnderlyingInstance?.OwnerPlayerId;
+        if (string.IsNullOrWhiteSpace(id))
+            return "";
+        if (!context.Owners.TryGetValue(id, out var name) || string.IsNullOrWhiteSpace(name))
+            return "";
+
+        return "Owned by " + name.Trim();
+    }
+
+    private static string GenderSymbol(IPalReference pal) => pal.Gender switch
+    {
+        PalGender.MALE => "♂",
+        PalGender.FEMALE => "♀",
+        _ => "⚤",
+    };
 
     private static string GenderLabel(IPalReference pal, BreedingTreeSource source)
     {
@@ -524,5 +565,6 @@ public static class BreedingTreeLayoutBuilder
         PalDB? Database,
         HashSet<string> Required,
         HashSet<string> Optional,
-        IReadOnlySet<string> IconFiles);
+        IReadOnlySet<string> IconFiles,
+        IReadOnlyDictionary<string, string> Owners);
 }

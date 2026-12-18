@@ -21,10 +21,21 @@ public enum BreedingTreePassiveRole
 }
 
 /// <summary>
-/// One passive chip on a node card. Required and optional match the Target tab
-/// when that screen has a specifier; random slots stay unlabeled.
+/// One passive pill on a node card. Required and optional match the Target tab
+/// when that screen has a specifier. Rank and Tier pick the Palworld colors.
 /// </summary>
-public sealed record BreedingTreePassive(string Name, BreedingTreePassiveRole Role);
+public sealed record BreedingTreePassive(
+    string Name,
+    BreedingTreePassiveRole Role,
+    int Rank,
+    PassiveTier Tier,
+    int ChevronCount,
+    bool PointsDown)
+{
+    public bool IsRequired => Role == BreedingTreePassiveRole.Required;
+
+    public bool IsOptional => Role == BreedingTreePassiveRole.Optional;
+}
 
 /// <summary>
 /// A positioned card. X grows to the right: leaves have the small X values and
@@ -54,15 +65,33 @@ public sealed record BreedingTreeNode
     /// <summary>Male, Female, Wild, or Any.</summary>
     public required string GenderLabel { get; init; }
 
+    /// <summary>♂, ♀, or ⚤.</summary>
+    public required string GenderSymbol { get; init; }
+
     public required bool UsesGenderReverser { get; init; }
 
+    /// <summary>⇄ when this card used a Gender Reverser, otherwise empty.</summary>
+    public required string ReverserSymbol { get; init; }
+
+    /// <summary>Nickname when the save has one, otherwise the species name.</summary>
+    public required string TitleText { get; init; }
+
     public required string Nickname { get; init; }
+
+    /// <summary>"Owned by …" when the save named the owner. Empty otherwise.</summary>
+    public required string OwnerText { get; init; }
 
     public required string LocationText { get; init; }
 
     public required string DetailText { get; init; }
 
     public required string IvsText { get; init; }
+
+    public required string IvHp { get; init; }
+
+    public required string IvAttack { get; init; }
+
+    public required string IvDefense { get; init; }
 
     public required bool ShowIvs { get; init; }
 
@@ -80,6 +109,8 @@ public sealed record BreedingTreeNode
     public required int GoldCost { get; init; }
 
     public bool HasNickname => Nickname.Length > 0;
+
+    public bool HasOwner => OwnerText.Length > 0;
 
     public bool HasLocation => LocationText.Length > 0;
 

@@ -11,8 +11,12 @@
 
     <UserControl.Resources>
         <views:PalIconConverter x:Key="PalIcon"/>
-        <views:BreedingTreeSourceBrushConverter x:Key="SourceBrush"/>
-        <views:BreedingTreePassiveBrushConverter x:Key="PassiveBrush"/>
+        <views:BreedingTreeBorderBrushConverter x:Key="CardBorder"/>
+        <views:BreedingTreeGenderBrushConverter x:Key="GenderBrush"/>
+        <views:PassiveTierBackgroundConverter x:Key="TierBackground"/>
+        <views:PassiveTierBorderConverter x:Key="TierBorder"/>
+        <views:PassiveTierForegroundConverter x:Key="TierForeground"/>
+        <views:RequiredPassiveWeightConverter x:Key="RequiredWeight"/>
     </UserControl.Resources>
 
     <UserControl.Styles>
@@ -68,12 +72,12 @@
                     CornerRadius="8"
                     BorderThickness="1"
                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                    Background="Transparent"
+                    Background="#1E1F29"
                     AutomationProperties.Name="Breeding tree">
                 <ScrollViewer x:Name="TreeScroller"
                               HorizontalScrollBarVisibility="Auto"
                               VerticalScrollBarVisibility="Auto"
-                              Background="Transparent"
+                              Background="#1E1F29"
                               PointerWheelChanged="OnWheel"
                               PointerPressed="OnPressed"
                               PointerMoved="OnMoved"
@@ -114,81 +118,109 @@
                             <DataTemplate x:DataType="tree:BreedingTreeNode">
                                 <Border Width="{Binding Width}"
                                         Height="{Binding Height}"
-                                        Padding="12,10,12,8"
-                                        CornerRadius="10"
+                                        Padding="10,8"
+                                        CornerRadius="12"
                                         ClipToBounds="True"
-                                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                                        BorderThickness="1"
-                                        Classes.accent="{Binding IsTarget}">
-                                    <StackPanel Spacing="4">
-                                        <Grid ColumnDefinitions="44,*" ColumnSpacing="8">
-                                            <Grid Width="44" Height="44">
-                                                <Border CornerRadius="8" Background="#243140">
+                                        Background="#13141B"
+                                        BorderBrush="{Binding Source, Converter={StaticResource CardBorder}}"
+                                        BorderThickness="2">
+                                    <StackPanel Spacing="6">
+                                        <Grid ColumnDefinitions="52,*" ColumnSpacing="8">
+                                            <Border Width="50" Height="50" CornerRadius="25"
+                                                    BorderThickness="1" BorderBrush="#9EA3B0"
+                                                    ClipToBounds="True" Background="#1B1C24">
+                                                <Panel>
                                                     <TextBlock Text="{Binding Initials}"
                                                                HorizontalAlignment="Center"
                                                                VerticalAlignment="Center"
                                                                Foreground="White"
                                                                FontWeight="SemiBold"/>
-                                                </Border>
-                                                <Image Stretch="UniformToFill"
-                                                       Source="{Binding IconUri, Converter={StaticResource PalIcon}}"/>
-                                            </Grid>
-                                            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding SpeciesName}"
-                                                           FontSize="15"
-                                                           FontWeight="SemiBold"
-                                                           TextTrimming="CharacterEllipsis"
-                                                           MaxHeight="22"/>
+                                                    <Image Stretch="UniformToFill"
+                                                           Source="{Binding IconUri, Converter={StaticResource PalIcon}}"/>
+                                                </Panel>
+                                            </Border>
+                                            <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
                                                 <StackPanel Orientation="Horizontal" Spacing="4">
-                                                    <Border CornerRadius="8" Padding="6,1" Background="#5C6B7A">
-                                                        <TextBlock Text="{Binding GenderLabel}" Foreground="White" FontSize="11"/>
-                                                    </Border>
+                                                    <TextBlock Text="{Binding TitleText}"
+                                                               FontSize="14"
+                                                               FontWeight="Bold"
+                                                               Foreground="White"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               MaxWidth="180"/>
+                                                    <TextBlock Text="{Binding GenderSymbol}"
+                                                               FontSize="14"
+                                                               FontWeight="Bold"
+                                                               Foreground="{Binding GenderLabel, Converter={StaticResource GenderBrush}}"
+                                                               VerticalAlignment="Center"/>
+                                                    <TextBlock Text="{Binding ReverserSymbol}"
+                                                               FontSize="14"
+                                                               Foreground="#C084FC"
+                                                               IsVisible="{Binding UsesGenderReverser}"
+                                                               VerticalAlignment="Center"/>
                                                 </StackPanel>
+                                                <TextBlock Text="{Binding OwnerText}"
+                                                           IsVisible="{Binding HasOwner}"
+                                                           FontSize="11"
+                                                           Foreground="#C5C9D4"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{Binding LocationText}"
+                                                           IsVisible="{Binding HasLocation}"
+                                                           FontSize="11"
+                                                           Foreground="#C5C9D4"/>
+                                                <TextBlock Text="{Binding DetailText}"
+                                                           IsVisible="{Binding HasDetail}"
+                                                           FontSize="11"
+                                                           Foreground="#E6E7DF"/>
                                             </StackPanel>
                                         </Grid>
 
-                                        <StackPanel Orientation="Horizontal" Spacing="4">
-                                            <Border CornerRadius="8" Padding="6,1"
-                                                    Background="{Binding Source, Converter={StaticResource SourceBrush}}">
-                                                <TextBlock Text="{Binding SourceLabel}" Foreground="White" FontSize="11" FontWeight="SemiBold"/>
-                                            </Border>
-                                            <Border CornerRadius="8" Padding="6,1" Background="#9D3D6A"
-                                                    IsVisible="{Binding UsesGenderReverser}">
-                                                <TextBlock Text="Gender Reverser" Foreground="White" FontSize="11" FontWeight="SemiBold"/>
-                                            </Border>
-                                        </StackPanel>
-
-                                        <TextBlock Text="{Binding Nickname}" FontStyle="Italic"
-                                                   IsVisible="{Binding HasNickname}"
-                                                   TextTrimming="CharacterEllipsis"/>
-                                        <TextBlock Classes="muted" Text="{Binding LocationText}"
-                                                   IsVisible="{Binding HasLocation}"
-                                                   FontSize="12"/>
-                                        <TextBlock Text="{Binding DetailText}"
-                                                   IsVisible="{Binding HasDetail}"
-                                                   FontSize="12"/>
+                                        <UniformGrid Columns="3" IsVisible="{Binding ShowIvs}">
+                                            <StackPanel>
+                                                <TextBlock Text="HP" FontSize="10" Foreground="#9EA3B0"/>
+                                                <TextBlock Text="{Binding IvHp}" FontSize="12" Foreground="White"/>
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Text="ATK" FontSize="10" Foreground="#9EA3B0"/>
+                                                <TextBlock Text="{Binding IvAttack}" FontSize="12" Foreground="White"/>
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Text="DEF" FontSize="10" Foreground="#9EA3B0"/>
+                                                <TextBlock Text="{Binding IvDefense}" FontSize="12" Foreground="White"/>
+                                            </StackPanel>
+                                        </UniformGrid>
 
                                         <ItemsControl ItemsSource="{Binding Passives}" IsVisible="{Binding HasPassives}">
                                             <ItemsControl.ItemsPanel>
                                                 <ItemsPanelTemplate>
-                                                    <WrapPanel Orientation="Horizontal"/>
+                                                    <UniformGrid Columns="2"/>
                                                 </ItemsPanelTemplate>
                                             </ItemsControl.ItemsPanel>
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate x:DataType="tree:BreedingTreePassive">
-                                                    <Border CornerRadius="8" Padding="6,1" Margin="0,0,4,4"
-                                                            Background="{Binding Role, Converter={StaticResource PassiveBrush}}">
-                                                        <TextBlock Text="{Binding Name}" Foreground="White" FontSize="11"/>
+                                                    <Border CornerRadius="4"
+                                                            Margin="0,0,4,4"
+                                                            Padding="6,2"
+                                                            BorderThickness="1"
+                                                            Background="{Binding Tier, Converter={StaticResource TierBackground}}"
+                                                            BorderBrush="{Binding Tier, Converter={StaticResource TierBorder}}">
+                                                        <Grid ColumnDefinitions="*,Auto">
+                                                            <TextBlock Text="{Binding Name}"
+                                                                       FontSize="11"
+                                                                       FontWeight="{Binding IsRequired, Converter={StaticResource RequiredWeight}}"
+                                                                       Foreground="{Binding Tier, Converter={StaticResource TierForeground}}"
+                                                                       TextTrimming="CharacterEllipsis"
+                                                                       VerticalAlignment="Center"/>
+                                                            <views:PassiveRankGlyph Grid.Column="1"
+                                                                                    Width="22"
+                                                                                    Height="16"
+                                                                                    Margin="4,0,0,0"
+                                                                                    Rank="{Binding Rank}"
+                                                                                    Tier="{Binding Tier}"/>
+                                                        </Grid>
                                                     </Border>
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
-
-                                        <TextBlock Classes="muted" Text="{Binding IvsText}"
-                                                   IsVisible="{Binding ShowIvs}"
-                                                   FontSize="12"
-                                                   TextTrimming="CharacterEllipsis"/>
                                     </StackPanel>
                                 </Border>
                             </DataTemplate>

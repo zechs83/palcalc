@@ -14,6 +14,8 @@ public partial class LoadSaveViewModel : ViewModelBase
     // The solver needs the model objects, not the formatted rows. Replacing the list
     // (instead of clearing it) keeps a search that already copied the old pals stable.
     private List<PalInstance> _pals = [];
+    // PlayerId to display name, so the breeding tree can say "Owned by …".
+    private Dictionary<string, string> _ownerNames = new(StringComparer.OrdinalIgnoreCase);
     // int.MinValue so the first real size always counts as a change, even if it is 6×5.
     private int _appliedPalboxWidth = int.MinValue;
     private int _appliedPalboxHeight = int.MinValue;
@@ -85,6 +87,11 @@ public partial class LoadSaveViewModel : ViewModelBase
     /// <see cref="FilteredPals"/> only, so it can't hide a parent from the solver.
     /// </summary>
     public IReadOnlyList<PalInstance> Pals => _pals;
+
+    /// <summary>
+    /// Names for pal owners in the loaded save. Empty until a save loads.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> OwnerNames => _ownerNames;
 
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
 
@@ -216,7 +223,12 @@ public partial class LoadSaveViewModel : ViewModelBase
             .ThenByDescending(row => row.Level));
 
         _pals = (save.Pals ?? []).Where(pal => pal is not null).ToList();
+        _ownerNames = players
+            .Where(player => !string.IsNullOrWhiteSpace(player.PlayerId) && !string.IsNullOrWhiteSpace(player.Name))
+            .GroupBy(player => player.PlayerId, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First().Name, StringComparer.OrdinalIgnoreCase);
         OnPropertyChanged(nameof(Pals));
+        OnPropertyChanged(nameof(OwnerNames));
 
         // Set this before the filter so an empty save still counts as loaded.
         HasSave = true;
@@ -228,6 +240,8 @@ public partial class LoadSaveViewModel : ViewModelBase
         // Drop the model list before HasSave flips, but tell listeners after the
         // counts are cleared so they don't read a half-reset save.
         _pals = [];
+        _ownerNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        OnPropertyChanged(nameof(OwnerNames));
         HasSave = false;
         WorldName = "";
         WorldFolder = "";

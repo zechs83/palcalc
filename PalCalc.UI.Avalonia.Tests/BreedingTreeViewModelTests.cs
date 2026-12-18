@@ -177,7 +177,7 @@ public class BreedingTreeViewModelTests
             "1. Lamball",
             BreedingTreeSamples.Owned("Lamball", PalGender.MALE, index: 8));
 
-        Assert.AreEqual("Palbox (Tab 2 at (1,1))", tree.Nodes.Single().LocationText);
+        Assert.AreEqual("Palbox, tab 2 at (1,1)", tree.Nodes.Single().LocationText);
     }
 
     private static void AssertCentered(BreedingTreeViewModel tree, double viewportWidth, double viewportHeight)
