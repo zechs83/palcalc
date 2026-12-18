@@ -1,0 +1,550 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using PalCalc.Model;
+using PalCalc.Solver;
+
+namespace PalCalc.UI.Avalonia.ViewModels;
+
+/// <summary>
+/// The breeding target the user is describing. <see cref="BuildPalSpecifier"/> turns the
+/// form into the object <see cref="BreedingSolver"/> will take on the next screen.
+/// </summary>
+public partial class TargetSelectionViewModel : ViewModelBase
+{
+    private readonly List<PalSpeciesOption> _species;
+    private readonly List<PassiveSkillOption> _passives;
+    private int _hp;
+    private int _attack;
+    private int _defense;
+
+    public TargetSelectionViewModel(PalDB db)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+
+        // PalsById is null on an empty database. Values is a special collection, so
+        // fall back to an empty sequence instead of using ??.
+        IEnumerable<Pal> pals = db.PalsById == null ? [] : db.PalsById.Values;
+        _species = pals
+            .Where(pal => pal is not null)
+            .Select(pal => new PalSpeciesOption(pal))
+            .OrderBy(pal => pal.Pal.Id?.PalDexNo ?? int.MaxValue)
+            .ThenBy(pal => pal.Pal.Id?.IsVariant ?? false)
+            .ThenBy(pal => pal.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        // Standard passives are the traits on a pal. The rest are partner skills and
+        // other effects, which this form doesn't ask for.
+        IEnumerable<PassiveSkill> skills = db.PassiveSkills == null ? [] : db.PassiveSkills;
+        _passives = skills
+            .Where(skill => skill is { IsStandardPassiveSkill: true })
+            .Select(skill => new PassiveSkillOption(skill, AddFromList))
+            .OrderBy(skill => skill.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(skill => skill.Skill.InternalName, StringComparer.Ordinal)
+            .ToList();
+
+        SelectedGender = GenderChoice.Any;
+        RefreshSpecies();
+        RefreshPassives();
+        RefreshPassiveFlags();
+        Recompute();
+    }
+
+    public IReadOnlyList<GenderChoice> Genders { get; } = GenderChoice.All;
+
+    public ObservableCollection<PalSpeciesOption> FilteredSpecies { get; } = [];
+
+    public ObservableCollection<PassiveSkillOption> FilteredPassives { get; } = [];
+
+    public ObservableCollection<SelectedPassiveViewModel> SelectedPassives { get; } = [];
+
+    public int PassiveSlotCount => GameConstants.MaxTotalPassives;
+
+    public string PassiveHelp =>
+        $"Up to {GameConstants.MaxTotalPassives}. Required skills must land on the result. Optional skills are used when they fit.";
+
+    [ObservableProperty]
+    public partial string SpeciesQuery { get; set; } = "";
+
+    [ObservableProperty]
+    public partial PalSpeciesOption? ListedSpecies { get; set; }
+
+    [ObservableProperty]
+    public partial PalSpeciesOption? SelectedSpecies { get; set; }
+
+    [ObservableProperty]
+    public partial string PassiveQuery { get; set; } = "";
+
+    [ObservableProperty]
+    public partial GenderChoice? SelectedGender { get; set; }
+
+    [ObservableProperty]
+    public partial string MinHpText { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string MinAttackText { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string MinDefenseText { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string SpeciesStatus { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial string PassiveStatus { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial string PassiveMessage { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial string SelectedPassiveLabel { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial string SelectedSpeciesDisplay { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial string Summary { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial string ValidationMessage { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial string ReadinessLabel { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial string SpecifierDetails { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial string HpHint { get; private set; } = "Any";
+
+    [ObservableProperty]
+    public partial string AttackHint { get; private set; } = "Any";
+
+    [ObservableProperty]
+    public partial string DefenseHint { get; private set; } = "Any";
+
+    [ObservableProperty]
+    public partial bool IsValid { get; private set; }
+
+    [ObservableProperty]
+    public partial bool HasSpecies { get; private set; }
+
+    /// <summary>
+    /// True when a species is chosen but the current search is hiding its row.
+    /// The list highlight can't show it, so the form draws a chip instead.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool ShowOffListSelection { get; private set; }
+
+    [ObservableProperty]
+    public partial bool HasValidationMessage { get; private set; }
+
+    [ObservableProperty]
+    public partial bool HasPassiveMessage { get; private set; }
+
+    [ObservableProperty]
+    public partial bool HasSelectedPassives { get; private set; }
+
+    [ObservableProperty]
+    public partial bool HpIsValid { get; private set; } = true;
+
+    [ObservableProperty]
+    public partial bool AttackIsValid { get; private set; } = true;
+
+    [ObservableProperty]
+    public partial bool DefenseIsValid { get; private set; } = true;
+
+    /// <summary>
+    /// The current target, or null when the form isn't valid yet.
+    /// Each read builds a new <see cref="PalSpecifier"/> so a caller can edit one
+    /// result without changing the form or the next read.
+    /// </summary>
+    public PalSpecifier? PalSpecifier => BuildPalSpecifier();
+
+    /// <summary>
+    /// Builds the solver target from the current form, or returns null when a species
+    /// is missing or a field is invalid.
+    /// </summary>
+    public PalSpecifier? BuildPalSpecifier()
+    {
+        if (!IsValid || SelectedSpecies is null || SelectedGender is null)
+            return null;
+
+        var spec = new PalSpecifier
+        {
+            Pal = SelectedSpecies.Pal,
+            RequiredGender = SelectedGender.Value,
+            RequiredPassives = SelectedPassives.Where(row => row.IsRequired).Select(row => row.Skill).ToList(),
+            OptionalPassives = SelectedPassives.Where(row => !row.IsRequired).Select(row => row.Skill).ToList(),
+            // Attacks aren't chosen here. An empty list means the solver won't require any.
+            RequiredAttacks = [],
+            // PalSpecifier treats 0 as "no minimum", which is our empty box and an entered 0.
+            IV_HP = _hp,
+            IV_Attack = _attack,
+            IV_Defense = _defense,
+        };
+
+        // Drops a duplicate and any optional that is also required. The buttons already
+        // prevent both; Normalize is what BreedingSolverRequest does with the target.
+        spec.Normalize();
+        return spec;
+    }
+
+    public bool TryAddPassive(PassiveSkill? skill)
+    {
+        if (_passives is null)
+            return false;
+
+        if (skill is null)
+        {
+            PassiveMessage = "Choose a passive skill first.";
+            return false;
+        }
+
+        var catalog = _passives.FirstOrDefault(option => option.Skill.Equals(skill));
+        if (catalog is null)
+        {
+            PassiveMessage = "That skill isn't in the passive list.";
+            return false;
+        }
+
+        if (SelectedPassives.Any(row => row.Skill.Equals(catalog.Skill)))
+        {
+            PassiveMessage = $"{catalog.Name} is already on this target.";
+            return false;
+        }
+
+        if (SelectedPassives.Count >= GameConstants.MaxTotalPassives)
+        {
+            PassiveMessage = $"A pal can only have {GameConstants.MaxTotalPassives} passive skills. Remove one to add another.";
+            return false;
+        }
+
+        SelectedPassives.Add(new SelectedPassiveViewModel(catalog.Skill, Recompute, RemovePassive));
+        PassiveMessage = "";
+        RefreshPassiveFlags();
+        Recompute();
+        return true;
+    }
+
+    public void RemovePassive(SelectedPassiveViewModel? row)
+    {
+        if (row is null || !SelectedPassives.Remove(row))
+            return;
+
+        PassiveMessage = "";
+        RefreshPassiveFlags();
+        Recompute();
+    }
+
+    [RelayCommand]
+    private void ClearSpecies()
+    {
+        SelectedSpecies = null;
+    }
+
+    [RelayCommand]
+    private void ClearPassives()
+    {
+        if (SelectedPassives.Count == 0)
+            return;
+
+        SelectedPassives.Clear();
+        PassiveMessage = "";
+        RefreshPassiveFlags();
+        Recompute();
+    }
+
+    [RelayCommand]
+    private void ClearIvs()
+    {
+        MinHpText = "";
+        MinAttackText = "";
+        MinDefenseText = "";
+    }
+
+    [RelayCommand]
+    private void ResetTarget()
+    {
+        // Search boxes are filters, not part of the specifier, but a reset should
+        // bring the lists back too so the form looks like it just opened.
+        SpeciesQuery = "";
+        PassiveQuery = "";
+        SelectedGender = GenderChoice.Any;
+        MinHpText = "";
+        MinAttackText = "";
+        MinDefenseText = "";
+        SelectedPassives.Clear();
+        PassiveMessage = "";
+        RefreshPassiveFlags();
+        SelectedSpecies = null;
+        Recompute();
+    }
+
+    // The generated setter can run while field initializers are still going.
+    partial void OnSpeciesQueryChanged(string value)
+    {
+        if (_species is null || FilteredSpecies is null)
+            return;
+
+        RefreshSpecies();
+    }
+
+    partial void OnPassiveQueryChanged(string value)
+    {
+        if (_passives is null || FilteredPassives is null)
+            return;
+
+        RefreshPassives();
+    }
+
+    partial void OnListedSpeciesChanged(PalSpeciesOption? value)
+    {
+        // A null list selection means the filter hid the row. Keep the chosen species.
+        if (value is null || ReferenceEquals(SelectedSpecies, value))
+            return;
+
+        SelectedSpecies = value;
+    }
+
+    partial void OnSelectedSpeciesChanged(PalSpeciesOption? value)
+    {
+        if (FilteredSpecies is not null)
+        {
+            var listed = value is not null && FilteredSpecies.Contains(value) ? value : null;
+            if (!ReferenceEquals(ListedSpecies, listed))
+                ListedSpecies = listed;
+        }
+
+        Recompute();
+    }
+
+    partial void OnSelectedGenderChanged(GenderChoice? value) => Recompute();
+
+    partial void OnMinHpTextChanged(string value) => Recompute();
+
+    partial void OnMinAttackTextChanged(string value) => Recompute();
+
+    partial void OnMinDefenseTextChanged(string value) => Recompute();
+
+    partial void OnPassiveMessageChanged(string value) =>
+        HasPassiveMessage = !string.IsNullOrEmpty(value);
+
+    private void AddFromList(PassiveSkillOption option) => TryAddPassive(option.Skill);
+
+    private void RefreshSpecies()
+    {
+        if (_species is null || FilteredSpecies is null)
+            return;
+
+        var query = SpeciesQuery?.Trim() ?? "";
+        FilteredSpecies.Clear();
+        foreach (var species in _species)
+        {
+            if (species.Matches(query))
+                FilteredSpecies.Add(species);
+        }
+
+        SpeciesStatus = query.Length == 0
+            ? $"{_species.Count} species"
+            : FilteredSpecies.Count == 0
+                ? $"No species match \"{query}\"."
+                : $"{FilteredSpecies.Count} {(FilteredSpecies.Count == 1 ? "match" : "matches")} \"{query}\"";
+
+        var listed = SelectedSpecies is not null && FilteredSpecies.Contains(SelectedSpecies)
+            ? SelectedSpecies
+            : null;
+        if (!ReferenceEquals(ListedSpecies, listed))
+            ListedSpecies = listed;
+
+        ShowOffListSelection = SelectedSpecies is not null && listed is null;
+    }
+
+    private void RefreshPassives()
+    {
+        if (_passives is null || FilteredPassives is null)
+            return;
+
+        var query = PassiveQuery?.Trim() ?? "";
+        FilteredPassives.Clear();
+        foreach (var skill in _passives)
+        {
+            if (skill.Matches(query))
+                FilteredPassives.Add(skill);
+        }
+
+        PassiveStatus = query.Length == 0
+            ? $"{_passives.Count} passive {(_passives.Count == 1 ? "skill" : "skills")}"
+            : FilteredPassives.Count == 0
+                ? $"No skills match \"{query}\"."
+                : $"{FilteredPassives.Count} {(FilteredPassives.Count == 1 ? "match" : "matches")} \"{query}\"";
+    }
+
+    private void RefreshPassiveFlags()
+    {
+        if (_passives is null)
+            return;
+
+        var full = SelectedPassives.Count >= GameConstants.MaxTotalPassives;
+        var taken = SelectedPassives
+            .Select(row => row.Skill.InternalName ?? "")
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (var option in _passives)
+            option.Refresh(taken.Contains(option.Skill.InternalName ?? ""), full);
+    }
+
+    private void Recompute()
+    {
+        if (SelectedPassives is null)
+            return;
+
+        var errors = new List<string>();
+        if (SelectedGender is null || !Genders.Contains(SelectedGender))
+            errors.Add("Choose Any, Male, or Female.");
+
+        var hp = ReadIv(MinHpText, "HP");
+        var attack = ReadIv(MinAttackText, "Attack");
+        var defense = ReadIv(MinDefenseText, "Defense");
+        if (!hp.IsValid)
+            errors.Add(hp.Hint);
+        if (!attack.IsValid)
+            errors.Add(attack.Hint);
+        if (!defense.IsValid)
+            errors.Add(defense.Hint);
+
+        if (SelectedPassives.Count > GameConstants.MaxTotalPassives)
+            errors.Add($"Pick at most {GameConstants.MaxTotalPassives} passive skills.");
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var row in SelectedPassives)
+        {
+            if (!seen.Add(row.Skill.InternalName))
+                errors.Add($"{row.Name} is listed more than once.");
+        }
+
+        _hp = hp.Value;
+        _attack = attack.Value;
+        _defense = defense.Value;
+
+        HpHint = hp.Hint;
+        AttackHint = attack.Hint;
+        DefenseHint = defense.Hint;
+        HpIsValid = hp.IsValid;
+        AttackIsValid = attack.IsValid;
+        DefenseIsValid = defense.IsValid;
+
+        HasSpecies = SelectedSpecies is not null;
+        SelectedSpeciesDisplay = SelectedSpecies?.Display ?? "";
+        ShowOffListSelection = HasSpecies && ListedSpecies is null;
+        HasSelectedPassives = SelectedPassives.Count > 0;
+        SelectedPassiveLabel = $"{SelectedPassives.Count} of {GameConstants.MaxTotalPassives} selected";
+        HasPassiveMessage = !string.IsNullOrEmpty(PassiveMessage);
+
+        // Missing species is the empty state, not a field error. The summary says what to do.
+        var ivsReady = hp.IsValid && attack.IsValid && defense.IsValid;
+        IsValid = HasSpecies && errors.Count == 0;
+        ValidationMessage = string.Join(" ", errors);
+        HasValidationMessage = ValidationMessage.Length > 0;
+        ReadinessLabel = IsValid ? "Ready for the solver." : "Not ready yet.";
+        Summary = DescribeSummary(ivsReady);
+        SpecifierDetails = IsValid ? DescribeSpecifier() : "Not built yet.";
+        OnPropertyChanged(nameof(PalSpecifier));
+    }
+
+    private string DescribeSummary(bool ivsReady)
+    {
+        if (SelectedSpecies is null)
+            return "No target yet. Choose a Pal species to start.";
+
+        var who = SelectedGender?.Value switch
+        {
+            PalGender.MALE => $"a male {SpeciesLabel(SelectedSpecies)}",
+            PalGender.FEMALE => $"a female {SpeciesLabel(SelectedSpecies)}",
+            _ => $"a {SpeciesLabel(SelectedSpecies)} of any gender",
+        };
+
+        var required = SelectedPassives.Where(row => row.IsRequired).Select(row => row.Name).ToList();
+        var optional = SelectedPassives.Where(row => !row.IsRequired).Select(row => row.Name).ToList();
+        var passives = (required.Count, optional.Count) switch
+        {
+            (0, 0) => "with no passive skills",
+            (> 0, 0) => $"with {JoinNames(required)} required",
+            (0, > 0) => $"with {JoinNames(optional)} optional",
+            _ => $"with {JoinNames(required)} required and {JoinNames(optional)} optional",
+        };
+
+        var ivs = ivsReady
+            ? DescribeIvs(_hp, _attack, _defense)
+            : "Minimum IVs need a whole number from 0 to 100.";
+
+        return $"Looking for {who} {passives}. {ivs}";
+    }
+
+    private string DescribeSpecifier()
+    {
+        var required = SelectedPassives.Where(row => row.IsRequired).Select(row => row.Name).ToList();
+        var optional = SelectedPassives.Where(row => !row.IsRequired).Select(row => row.Name).ToList();
+
+        return string.Join(Environment.NewLine,
+        [
+            $"Pal: {SelectedSpecies!.Name}",
+            $"Gender: {SelectedGender!.Label}",
+            $"Required passives: {(required.Count == 0 ? "none" : string.Join(", ", required))}",
+            $"Optional passives: {(optional.Count == 0 ? "none" : string.Join(", ", optional))}",
+            $"Minimum HP: {IvDetail(_hp)}",
+            $"Minimum Attack: {IvDetail(_attack)}",
+            $"Minimum Defense: {IvDetail(_defense)}",
+            "Attacks: none",
+        ]);
+    }
+
+    private static string SpeciesLabel(PalSpeciesOption species) =>
+        species.Dex.Length == 0 ? species.Name : $"{species.Name} (#{species.Dex})";
+
+    private static string DescribeIvs(int hp, int attack, int defense)
+    {
+        var set = new List<string>();
+        var open = new List<string>();
+        if (hp > 0) set.Add($"HP at least {hp}"); else open.Add("HP");
+        if (attack > 0) set.Add($"Attack at least {attack}"); else open.Add("Attack");
+        if (defense > 0) set.Add($"Defense at least {defense}"); else open.Add("Defense");
+
+        if (set.Count == 0)
+            return "IVs can be anything.";
+        if (open.Count == 0)
+            return $"{JoinNames(set)}.";
+
+        return $"{JoinNames(set)}. {JoinNames(open)} can be anything.";
+    }
+
+    private static string IvDetail(int value) => value == 0 ? "any" : value.ToString(CultureInfo.InvariantCulture);
+
+    private static string JoinNames(IReadOnlyList<string> names) => names.Count switch
+    {
+        0 => "",
+        1 => names[0],
+        2 => $"{names[0]} and {names[1]}",
+        _ => string.Join(", ", names.Take(names.Count - 1)) + ", and " + names[^1],
+    };
+
+    /// <summary>
+    /// Empty and 0 both mean "any", because <see cref="PalSpecifier"/> ignores a 0 IV.
+    /// Anything outside 0–100, or text that isn't a whole number, is rejected.
+    /// </summary>
+    private static IvField ReadIv(string? text, string label)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return new IvField(0, true, "Any");
+
+        if (!int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
+            return new IvField(0, false, $"{label} must be a whole number from 0 to 100.");
+
+        if (value < 0 || value > 100)
+            return new IvField(value, false, $"{label} must be from 0 to 100. 0 means any.");
+
+        return new IvField(value, true, value == 0 ? "Any" : $"At least {value}");
+    }
+
+    private readonly record struct IvField(int Value, bool IsValid, string Hint);
+}

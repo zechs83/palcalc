@@ -1,0 +1,115 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:PalCalc.UI.Avalonia.ViewModels"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="1040" d:DesignHeight="640"
+             x:Class="PalCalc.UI.Avalonia.Views.LoadSaveView"
+             x:DataType="vm:LoadSaveViewModel">
+
+    <Grid Margin="8,12,8,4" RowDefinitions="Auto,Auto,Auto,*" RowSpacing="16">
+        <StackPanel Spacing="4">
+            <TextBlock Text="Load a Palworld save" FontSize="26" FontWeight="SemiBold"/>
+            <TextBlock Classes="muted"
+                       Text="Pick the folder that contains Level.sav, or paste that folder or the Level.sav path. PalCalc only reads the save. It doesn't change it."/>
+        </StackPanel>
+
+        <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+            <TextBox Text="{Binding SavePath, Mode=TwoWay}"
+                     PlaceholderText="Save folder or Level.sav path"
+                     IsEnabled="{Binding CanEditPath}"
+                     AutomationProperties.Name="Save folder path">
+                <TextBox.KeyBindings>
+                    <KeyBinding Gesture="Enter" Command="{Binding LoadCommand}"/>
+                </TextBox.KeyBindings>
+            </TextBox>
+            <Button Grid.Column="1" Content="Browse…" Command="{Binding BrowseCommand}" MinWidth="96"/>
+            <Button Grid.Column="2" Classes="primary" Content="Load" Command="{Binding LoadCommand}" MinWidth="96"/>
+        </Grid>
+
+        <StackPanel Grid.Row="2" Spacing="8">
+            <StackPanel Spacing="6" IsVisible="{Binding IsLoading}">
+                <ProgressBar IsIndeterminate="True" Height="4"/>
+                <TextBlock Classes="muted"
+                           Text="Reading the save. Large worlds can take a little while, and you can still move this window."/>
+            </StackPanel>
+
+            <Border Classes="error" IsVisible="{Binding HasError}">
+                <TextBlock Text="{Binding ErrorMessage}" TextWrapping="Wrap"/>
+            </Border>
+
+            <Border Classes="card" IsVisible="{Binding HasSave}">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="{Binding WorldName}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding DetailLine}" Classes="muted" IsVisible="{Binding HasDetail}"/>
+                    <TextBlock Text="{Binding CountsLine}"/>
+                    <TextBlock Text="{Binding PlayersLine}" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding GuildsLine}" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding WorldFolder}" Classes="muted"/>
+                    <TextBlock Text="{Binding ModifiedLine}" Classes="muted"/>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+
+        <Grid Grid.Row="3">
+            <TextBlock Text="No save loaded yet."
+                       Classes="muted"
+                       IsVisible="{Binding ShowWelcome}"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"/>
+
+            <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8" IsVisible="{Binding HasSave}">
+                <TextBox Text="{Binding SearchText, Mode=TwoWay}"
+                         PlaceholderText="Filter by species, nickname, skill, gender, or location"
+                         IsEnabled="{Binding CanFilter}"
+                         AutomationProperties.Name="Filter pals"/>
+                <TextBlock Grid.Row="1" Text="{Binding ListStatus}" Classes="muted"/>
+
+                <!-- Column widths are duplicated in the header and each row so they line up.
+                     The header's extra right padding leaves room for the list scrollbar. -->
+                <Grid Grid.Row="2" RowDefinitions="Auto,*">
+                    <Border Padding="12,8,26,8" BorderThickness="0,0,0,1"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                        <Grid ColumnDefinitions="160,140,76,44,2*,48,48,48,2*">
+                            <TextBlock Classes="colHead" Text="Species"/>
+                            <TextBlock Grid.Column="1" Classes="colHead" Text="Nickname"/>
+                            <TextBlock Grid.Column="2" Classes="colHead" Text="Gender"/>
+                            <TextBlock Grid.Column="3" Classes="colHead" Text="Lv" ToolTip.Tip="Level"/>
+                            <TextBlock Grid.Column="4" Classes="colHead" Text="Passive skills"/>
+                            <TextBlock Grid.Column="5" Classes="colHead" Text="HP" ToolTip.Tip="HP IV"/>
+                            <TextBlock Grid.Column="6" Classes="colHead" Text="Atk" ToolTip.Tip="Attack IV"/>
+                            <TextBlock Grid.Column="7" Classes="colHead" Text="Def" ToolTip.Tip="Defense IV"/>
+                            <TextBlock Grid.Column="8" Classes="colHead" Text="Location"/>
+                        </Grid>
+                    </Border>
+
+                    <ListBox Grid.Row="1"
+                             ItemsSource="{Binding FilteredPals}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.Styles>
+                            <Style Selector="ListBoxItem">
+                                <Setter Property="Padding" Value="12,6"/>
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                            </Style>
+                        </ListBox.Styles>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:PalRowViewModel">
+                                <Grid ColumnDefinitions="160,140,76,44,2*,48,48,48,2*">
+                                    <TextBlock Text="{Binding Species}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Species}"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding Nickname}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Nickname}"/>
+                                    <TextBlock Grid.Column="2" Text="{Binding Gender}"/>
+                                    <TextBlock Grid.Column="3" Text="{Binding Level}"/>
+                                    <TextBlock Grid.Column="4" Text="{Binding Passives}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Passives}"/>
+                                    <TextBlock Grid.Column="5" Text="{Binding Hp}"/>
+                                    <TextBlock Grid.Column="6" Text="{Binding Attack}"/>
+                                    <TextBlock Grid.Column="7" Text="{Binding Defense}"/>
+                                    <TextBlock Grid.Column="8" Text="{Binding Location}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Location}"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+            </Grid>
+        </Grid>
+    </Grid>
+</UserControl>
