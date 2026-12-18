@@ -1,7 +1,9 @@
 ﻿using PalCalc.Model;
 using PalCalc.SaveReader.SaveFile;
 using PalCalc.SaveReader.SaveFile.Virtual;
+#if WINDOWS
 using PalCalc.SaveReader.SaveFile.Xbox;
+#endif
 using Serilog;
 using System.Net;
 
@@ -227,6 +229,9 @@ namespace PalCalc.SaveReader
         public override string ToString() => FolderName;
     }
 
+    // Xbox Game Pass saves live in the Windows WGS container format and need WinRT.
+    // The plain net9.0 build (what the Avalonia app references) doesn't include them.
+#if WINDOWS
     public class XboxSaveGame : ISaveGame
     {
         public event Action<ISaveGame> Updated;
@@ -321,6 +326,7 @@ namespace PalCalc.SaveReader
 
         public bool IsLocal { get; private set; }
     }
+#endif
 
     /// <summary>
     /// A fake save-game whose ISaveFiles don't return any data. Meant to be a placeholder for "fake" saves added in PalCalc.

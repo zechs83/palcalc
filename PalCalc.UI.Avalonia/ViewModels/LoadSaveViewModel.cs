@@ -1,0 +1,301 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using PalCalc.Model;
+using PalCalc.UI.Avalonia.Services;
+
+namespace PalCalc.UI.Avalonia.ViewModels;
+
+public partial class LoadSaveViewModel : ViewModelBase
+{
+    private readonly ISaveLoadService _saves;
+    private readonly IFolderPicker _folders;
+    private readonly List<PalRowViewModel> _allPals = [];
+
+    public LoadSaveViewModel(ISaveLoadService saves, IFolderPicker folders)
+    {
+        _saves = saves;
+        _folders = folders;
+    }
+
+    [ObservableProperty]
+    public partial string SavePath { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string SearchText { get; set; } = "";
+
+    [ObservableProperty]
+    public partial bool IsLoading { get; private set; }
+
+    [ObservableProperty]
+    public partial string? ErrorMessage { get; private set; }
+
+    [ObservableProperty]
+    public partial bool HasSave { get; private set; }
+
+    [ObservableProperty]
+    public partial string WorldName { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial string WorldFolder { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial string DetailLine { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial string CountsLine { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial string PlayersLine { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial string GuildsLine { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial string ModifiedLine { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial string ListStatus { get; private set; } = "";
+
+    [ObservableProperty]
+    public partial int PalCount { get; private set; }
+
+    [ObservableProperty]
+    public partial int PlayerCount { get; private set; }
+
+    [ObservableProperty]
+    public partial int GuildCount { get; private set; }
+
+    public ObservableCollection<PalRowViewModel> FilteredPals { get; } = [];
+
+    public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
+
+    public bool HasDetail => HasSave && !string.IsNullOrEmpty(DetailLine);
+
+    public bool CanEditPath => !IsLoading;
+
+    public bool CanFilter => HasSave && !IsLoading;
+
+    public bool ShowWelcome => !HasSave && !IsLoading && !HasError;
+
+    [RelayCommand(CanExecute = nameof(CanLoad))]
+    private async Task LoadAsync()
+    {
+        var path = SavePath;
+        IsLoading = true;
+        ErrorMessage = null;
+        ClearLoaded();
+
+        try
+        {
+            // Level.sav is decompressed and walked on this call. Doing that on the UI
+            // thread freezes the window, so the parse runs in the background and we
+            // only touch these properties after the await (back on the UI thread).
+            var save = await Task.Run(() => _saves.Load(path));
+            Show(save);
+        }
+        catch (SaveLoadException ex)
+        {
+            ErrorMessage = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = "Something went wrong while loading that save. " + ex.Message;
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanBrowse))]
+    private async Task BrowseAsync()
+    {
+        try
+        {
+            var path = await _folders.PickFolderAsync();
+            if (!string.IsNullOrWhiteSpace(path))
+                SavePath = path;
+        }
+        catch (SaveLoadException ex)
+        {
+            ErrorMessage = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = "Couldn't open the folder picker. Paste the save path instead. " + ex.Message;
+        }
+    }
+
+    private bool CanLoad() => !IsLoading && !string.IsNullOrWhiteSpace(SavePath);
+
+    private bool CanBrowse() => !IsLoading;
+
+    partial void OnSavePathChanged(string value) => LoadCommand?.NotifyCanExecuteChanged();
+
+    partial void OnIsLoadingChanged(bool value)
+    {
+        LoadCommand?.NotifyCanExecuteChanged();
+        BrowseCommand?.NotifyCanExecuteChanged();
+        NotifyChrome();
+    }
+
+    partial void OnErrorMessageChanged(string? value)
+    {
+        OnPropertyChanged(nameof(HasError));
+        NotifyChrome();
+    }
+
+    partial void OnHasSaveChanged(bool value) => NotifyChrome();
+
+    partial void OnSearchTextChanged(string value)
+    {
+        // The generated setter can run while field initializers are still going.
+        if (_allPals is null || FilteredPals is null)
+            return;
+
+        RefreshFilter();
+    }
+
+    private void Show(LoadedSave save)
+    {
+        var players = save.Players
+            .OrderBy(player => player.Name ?? "", StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var guilds = RealGuilds(save)
+            .OrderBy(guild => guild.Name ?? guild.InternalName ?? "", StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        WorldFolder = save.WorldFolder;
+        WorldName = save.WorldName;
+        DetailLine = BuildDetail(save);
+        PlayerCount = players.Count;
+        GuildCount = guilds.Count;
+        PalCount = save.Pals.Count;
+        CountsLine = $"{PalCount} {Plural(PalCount, "pal")} · {PlayerCount} {Plural(PlayerCount, "player")} · {GuildCount} {Plural(GuildCount, "guild")}";
+        PlayersLine = "Players: " + JoinNames(players.Select(PlayerLabel).ToList());
+        GuildsLine = "Guilds: " + JoinNames(guilds.Select(GuildLabel).ToList());
+        ModifiedLine = "Last written " + save.LastModified.ToString("g");
+
+        _allPals.Clear();
+        _allPals.AddRange(save.Pals
+            .Select(PalRowViewModel.From)
+            .OrderBy(row => row.Species, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(row => row.Nickname, StringComparer.OrdinalIgnoreCase)
+            .ThenByDescending(row => row.Level));
+
+        // Set this before the filter so an empty save still counts as loaded.
+        HasSave = true;
+        RefreshFilter();
+    }
+
+    private void ClearLoaded()
+    {
+        HasSave = false;
+        WorldName = "";
+        WorldFolder = "";
+        DetailLine = "";
+        CountsLine = "";
+        PlayersLine = "";
+        GuildsLine = "";
+        ModifiedLine = "";
+        PalCount = 0;
+        PlayerCount = 0;
+        GuildCount = 0;
+        _allPals.Clear();
+        RefreshFilter();
+    }
+
+    private void RefreshFilter()
+    {
+        if (_allPals is null || FilteredPals is null)
+            return;
+
+        FilteredPals.Clear();
+        if (!HasSave)
+        {
+            ListStatus = "";
+            return;
+        }
+
+        var query = SearchText?.Trim() ?? "";
+        foreach (var row in _allPals)
+        {
+            if (row.Matches(query))
+                FilteredPals.Add(row);
+        }
+
+        if (PalCount == 0)
+            ListStatus = "This save doesn't contain any pals.";
+        else if (FilteredPals.Count == 0)
+            ListStatus = "No pals match that filter.";
+        else if (FilteredPals.Count == PalCount)
+            ListStatus = $"{PalCount} {Plural(PalCount, "pal")}";
+        else
+            ListStatus = $"Showing {FilteredPals.Count} of {PalCount} {Plural(PalCount, "pal")}";
+    }
+
+    private void NotifyChrome()
+    {
+        OnPropertyChanged(nameof(HasDetail));
+        OnPropertyChanged(nameof(CanEditPath));
+        OnPropertyChanged(nameof(CanFilter));
+        OnPropertyChanged(nameof(ShowWelcome));
+    }
+
+    private static string BuildDetail(LoadedSave save)
+    {
+        var parts = new List<string>();
+        if (save.IsServerSave)
+            parts.Add("Dedicated server");
+        else if (!string.IsNullOrWhiteSpace(save.HostPlayerName))
+        {
+            parts.Add(save.HostPlayerLevel is int level
+                ? $"Host {save.HostPlayerName}, level {level}"
+                : $"Host {save.HostPlayerName}");
+        }
+
+        if (save.InGameDay is int day)
+            parts.Add($"Day {day}");
+
+        return string.Join(" · ", parts);
+    }
+
+    /// <summary>
+    /// The reader adds a "(No Guild)" group so every player belongs somewhere.
+    /// That placeholder isn't a guild from the save, so the summary skips it.
+    /// </summary>
+    private static IEnumerable<GuildInstance> RealGuilds(LoadedSave save) =>
+        save.Guilds.Where(guild => guild.InternalName != "__NO_GUILD__" && guild.Id != "__UNKNOWN_ID__");
+
+    private static string PlayerLabel(PlayerInstance player)
+    {
+        if (!string.IsNullOrWhiteSpace(player.Name))
+            return player.Name;
+        if (!string.IsNullOrWhiteSpace(player.PlayerId))
+            return player.PlayerId;
+        return "Unnamed player";
+    }
+
+    private static string GuildLabel(GuildInstance guild)
+    {
+        if (!string.IsNullOrWhiteSpace(guild.Name))
+            return guild.Name;
+        if (!string.IsNullOrWhiteSpace(guild.InternalName))
+            return guild.InternalName;
+        return "Unnamed guild";
+    }
+
+    private static string JoinNames(IReadOnlyList<string> names)
+    {
+        const int maxShown = 12;
+        if (names.Count == 0)
+            return "none found";
+        if (names.Count <= maxShown)
+            return string.Join(", ", names);
+
+        return string.Join(", ", names.Take(maxShown)) + $" and {names.Count - maxShown} more";
+    }
+
+    private static string Plural(int count, string word) => count == 1 ? word : word + "s";
+}

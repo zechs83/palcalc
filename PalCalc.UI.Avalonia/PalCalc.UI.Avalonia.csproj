@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!--
+      net11.0 because this machine has the .NET 11 SDK. The engine projects stay on
+      net9.0; a higher app TFM can reference them. PalCalc.SaveReader also exposes a
+      plain net9.0 asset so we don't have to target net9.0-windows.
+    -->
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <RootNamespace>PalCalc.UI.Avalonia</RootNamespace>
+    <!-- The engine libraries are x64-only. `dotnet build` this file with no platform would pick Any CPU and fail. -->
+    <Platforms>x64</Platforms>
+    <Platform Condition="'$(Platform)' == 'AnyCPU'">x64</Platform>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent2" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
+    <PackageReference Include="AvaloniaUI.DiagnosticsSupport" Version="2.2.3">
+      <IncludeAssets Condition="'$(Configuration)' != 'Debug'">None</IncludeAssets>
+      <PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PalCalc.Model\PalCalc.Model.csproj" />
+    <ProjectReference Include="..\PalCalc.SaveReader\PalCalc.SaveReader.csproj" />
+    <!-- Not called by the Load Save screen yet. Referenced so later breeding screens can use the solver without another project setup. -->
+    <ProjectReference Include="..\PalCalc.Solver\PalCalc.Solver.csproj" />
+  </ItemGroup>
+</Project>

@@ -14,10 +14,15 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Setup .NET 9
+      - name: Setup .NET
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: '9.0.x'
+          # 9 builds the existing engine and WPF app. 11 builds PalCalc.UI.Avalonia.
+          # The higher SDK is what `dotnet` runs, and it can still target net9.0
+          # because the 9.0 SDK is installed beside it.
+          dotnet-version: |
+            9.0.x
+            11.0.x
 
       - name: Restore dependencies (with win-x64 and ReadyToRun)
         run: dotnet restore --runtime win-x64 /p:PublishReadyToRun=true

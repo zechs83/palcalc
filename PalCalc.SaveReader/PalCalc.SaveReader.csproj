@@ -2,10 +2,17 @@
 
 	<PropertyGroup>
 		<OutputType>Library</OutputType>
-		<TargetFramework>net9.0-windows10.0.17763.0</TargetFramework>
+		<!--
+		  Two targets on purpose. PalCalc.UI is net9.0-windows and still needs the
+		  Xbox/WinRT code. PalCalc.UI.Avalonia is a plain net11.0 app, and a non-Windows
+		  TFM can't reference net9.0-windows, so we also build a plain net9.0 asset.
+		  Linux doesn't have the Windows targeting pack, so it only builds net9.0.
+		-->
+		<TargetFrameworks>net9.0;net9.0-windows10.0.17763.0</TargetFrameworks>
+		<TargetFrameworks Condition="'$(OS)' != 'Windows_NT'">net9.0</TargetFrameworks>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>disable</Nullable>
-		<SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+		<SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-windows'))">10.0.17763.0</SupportedOSPlatformVersion>
 		<CETCompat>false</CETCompat>
 		<!-- https://github.com/tylercamp/palcalc/issues/85 -->
 		<NoWarn>0067,9107</NoWarn>
@@ -36,6 +43,11 @@
 
 	<ItemGroup>
 		<ProjectReference Include="..\PalCalc.Model\PalCalc.Model.csproj" />
+	</ItemGroup>
+
+	<!-- Xbox WGS readers call WinRT. The plain net9.0 asset leaves them out. -->
+	<ItemGroup Condition="'$(TargetFramework)' == 'net9.0'">
+		<Compile Remove="SaveFile\Xbox\**\*.cs" />
 	</ItemGroup>
 
 	<!--
