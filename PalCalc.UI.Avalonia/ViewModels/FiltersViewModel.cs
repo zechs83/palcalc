@@ -9,8 +9,8 @@ namespace PalCalc.UI.Avalonia.ViewModels;
 /// <summary>
 /// Guild/player, container, wild-parent, and bred-parent filters. The Load save
 /// tab binds the guild tree, the Filters tab binds the same tree plus containers
-/// and pal lists, and Solve reads <see cref="SourcePals"/>. PR #8 can bind this
-/// same object on the all-in-one Breeding tree workspace.
+/// and pal lists, Solve reads <see cref="SourcePals"/>, and the Breeding tree
+/// workspace binds this same object so a checkbox there stays in sync.
 /// </summary>
 public partial class FiltersViewModel : ViewModelBase
 {

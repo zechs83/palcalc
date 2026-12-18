@@ -10,14 +10,16 @@ namespace PalCalc.UI.Avalonia.Tests;
 public class BreedingTreeViewModelTests
 {
     [TestMethod]
-    public void EmptyTree_PointsBackToSolve()
+    public void EmptyTree_AsksForATargetAndRun()
     {
         var tree = NewTree(out var solve);
 
         Assert.IsFalse(tree.HasPath);
         Assert.IsEmpty(tree.Nodes);
         Assert.AreEqual("", tree.Summary);
-        StringAssert.Contains(tree.EmptyMessage, "Solve");
+        StringAssert.Contains(tree.EmptyMessage, "Target Pal");
+        StringAssert.Contains(tree.EmptyMessage, "Run");
+        Assert.AreEqual("0 Results", tree.ResultsHeader);
         Assert.IsFalse(solve.OpenInBreedingTreeCommand.CanExecute(null));
         Assert.IsFalse(tree.ResetViewCommand.CanExecute(null));
     }

@@ -30,6 +30,8 @@
         <TabItem Header="Solve" IsVisible="{Binding HasLoadedSave}">
             <views:SolverResultsView DataContext="{Binding Solve}"/>
         </TabItem>
+        <!-- All-in-one workspace: solver bar, tree canvas, and the Target / Source / Results sidebar.
+             It binds the same BreedingTree object, which exposes the shared Target, Filters, and Solve view models. -->
         <TabItem Header="Breeding tree" IsVisible="{Binding HasLoadedSave}">
             <views:BreedingTreeView DataContext="{Binding BreedingTree}"/>
         </TabItem>

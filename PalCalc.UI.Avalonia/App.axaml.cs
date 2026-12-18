@@ -26,6 +26,8 @@ public partial class App : Application
             // screen; Solve reads that object when it builds the search. Filters is shared
             // so Load save, the Filters tab, and Solve all see the same source pals.
             // Breeding tree uses Game Settings again to notice a Gender Reverser on a wild catch.
+            // That tab also binds Target, Filters, solver knobs, and Solve so the workspace stays
+            // in sync with the stepped tabs.
             var database = PalDB.LoadEmbedded();
             var loadSave = new LoadSaveViewModel(new SaveLoadService(), new AvaloniaSaveFilePicker());
             var filters = new FiltersViewModel(loadSave, database);

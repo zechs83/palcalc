@@ -1,4 +1,5 @@
 using PalCalc.Solver.PalReference;
+using PalCalc.UI.Avalonia.Services;
 
 namespace PalCalc.UI.Avalonia.ViewModels;
 
@@ -6,7 +7,9 @@ namespace PalCalc.UI.Avalonia.ViewModels;
 /// One row in the results list. The strings are already formatted so the view
 /// doesn't need converters, and <see cref="Effort"/> keeps the sort order testable.
 /// <see cref="Reference"/> is the same object the Breeding tree draws, so the
-/// list and the diagram stay on one plan.
+/// list and the diagram stay on one plan. The table columns on the all-in-one
+/// Breeding tree tab read the same row: clock effort, step count, cake count,
+/// passives, and source locations.
 /// </summary>
 public sealed class BreedingSolutionRow
 {
@@ -36,4 +39,20 @@ public sealed class BreedingSolutionRow
     public string IvsLine => $"IVs: {IvsLabel}";
 
     public TimeSpan Effort { get; init; }
+
+    /// <summary>Effort as <c>hh:mm:ss</c> for the ranked-paths table.</summary>
+    public string EffortClock => BreedingResultFormatter.FormatEffortClock(Effort);
+
+    /// <summary>Breeding steps as a plain number for the ranked-paths table.</summary>
+    public string StepsCount => BreedingResultFormatter.FormatSteps(Reference.NumTotalBreedingSteps);
+
+    /// <summary>
+    /// Expected eggs for the whole path. Owned pals and wild catches add none.
+    /// </summary>
+    public string CakesCount => BreedingResultFormatter.FormatCakes(Reference.NumTotalEggs);
+
+    /// <summary>
+    /// Where the source pals live, such as <c>1 in Palbox, 2 in Dim. Storage</c>.
+    /// </summary>
+    public string InputLocationsLabel => BreedingResultFormatter.FormatInputLocations(Reference);
 }

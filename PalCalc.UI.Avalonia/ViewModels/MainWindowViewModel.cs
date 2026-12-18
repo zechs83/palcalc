@@ -7,7 +7,8 @@ namespace PalCalc.UI.Avalonia.ViewModels;
 /// <summary>
 /// Owns the five screens. Load save keeps the pals and the game timers, Filters
 /// chooses source pals and allowed parents, Target builds a PalSpecifier, Solve
-/// runs BreedingSolver, and Breeding tree draws the selected path.
+/// runs BreedingSolver, and Breeding tree is the all-in-one workspace that
+/// binds those same objects and draws the selected path.
 /// Filters, Target, Solve, and Breeding tree stay hidden until a save loads, so
 /// a new window only offers Load save.
 /// </summary>

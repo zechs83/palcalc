@@ -5,7 +5,7 @@ using PalCalc.UI.Avalonia.Services;
 namespace PalCalc.UI.Avalonia.ViewModels;
 
 /// <summary>
-/// Solver knobs shared by the Solve tab and, later, the all-in-one Breeding tree
+/// Solver knobs shared by the Solve tab and the all-in-one Breeding tree
 /// workspace. Defaults match a new WPF window except max wild pals: 6 breeding
 /// steps, 0 wild pals, 2 input irrelevant passives, 1 bred irrelevant passive,
 /// 0 threads, cakes off. Max solver steps defaults to 20, the value a new WPF
