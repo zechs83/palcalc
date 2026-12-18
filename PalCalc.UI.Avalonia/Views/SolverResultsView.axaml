@@ -3,19 +3,24 @@
              xmlns:vm="using:PalCalc.UI.Avalonia.ViewModels"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             mc:Ignorable="d" d:DesignWidth="1040" d:DesignHeight="640"
+             mc:Ignorable="d" d:DesignWidth="1240" d:DesignHeight="680"
              x:Class="PalCalc.UI.Avalonia.Views.SolverResultsView"
              x:DataType="vm:SolverResultsViewModel">
 
-    <!-- The list and the path share the leftover height. The inputs stay put above them. -->
-    <Grid Margin="8,12,8,4" RowDefinitions="Auto,Auto,Auto,Auto,*" RowSpacing="12">
+    <!-- One page scroller, not a star row. A "*" row inside a ScrollViewer is measured with
+         infinite height, so it collapses and the lists never get their own scrollbars.
+         The path list and the tree instead have a min and max height: tall enough to read
+         on a 1280×720 window, short enough that a long result still scrolls inside the box
+         while the page scrollbar reaches the surgery section above it. -->
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+    <StackPanel Margin="8,12,8,16" Spacing="12">
         <StackPanel Spacing="2">
             <TextBlock Text="Find a breeding path" FontSize="26" FontWeight="SemiBold"/>
             <TextBlock Classes="muted"
                        Text="Uses the save from the first tab and the target from the second. The search runs in the background, so this window stays movable."/>
         </StackPanel>
 
-        <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="12">
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
             <Border Classes="card">
                 <StackPanel Spacing="4">
                     <TextBlock Classes="section" Text="Save"/>
@@ -30,7 +35,7 @@
             </Border>
         </Grid>
 
-        <StackPanel Grid.Row="2" Spacing="8">
+        <StackPanel Spacing="8">
             <TextBlock Text="{Binding Readiness}" FontWeight="SemiBold" TextWrapping="Wrap"/>
             <TextBlock Text="{Binding RunningNote}" Classes="muted" IsVisible="{Binding HasRunningNote}"/>
 
@@ -127,7 +132,7 @@
             </StackPanel>
         </StackPanel>
 
-        <StackPanel Grid.Row="3" Spacing="6" IsVisible="{Binding IsRunning}">
+        <StackPanel Spacing="6" IsVisible="{Binding IsRunning}">
             <TextBlock Text="{Binding StatusMessage}" TextWrapping="Wrap"/>
             <ProgressBar Minimum="0" Maximum="100" Value="{Binding OverallProgress}" Height="8"
                          AutomationProperties.Name="Search progress"/>
@@ -137,21 +142,19 @@
                          AutomationProperties.Name="This step"/>
         </StackPanel>
 
-        <Grid Grid.Row="4" RowDefinitions="Auto,*">
-            <StackPanel Spacing="8">
-                <Border Classes="error" IsVisible="{Binding OutcomeIsError}">
-                    <TextBlock Text="{Binding OutcomeMessage}" TextWrapping="Wrap"/>
-                </Border>
-                <TextBlock Text="{Binding OutcomeMessage}" TextWrapping="Wrap" IsVisible="{Binding ShowOutcomeInfo}"/>
-            </StackPanel>
+        <StackPanel Spacing="8">
+            <Border Classes="error" IsVisible="{Binding OutcomeIsError}">
+                <TextBlock Text="{Binding OutcomeMessage}" TextWrapping="Wrap"/>
+            </Border>
+            <TextBlock Text="{Binding OutcomeMessage}" TextWrapping="Wrap" IsVisible="{Binding ShowOutcomeInfo}"/>
 
-            <Grid Grid.Row="1" Margin="0,8,0,0" ColumnDefinitions="360,*" ColumnSpacing="16"
-                  IsVisible="{Binding HasSolutions}">
-                <DockPanel>
-                    <TextBlock DockPanel.Dock="Top" Classes="section" Text="Paths" Margin="0,0,0,8"/>
+            <Grid ColumnDefinitions="360,*" ColumnSpacing="16" IsVisible="{Binding HasSolutions}">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="section" Text="Paths"/>
                     <ListBox ItemsSource="{Binding Solutions}"
                              SelectedItem="{Binding SelectedSolution, Mode=TwoWay}"
                              AutomationProperties.Name="Breeding paths"
+                             MinHeight="360" MaxHeight="560"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                         <ListBox.Styles>
                             <Style Selector="ListBoxItem">
@@ -171,19 +174,22 @@
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
-                </DockPanel>
+                </StackPanel>
 
-                <DockPanel Grid.Column="1">
-                    <TextBlock DockPanel.Dock="Top" Classes="section" Text="Breeding steps" Margin="0,0,0,8"/>
-                    <Border Classes="card" Padding="12">
+                <StackPanel Grid.Column="1" Spacing="8">
+                    <TextBlock Classes="section" Text="Breeding steps"/>
+                    <!-- Same height band as the path list so the two columns line up.
+                         The inner scroller is what moves a long tree; the page scroller does not. -->
+                    <Border Classes="card" Padding="12" MinHeight="360" MaxHeight="560">
                         <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
                             <TextBlock Text="{Binding SelectedPathText}"
                                        FontFamily="Cascadia Mono,DejaVu Sans Mono,monospace"
                                        TextWrapping="NoWrap"/>
                         </ScrollViewer>
                     </Border>
-                </DockPanel>
+                </StackPanel>
             </Grid>
-        </Grid>
-    </Grid>
+        </StackPanel>
+    </StackPanel>
+    </ScrollViewer>
 </UserControl>
