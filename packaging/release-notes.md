@@ -6,7 +6,7 @@ Steam saves only. **Xbox / Game Pass saves are not supported.** For those, use t
 
 Pick the one file for your system. Nothing to install, and you don't need .NET.
 
-- **Linux (CachyOS, Arch, Ubuntu, and other 64-bit Linux):** `PalCalc-Avalonia-Edition-VERSION-linux-x64`
+- **Linux (64-bit, glibc 2.35 or newer: CachyOS, Arch, Ubuntu 22.04+, Linux Mint 21+, Debian 12+, Fedora 36+):** `PalCalc-Avalonia-Edition-VERSION-linux-x64`
 - **Windows 10 and 11 (64-bit):** `PalCalc-Avalonia-Edition-VERSION-win-x64.exe`
 
 Put the file in its own folder first, for example `~/Games/PalCalc` or `Documents\PalCalc`. The app keeps its settings in a `data` folder beside the file.

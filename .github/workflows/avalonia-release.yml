@@ -12,14 +12,23 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
+# Read-only by default; only the release job below can write (to create the Release).
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+
+      # libooz.so must load on older Linux too (see packaging/build-libooz.sh), so fail
+      # if a rebuilt one ever needs a glibc newer than Ubuntu 22.04's.
+      - name: Check libooz.so needs glibc 2.35 or older
+        run: |
+          need="$(objdump -T PalCalc.SaveReader/runtimes/linux-x64/native/libooz.so | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -n 1)"
+          echo "libooz.so needs glibc $need"
+          [[ "$(printf '%s\n2.35\n' "$need" | sort -V | tail -n 1)" == "2.35" ]] || { echo "libooz.so needs glibc $need, newer than 2.35. Rebuild it with the 'Build libooz (Linux)' workflow."; exit 1; }
 
       - uses: actions/setup-dotnet@v6
         with:
@@ -67,6 +76,8 @@ jobs:
     needs: [build, check-windows]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
 
