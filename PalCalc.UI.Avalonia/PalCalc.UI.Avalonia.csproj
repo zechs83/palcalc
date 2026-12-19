@@ -15,10 +15,49 @@
     <!-- The engine libraries are x64-only. `dotnet build` this file with no platform would pick Any CPU and fail. -->
     <Platforms>x64</Platforms>
     <Platform Condition="'$(Platform)' == 'AnyCPU'">x64</Platform>
+    <!-- The release workflow passes -p:Version from the git tag (v1.0.0 becomes 1.0.0). -->
+    <Version>1.0.0</Version>
+    <Product>PalCalc Avalonia Edition</Product>
+    <ApplicationIcon>Assets\icon.ico</ApplicationIcon>
   </PropertyGroup>
 
+  <!--
+    Downloads are one self-contained file per OS (see packaging/). Native libraries,
+    libooz included, are packed inside and unpacked by .NET into its own cache on
+    first run; compression keeps the download smaller.
+  -->
+  <PropertyGroup Condition="'$(PublishSingleFile)' == 'true'">
+    <SelfContained>true</SelfContained>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+  </PropertyGroup>
+
+  <!--
+    PalCalc.SaveReader copies libooz.so as plain content (and, in Release, hides
+    libooz.dll inside the WPF app's Costura bundle). A single file would leave the .so
+    loose beside the app and miss the .dll entirely. This swaps in the right library for
+    the target OS, marked native so it's packed inside the file.
+  -->
+  <Target Name="BundleLibOoz" BeforeTargets="_ComputeFilesToBundle" Condition="'$(PublishSingleFile)' == 'true'">
+    <PropertyGroup>
+      <_LibOozSource Condition="'$(RuntimeIdentifier)' == 'linux-x64'">$(MSBuildThisFileDirectory)..\PalCalc.SaveReader\runtimes\linux-x64\native\libooz.so</_LibOozSource>
+      <_LibOozSource Condition="'$(RuntimeIdentifier)' == 'win-x64'">$(MSBuildThisFileDirectory)..\PalCalc.SaveReader\costura-win-x64\libooz.dll</_LibOozSource>
+      <_LibOozName>$([System.IO.Path]::GetFileName('$(_LibOozSource)'))</_LibOozName>
+    </PropertyGroup>
+    <Error Condition="'$(_LibOozSource)' == ''" Text="Single-file downloads are built for linux-x64 or win-x64 only." />
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Filename)' == 'libooz'" />
+      <ResolvedFileToPublish Include="$(_LibOozSource)"
+                             RelativePath="$(_LibOozName)"
+                             AssetType="native"
+                             CopyToPublishDirectory="PreserveNewest"
+                             ExcludeFromSingleFile="false" />
+    </ItemGroup>
+  </Target>
+
   <ItemGroup>
-    <AvaloniaResource Include="Assets\**" />
+    <!-- icon.png is the window icon; the .ico goes into the Windows .exe and the .svg is the source drawing. -->
+    <AvaloniaResource Include="Assets\**" Exclude="Assets\icon.ico;Assets\icon.svg" />
     <!--
       Portraits already live in the WPF project under Resources/Pals, one file per
       InternalName. Linking them embeds the same bytes here. We don't copy the
@@ -26,6 +65,16 @@
       picture falls back to initials in PalIconLookup.
     -->
     <AvaloniaResource Include="..\PalCalc.UI\Resources\Pals\*.png" Link="Assets\Pals\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <!--
+    A single-file download can't carry license files beside it, so the texts are built
+    in and the About window's Licenses button shows them. The release also attaches them.
+  -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\LICENSE.txt" LogicalName="Licenses.LICENSE.txt" />
+    <EmbeddedResource Include="Licenses\THIRD-PARTY-NOTICES.txt" LogicalName="Licenses.THIRD-PARTY-NOTICES.txt" />
+    <EmbeddedResource Include="Licenses\GPL-3.0.txt" LogicalName="Licenses.GPL-3.0.txt" />
   </ItemGroup>
 
   <ItemGroup>

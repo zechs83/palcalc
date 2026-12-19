@@ -1,0 +1,59 @@
+PalCalc Avalonia Edition - third-party notices
+==============================================
+
+PalCalc Avalonia Edition is released under the MIT License (see LICENSE.txt),
+Copyright (c) 2024 Tyler Camp. It was written by zechs83, based on the original
+PalCalc by Tyler Camp: https://github.com/tylercamp/palcalc
+
+The download includes the third-party software listed below.
+
+
+libooz (ooz)
+------------
+Reads Palworld saves that are compressed with Oodle.
+
+  Project:   https://github.com/zao/ooz (the library version used here), a fork of
+             https://github.com/rarten/ooz, which forks the original by Powzix,
+             https://github.com/powzix/ooz
+  Copyright: Copyright (C) 2016 Powzix
+  License:   GNU General Public License, version 3 or (at your option) any later
+             version (GPL-3.0-or-later). The full license text is in GPL-3.0.txt,
+             shown in the app's About window and attached to each release.
+
+  Source code for the included builds:
+    Linux (libooz.so): built from commit ff5aeb9e45e362e8d6bb1199aa82406285dd2a18
+      https://github.com/zao/ooz/tree/ff5aeb9e45e362e8d6bb1199aa82406285dd2a18
+      Kept copy: https://github.com/zechs83/ooz/tree/ff5aeb9e45e362e8d6bb1199aa82406285dd2a18
+      (simde submodule dd0b662fd8cf4b1617dbbb4d08aa053e512b08e4,
+       https://github.com/simd-everywhere/simde, MIT License)
+      Built with: g++ -O2 -fPIC -shared -static-libstdc++ -static-libgcc
+    Windows (libooz.dll): the build shipped by the original PalCalc, from the same
+      ooz project (https://github.com/zao/ooz).
+
+
+Other libraries
+---------------
+  .NET runtime ............... MIT License ......... https://github.com/dotnet/runtime
+  Avalonia UI ................ MIT License ......... https://github.com/AvaloniaUI/Avalonia
+  CommunityToolkit.Mvvm ...... MIT License ......... https://github.com/CommunityToolkit/dotnet
+  SkiaSharp .................. MIT License ......... https://github.com/mono/SkiaSharp
+  HarfBuzzSharp .............. MIT License ......... https://github.com/mono/SkiaSharp
+  Tmds.DBus.Protocol ......... MIT License ......... https://github.com/tmds/Tmds.DBus
+  MicroCom.Runtime ........... MIT License ......... https://github.com/kekekeks/MicroCom
+  Newtonsoft.Json ............ MIT License ......... https://github.com/JamesNK/Newtonsoft.Json
+  SharpZipLib ................ MIT License ......... https://github.com/icsharpcode/SharpZipLib
+  Serilog .................... Apache License 2.0 .. https://github.com/serilog/serilog
+  Serilog.Expressions ........ Apache License 2.0 .. https://github.com/serilog/serilog-expressions
+  Serilog.Sinks.Async ........ Apache License 2.0 .. https://github.com/serilog/serilog-sinks-async
+  Serilog.Sinks.Console ...... Apache License 2.0 .. https://github.com/serilog/serilog-sinks-console
+  Serilog.Sinks.Debug ........ Apache License 2.0 .. https://github.com/serilog/serilog-sinks-debug
+  Serilog.Sinks.File ......... Apache License 2.0 .. https://github.com/serilog/serilog-sinks-file
+  Serilog.Exceptions ......... MIT License ......... https://github.com/RehanSaeed/Serilog.Exceptions
+  Inter font ................. SIL Open Font License 1.1 .. https://github.com/rsms/inter
+
+
+Palworld
+--------
+PalCalc is an independent project and is not affiliated with Palworld or
+Pocket Pair, Inc. All Palworld assets, including Pal pictures and game data,
+are owned by Pocket Pair, Inc.

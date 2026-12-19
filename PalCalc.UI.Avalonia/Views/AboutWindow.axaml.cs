@@ -12,4 +12,7 @@ public partial class AboutWindow : Window
     }
 
     private void OnClose(object? sender, RoutedEventArgs e) => Close();
+
+    private void OnLicenses(object? sender, RoutedEventArgs e) =>
+        _ = new LicensesWindow { DataContext = new ViewModels.LicensesViewModel() }.ShowDialog(this);
 }
