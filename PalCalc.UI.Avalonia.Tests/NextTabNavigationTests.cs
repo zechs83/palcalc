@@ -28,7 +28,9 @@ public class NextTabNavigationTests
         var window = await LoadedWindow();
 
         Assert.IsTrue(window.ShowNextFromLoadSave);
-        window.GoToFiltersCommand.Execute(null);
+        Assert.IsTrue(window.ShowNextButton);
+        Assert.AreEqual("Next: Filters", window.NextButtonLabel);
+        window.GoNextCommand.Execute(null);
         Assert.AreEqual(MainWindowViewModel.FiltersTab, window.SelectedTabIndex);
     }
 
@@ -37,7 +39,14 @@ public class NextTabNavigationTests
     {
         var window = await LoadedWindow();
 
+        window.SelectedTabIndex = MainWindowViewModel.FiltersTab;
+        Assert.IsFalse(window.ShowNextFromFilters);
+        Assert.IsFalse(window.ShowNextButton);
+        foreach (var guild in window.Filters.Guilds)
+            guild.IsChecked = true;
         Assert.IsTrue(window.ShowNextFromFilters);
+        Assert.IsTrue(window.ShowNextButton);
+        Assert.AreEqual("Next: Target", window.NextButtonLabel);
         Assert.AreEqual("0", window.Solve.Settings.MaxWildPalsText);
 
         foreach (var guild in window.Filters.Guilds)
@@ -71,7 +80,7 @@ public class NextTabNavigationTests
         window.Filters.Containers.Single(container => container.Key == "palbox").IsIncluded = true;
         foreach (var guild in window.Filters.Guilds)
             guild.IsChecked = true;
-        window.GoToTargetCommand.Execute(null);
+        window.GoNextCommand.Execute(null);
         Assert.AreEqual(MainWindowViewModel.TargetTab, window.SelectedTabIndex);
     }
 
@@ -80,12 +89,15 @@ public class NextTabNavigationTests
     {
         var window = await LoadedWindow();
 
+        window.SelectedTabIndex = MainWindowViewModel.TargetTab;
         Assert.IsFalse(window.ShowNextFromTarget);
+        Assert.IsFalse(window.ShowNextButton);
         window.Target.SelectedSpecies = window.Target.FilteredSpecies.Single(option => option.Name == "Lamball");
         Assert.IsTrue(window.Target.IsValid);
         Assert.IsTrue(window.ShowNextFromTarget);
+        Assert.AreEqual("Next: Solve", window.NextButtonLabel);
 
-        window.GoToSolveCommand.Execute(null);
+        window.GoNextCommand.Execute(null);
         Assert.AreEqual(MainWindowViewModel.SolveTab, window.SelectedTabIndex);
 
         window.Target.MinHpText = "nope";
@@ -107,13 +119,17 @@ public class NextTabNavigationTests
         var window = await LoadedWindow(engine);
         window.Target.SelectedSpecies = window.Target.FilteredSpecies.Single(option => option.Name == "Lamball");
 
+        window.SelectedTabIndex = MainWindowViewModel.SolveTab;
         Assert.IsFalse(window.ShowNextFromSolve);
+        Assert.IsFalse(window.ShowNextButton);
         await window.Solve.RunCommand.ExecuteAsync(null);
 
         Assert.IsTrue(window.Solve.HasSolutions);
         Assert.IsTrue(window.ShowNextFromSolve);
-        window.GoToBreedingTreeCommand.Execute(null);
+        Assert.AreEqual("Next: Breeding tree", window.NextButtonLabel);
+        window.GoNextCommand.Execute(null);
         Assert.AreEqual(MainWindowViewModel.BreedingTreeTab, window.SelectedTabIndex);
+        Assert.IsFalse(window.ShowNextButton);
         Assert.IsTrue(window.BreedingTree.HasPath);
     }
 

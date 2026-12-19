@@ -23,7 +23,9 @@ public partial class PlayerFilterNode : ViewModelBase
         PlayerId = player.PlayerId ?? "";
         Label = PlayerLabel(player);
         _onChanged = onChanged;
-        IsChecked = true;
+        // Filters starts with every player off so a new save does not silently
+        // include pals the user has not chosen yet.
+        IsChecked = false;
         _ready = true;
     }
 

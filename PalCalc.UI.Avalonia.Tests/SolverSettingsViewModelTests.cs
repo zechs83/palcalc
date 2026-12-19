@@ -144,6 +144,8 @@ public class SolverSettingsViewModelTests
         load.SavePath = "/saves/user/world";
         await load.LoadCommand.ExecuteAsync(null);
 
+        foreach (var player in filters.Guilds.SelectMany(guild => guild.Players))
+            player.IsChecked = true;
         filters.Guilds.SelectMany(guild => guild.Players).Single(player => player.PlayerId == "p2").IsChecked = false;
         solve.Settings.MaxSolverIterationsText = "12";
         solve.Settings.MaxInputIrrelevantPassivesText = "1";

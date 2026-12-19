@@ -28,6 +28,16 @@ public partial class PassiveSkillOption : ViewModelBase
 
     public string Detail => $"Rank {Skill.Rank}";
 
+    public override string ToString() => Name;
+
+    [ObservableProperty]
+    public partial bool IsAvailable { get; private set; } = true;
+
+    [ObservableProperty]
+    public partial string WarningText { get; private set; } = "";
+
+    public bool HasWarning => !IsAvailable && WarningText.Length > 0;
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(AddLabel))]
     public partial bool IsAdded { get; private set; }
@@ -63,6 +73,13 @@ public partial class PassiveSkillOption : ViewModelBase
         IsAdded = added;
         ListIsFull = listIsFull;
         AddCommand.NotifyCanExecuteChanged();
+    }
+
+    public void RefreshAvailability(bool available, string warning)
+    {
+        IsAvailable = available;
+        WarningText = available ? "" : warning;
+        OnPropertyChanged(nameof(HasWarning));
     }
 
     private bool CanAdd() => !IsAdded && !ListIsFull;

@@ -98,6 +98,22 @@ public class TargetSelectionViewModelTests
     }
 
     [TestMethod]
+    public void PassiveSlots_RejectADuplicateAcrossRequiredAndOptional()
+    {
+        var vm = NewViewModel();
+        var swift = vm.AllPassives.Single(skill => skill.Name == "Swift");
+
+        vm.RequiredSlots[0].Selected = swift;
+        Assert.AreEqual("Swift", vm.SelectedPassives.Single().Name);
+        Assert.IsTrue(vm.SelectedPassives[0].IsRequired);
+
+        vm.OptionalSlots[0].Selected = swift;
+        Assert.IsNull(vm.OptionalSlots[0].Selected);
+        Assert.AreEqual("Swift is already on this target.", vm.PassiveMessage);
+        Assert.HasCount(1, vm.SelectedPassives);
+    }
+
+    [TestMethod]
     public void Passives_RejectDuplicates_AndAFifthSkill()
     {
         var vm = NewViewModel();

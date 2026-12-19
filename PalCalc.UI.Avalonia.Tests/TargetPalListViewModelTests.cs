@@ -44,7 +44,7 @@ public class TargetPalListViewModelTests
 
         Assert.AreEqual("Lamball", card.SpeciesName);
         StringAssert.Contains(card.PassivesSummary, "Lucky");
-        Assert.IsTrue(card.HasIcon || card.Initials.Length > 0);
+        Assert.IsFalse(string.IsNullOrWhiteSpace(card.Initials));
 
         harness.Target.SelectedSpecies = Species(harness.Target, "Cattiva");
         Assert.AreEqual("Cattiva", card.SpeciesName);

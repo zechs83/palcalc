@@ -10,20 +10,27 @@ public class FiltersViewModelTests
     private static readonly PalDB Db = PalDB.LoadEmbedded();
 
     [TestMethod]
-    public async Task Defaults_IncludeEveryPlayerAndBanFlowerGumossAndGoldChikipiAsWildParents()
+    public async Task Defaults_LeaveGuildsUncheckedAndBanFlowerGumossAndGoldChikipiAsWildParents()
     {
-        var filters = await LoadedFilters(MultiplayerSave());
+        var filters = await LoadedFilters(MultiplayerSave(), checkGuilds: false);
 
         Assert.HasCount(2, filters.Guilds);
         Assert.AreEqual("Camp", filters.Guilds[0].Label);
         Assert.AreEqual("Other", filters.Guilds[1].Label);
-        Assert.IsTrue(filters.Guilds.All(guild => guild.IsChecked == true));
-        Assert.IsTrue(filters.Guilds.SelectMany(guild => guild.Players).All(player => player.IsChecked));
+        Assert.IsTrue(filters.Guilds.All(guild => guild.IsChecked == false));
+        Assert.IsTrue(filters.Guilds.SelectMany(guild => guild.Players).All(player => !player.IsChecked));
         Assert.AreEqual("Alex", filters.Guilds[0].Players.Single().Label);
         Assert.AreEqual("Blake", filters.Guilds[1].Players.Single().Label);
+        // Global Palbox pals stay in even when no guild is checked.
+        Assert.HasCount(1, filters.SourcePals);
+        Assert.AreEqual("Lifmunk", filters.SourcePals[0].Pal.Name);
+        StringAssert.Contains(filters.IncludedSummary, "1 of 5");
+        Assert.IsTrue(filters.Containers.All(container => container.IsIncluded));
+
+        foreach (var guild in filters.Guilds)
+            guild.IsChecked = true;
         Assert.HasCount(5, filters.SourcePals);
         StringAssert.Contains(filters.IncludedSummary, "5 pals included");
-        Assert.IsTrue(filters.Containers.All(container => container.IsIncluded));
 
         var flower = filters.WildPals.Pals.Single(option => option.Pal.InternalName == "PlantSlime_Flower");
         var gold = filters.WildPals.Pals.Single(option => option.Pal.InternalName == "ChickenPal_Gold");
@@ -41,7 +48,7 @@ public class FiltersViewModelTests
     }
 
     [TestMethod]
-    public async Task SinglePlayerSave_DefaultsToAllPlayersWithNoExtraChoice()
+    public async Task SinglePlayerSave_StartsUncheckedUntilThePlayerIsChosen()
     {
         var save = MultiplayerSave();
         save = new LoadedSave
@@ -55,12 +62,12 @@ public class FiltersViewModelTests
             Bases = save.Bases,
             PalContainers = save.PalContainers,
         };
-        var filters = await LoadedFilters(save);
+        var filters = await LoadedFilters(save, checkGuilds: false);
 
         Assert.HasCount(1, filters.Guilds);
-        Assert.IsTrue(filters.Guilds[0].IsChecked);
-        Assert.IsTrue(filters.Guilds[0].Players.Single().IsChecked);
-        Assert.HasCount(3, filters.SourcePals);
+        Assert.IsFalse(filters.Guilds[0].IsChecked);
+        Assert.IsFalse(filters.Guilds[0].Players.Single().IsChecked);
+        Assert.IsEmpty(filters.SourcePals);
         StringAssert.Contains(filters.PlayerHelp, "one player");
     }
 
@@ -249,7 +256,7 @@ public class FiltersViewModelTests
         Assert.IsFalse(noGps.Any(pal => pal.Location.Type == LocationType.GlobalPalStorage));
     }
 
-    private static async Task<FiltersViewModel> LoadedFilters(LoadedSave save)
+    private static async Task<FiltersViewModel> LoadedFilters(LoadedSave save, bool checkGuilds = true)
     {
         var saves = new FakeSaves { Result = save };
         var load = new LoadSaveViewModel(saves, new FakePicker());
@@ -257,6 +264,14 @@ public class FiltersViewModelTests
         load.AttachFilters(filters);
         load.SavePath = "/saves/user/world";
         await load.LoadCommand.ExecuteAsync(null);
+        // Most filter tests still want every player included, the same way a
+        // user would after checking the guilds on a freshly loaded save.
+        if (checkGuilds)
+        {
+            foreach (var guild in filters.Guilds)
+                guild.IsChecked = true;
+        }
+
         return filters;
     }
 

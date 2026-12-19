@@ -75,8 +75,13 @@ public class LoadSaveViewModelTests
         Assert.HasCount(2, vm.FilteredPals);
         Assert.AreEqual("Alex", vm.FilteredPals.Single(row => row.Species == "Lamball").Owner);
         Assert.AreEqual("Camp", vm.FilteredPals.Single(row => row.Species == "Cattiva").Owner);
-        StringAssert.Contains(filters.IncludedSummary, "2 pals included");
+        Assert.IsEmpty(filters.SourcePals);
+        StringAssert.Contains(filters.IncludedSummary, "0 of 2");
         Assert.AreEqual("2 pals", vm.ListStatus);
+
+        filters.Guilds.Single(guild => guild.Label == "Camp").IsChecked = true;
+        Assert.HasCount(2, filters.SourcePals);
+        StringAssert.Contains(filters.IncludedSummary, "2 pals included");
 
         filters.Guilds.Single(guild => guild.Label == "Camp").IsChecked = false;
 

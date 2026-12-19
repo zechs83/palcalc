@@ -52,7 +52,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         Solve.PropertyChanged += OnSolveChanged;
         Filters.SettingsChanged += (_, _) => RefreshNextButtons();
         Solve.Settings.SettingsChanged += (_, _) => RefreshNextButtons();
+        Solve.Surgery.SettingsChanged += (_, _) => Target.RefreshPassiveAvailability();
         Solve.OpenBreedingTreeRequested += (_, _) => ShowBreedingTree();
+        Target.AttachAvailability(Filters, Solve.Surgery, Solve.Settings);
         _showOtherTabs = LoadSave.HasSave;
         RefreshNextButtons();
     }
@@ -106,6 +108,17 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     public partial bool ShowNextFromSolve { get; private set; }
 
     /// <summary>
+    /// One Next button sits on the tab bar. Hidden on Breeding tree, and hidden
+    /// on a stepped tab until that step is ready.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool ShowNextButton { get; private set; }
+
+    /// <summary>Label for the tab-bar Next button, such as <c>Next: Filters</c>.</summary>
+    [ObservableProperty]
+    public partial string NextButtonLabel { get; private set; } = "";
+
+    /// <summary>
     /// Selects the Breeding tree tab. Does nothing before a save has loaded,
     /// because that tab is not on screen yet.
     /// </summary>
@@ -143,6 +156,25 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     {
         if (ShowNextFromSolve)
             SelectedTabIndex = BreedingTreeTab;
+    }
+
+    /// <summary>
+    /// Advances from the current stepped tab. Does nothing when Next is hidden.
+    /// </summary>
+    [RelayCommand]
+    private void GoNext()
+    {
+        if (!ShowNextButton)
+            return;
+
+        SelectedTabIndex = SelectedTabIndex switch
+        {
+            LoadSaveTab => FiltersTab,
+            FiltersTab => TargetTab,
+            TargetTab => SolveTab,
+            SolveTab => BreedingTreeTab,
+            _ => SelectedTabIndex,
+        };
     }
 
     private void OnLoadSaveChanged(object? sender, PropertyChangedEventArgs args)
@@ -183,6 +215,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     {
         if (!HasLoadedSave && value != 0)
             SelectedTabIndex = 0;
+
+        RefreshNextChrome();
     }
 
     private void RefreshNextButtons()
@@ -191,6 +225,19 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         ShowNextFromFilters = HasLoadedSave && HasUsableSources();
         ShowNextFromTarget = HasLoadedSave && Target.IsValid;
         ShowNextFromSolve = HasLoadedSave && Solve.HasSolutions;
+        RefreshNextChrome();
+    }
+
+    private void RefreshNextChrome()
+    {
+        (ShowNextButton, NextButtonLabel) = SelectedTabIndex switch
+        {
+            LoadSaveTab when ShowNextFromLoadSave => (true, "Next: Filters"),
+            FiltersTab when ShowNextFromFilters => (true, "Next: Target"),
+            TargetTab when ShowNextFromTarget => (true, "Next: Solve"),
+            SolveTab when ShowNextFromSolve => (true, "Next: Breeding tree"),
+            _ => (false, ""),
+        };
     }
 
     /// <summary>
@@ -200,7 +247,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// </summary>
     private bool HasUsableSources()
     {
-        if (Filters.SourcePals.Count > 0)
+        var players = Filters.Guilds.SelectMany(guild => guild.Players).ToList();
+        // Global Palbox pals can stay in SourcePals even when every guild is
+        // unchecked. Next still waits until the user picks a guild or player.
+        var ownedReady = players.Count == 0
+            ? Filters.SourcePals.Count > 0
+            : players.Any(player => player.IsChecked) && Filters.SourcePals.Count > 0;
+        if (ownedReady)
             return true;
 
         if (!Solve.Settings.TryReadLimits(out var limits, out _))

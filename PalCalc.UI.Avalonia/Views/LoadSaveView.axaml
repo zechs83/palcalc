@@ -15,7 +15,7 @@
          either collapse or grow to every pal. -->
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
     <StackPanel Margin="8,12,8,16" Spacing="16">
-        <StackPanel Spacing="4" Margin="0,0,140,0">
+        <StackPanel Spacing="4">
             <TextBlock Text="Load a Palworld save" FontSize="26" FontWeight="SemiBold"/>
             <TextBlock Classes="muted" TextWrapping="Wrap"
                        Text="Choose Level.sav with Browse, or paste a save folder path or a Level.sav path. A path to any other file in that folder works too. PalCalc only reads the save. It doesn't change it."/>

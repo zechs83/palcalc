@@ -29,6 +29,8 @@ public sealed class PalSpeciesOption
 
     public string Display { get; }
 
+    public override string ToString() => Display;
+
     public bool Matches(string? query)
     {
         if (string.IsNullOrWhiteSpace(query))
