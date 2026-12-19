@@ -23,7 +23,8 @@ public static class BreedingTreeLayoutBuilder
         IEnumerable<PassiveSkill>? requiredPassives = null,
         IEnumerable<PassiveSkill>? optionalPassives = null,
         IReadOnlySet<string>? iconFiles = null,
-        IReadOnlyDictionary<string, string>? ownerNames = null)
+        IReadOnlyDictionary<string, string>? ownerNames = null,
+        IEnumerable<ActiveSkill>? requiredAttacks = null)
     {
         ArgumentNullException.ThrowIfNull(root);
 
@@ -39,11 +40,57 @@ public static class BreedingTreeLayoutBuilder
         var order = 0;
         Walk(root, drafts, ref order);
         AssignDepths(drafts);
+        var equipped = EquippedAttacks(root, drafts.Keys, requiredAttacks);
         foreach (var draft in drafts.Values)
-            draft.Content = Describe(draft.Reference, context, ReferenceEquals(draft.Reference, root));
+        {
+            var isTarget = ReferenceEquals(draft.Reference, root);
+            equipped.TryGetValue(draft.Reference, out var attacks);
+            draft.Content = Describe(draft.Reference, context, isTarget, AttacksLine(attacks, isTarget));
+        }
 
         Place(drafts.Values);
         return Emit(root, drafts);
+    }
+
+    /// <summary>
+    /// Attack loadouts, as the original app shows them. Only filled when the target
+    /// requires attacks: the target shows those attacks, and each bred pal's parents
+    /// show the attacks to equip before breeding it.
+    /// </summary>
+    private static Dictionary<IPalReference, IReadOnlyList<ActiveSkill>> EquippedAttacks(
+        IPalReference root,
+        IEnumerable<IPalReference> pals,
+        IEnumerable<ActiveSkill>? requiredAttacks)
+    {
+        var result = new Dictionary<IPalReference, IReadOnlyList<ActiveSkill>>(ReferenceEqualityComparer.Instance);
+        var required = requiredAttacks?.Where(attack => attack is not null).ToList() ?? [];
+        if (required.Count == 0)
+            return result;
+
+        result[root] = required;
+        foreach (var pal in pals)
+        {
+            if (pal is not BredPalReference { MaterializedAttackInheritance: { } inheritance } bred)
+                continue;
+            if (bred.Parent1 is not null)
+                result[bred.Parent1] = inheritance.Parent1Loadout;
+            if (bred.Parent2 is not null)
+                result[bred.Parent2] = inheritance.Parent2Loadout;
+        }
+
+        return result;
+    }
+
+    private static string AttacksLine(IReadOnlyList<ActiveSkill>? attacks, bool isTarget)
+    {
+        var names = (attacks ?? [])
+            .Select(attack => string.IsNullOrWhiteSpace(attack.Name) ? attack.InternalName ?? "" : attack.Name)
+            .Where(name => name.Length > 0)
+            .ToList();
+        if (names.Count == 0)
+            return "";
+
+        return (isTarget ? "Attacks: " : "Equip: ") + string.Join(", ", names);
     }
 
     private static void Walk(IPalReference? pal, Dictionary<IPalReference, Draft> drafts, ref int order)
@@ -212,7 +259,7 @@ public static class BreedingTreeLayoutBuilder
         };
     }
 
-    private static Described Describe(IPalReference pal, DescribeContext context, bool isTarget)
+    private static Described Describe(IPalReference pal, DescribeContext context, bool isTarget, string attacksText)
     {
         var species = NameOf(pal.Pal);
         var internalName = Clean(pal.Pal?.InternalName);
@@ -226,7 +273,7 @@ public static class BreedingTreeLayoutBuilder
         var owner = OwnerOf(pal, context);
         var (ivHp, ivAttack, ivDefense) = IvParts(pal);
         var ivs = $"HP {ivHp}, ATK {ivAttack}, DEF {ivDefense}";
-        var height = BreedingTreeMetrics.CardHeight(owner, location, detail, passives.Count, showIvs);
+        var height = BreedingTreeMetrics.CardHeight(owner, location, detail, passives.Count, showIvs, attacksText);
 
         var node = new BreedingTreeNode
         {
@@ -254,6 +301,7 @@ public static class BreedingTreeLayoutBuilder
             IvDefense = ivDefense,
             ShowIvs = showIvs,
             Passives = passives,
+            AttacksText = attacksText,
             Initials = icon.Initials,
             HasIcon = icon.HasIcon,
             IconUri = icon.ResourceUri,

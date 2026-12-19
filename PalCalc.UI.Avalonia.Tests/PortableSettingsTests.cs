@@ -453,6 +453,26 @@ public class RememberedSettingsTests
     }
 
     [TestMethod]
+    public void CardAttacks_AreSaved_AndRestored()
+    {
+        var store = new InMemorySettingsStore();
+        var first = NewWindow(store);
+        first.Target.SelectedSpecies = first.Target.AllSpecies.First(option => option.Pal.InternalName == "SheepBall");
+        var attack = first.Target.AllAttacks[0];
+        first.Target.AttackSlots[0].Selected = attack;
+
+        CollectionAssert.AreEqual(new[] { attack.Skill.InternalName }, store.Targets.Targets.Single().RequiredAttacks);
+
+        var second = NewWindow(store);
+        var card = second.TargetPals.Targets.Single();
+        Assert.AreEqual(attack.Skill, card.Snapshot.RequiredAttacks.Single());
+        StringAssert.Contains(card.PassivesSummary, "Attacks: " + attack.Name);
+
+        second.TargetPals.Select(card);
+        Assert.AreEqual(attack.Skill, second.Target.AttackSlots[0].Skill);
+    }
+
+    [TestMethod]
     public void DeletingACard_IsSaved()
     {
         var store = new InMemorySettingsStore();
@@ -677,6 +697,8 @@ public class RememberedSettingsTests
         var afterRestart = second.Filters.Guilds.SelectMany(guild => guild.Players).Where(player => player.IsChecked).Select(player => player.PlayerId);
         CollectionAssert.AreEqual(new[] { "p1" }, afterRestart.ToArray());
     }
+
+    internal static MainWindowViewModel NewWindowForTests(InMemorySettingsStore store) => NewWindow(store);
 
     private static MainWindowViewModel NewWindow(InMemorySettingsStore store, ISaveLoadService? saves = null)
     {

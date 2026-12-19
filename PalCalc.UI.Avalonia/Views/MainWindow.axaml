@@ -53,25 +53,24 @@
             </TabItem>
         </TabControl>
 
-        <!-- Same spot and size as Next, which is hidden on the dashboard. -->
-        <Button Classes="resetSettings"
-                Content="Reset All Settings to Default"
-                Command="{Binding ResetAllSettingsCommand}"
-                IsVisible="{Binding ShowResetSettings}"
-                HorizontalAlignment="Right"
-                VerticalAlignment="Top"
-                Margin="0,14,20,0"
-                ToolTip.Tip="Put every setting back to its default after you confirm. Target Pals and their breeding paths are kept."
-                AutomationProperties.Name="Reset All Settings to Default"/>
+        <!-- Right end of the tab bar: Reset (dashboard only) or Next. They never
+             show together. -->
+        <StackPanel Orientation="Horizontal" Spacing="10"
+                    HorizontalAlignment="Right" VerticalAlignment="Top"
+                    Margin="0,14,20,0">
+            <Button Classes="resetSettings"
+                    Content="Reset All Settings to Default"
+                    Command="{Binding ResetAllSettingsCommand}"
+                    IsVisible="{Binding ShowResetSettings}"
+                    ToolTip.Tip="Put every setting back to its default after you confirm. Target Pals, their breeding paths, and Passive Skill Presets are kept."
+                    AutomationProperties.Name="Reset All Settings to Default"/>
 
-        <Button Classes.nextTabReady="{Binding NextButtonReady}"
-                Classes.nextTabBlocked="{Binding !NextButtonReady}"
-                Content="{Binding NextButtonLabel}"
-                Command="{Binding GoNextCommand}"
-                IsVisible="{Binding ShowNextButton}"
-                HorizontalAlignment="Right"
-                VerticalAlignment="Top"
-                Margin="0,14,20,0"
-                AutomationProperties.Name="{Binding NextButtonLabel}"/>
+            <Button Classes.nextTabReady="{Binding NextButtonReady}"
+                    Classes.nextTabBlocked="{Binding !NextButtonReady}"
+                    Content="{Binding NextButtonLabel}"
+                    Command="{Binding GoNextCommand}"
+                    IsVisible="{Binding ShowNextButton}"
+                    AutomationProperties.Name="{Binding NextButtonLabel}"/>
+        </StackPanel>
     </Grid>
 </Window>

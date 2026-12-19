@@ -161,9 +161,38 @@ public static class BreedingPathFormatter
         lines.Add($"    This step takes {FormatEggs(bred.AvgRequiredBreedings)} and {FormatDuration(bred.SelfBreedingEffort)}.");
         lines.Add($"    Expected passives: {FormatPassives(bred.EffectivePassives)}.");
         lines.Add($"    Expected IVs: {FormatIvs(bred.IVs)}.");
+        AppendAttacks(lines, bred);
         AppendParentDetail(lines, 1, bred.Parent1, steps, context);
         AppendParentDetail(lines, 2, bred.Parent2, steps, context);
     }
+
+    /// <summary>
+    /// Attack lines appear only when the search required attacks, so the solver
+    /// recorded which attacks each parent should have equipped.
+    /// </summary>
+    private static void AppendAttacks(List<string> lines, BredPalReference bred)
+    {
+        if (bred.MaterializedAttackInheritance is not { } inheritance)
+            return;
+
+        var parent1 = AttackNames(inheritance.Parent1Loadout);
+        var parent2 = AttackNames(inheritance.Parent2Loadout);
+        var child = AttackNames(inheritance.InheritedAttacks.Concat(inheritance.ChildLearnedAttacks).Distinct());
+        if (parent1.Length == 0 && parent2.Length == 0 && child.Length == 0)
+            return;
+
+        if (parent1.Length > 0)
+            lines.Add($"    Before breeding, equip on parent 1 ({NameOf(bred.Parent1?.Pal)}): {parent1}.");
+        if (parent2.Length > 0)
+            lines.Add($"    Before breeding, equip on parent 2 ({NameOf(bred.Parent2?.Pal)}): {parent2}.");
+        if (child.Length > 0)
+            lines.Add($"    The child's attacks: {child}.");
+    }
+
+    private static string AttackNames(IEnumerable<ActiveSkill>? attacks) => string.Join(", ",
+        (attacks ?? [])
+            .Select(attack => string.IsNullOrWhiteSpace(attack.Name) ? attack.InternalName ?? "" : attack.Name)
+            .Where(name => name.Length > 0));
 
     private static void AppendSurgery(
         List<string> lines,

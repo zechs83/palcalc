@@ -12,9 +12,9 @@ namespace PalCalc.UI.Avalonia.Views;
 /// </summary>
 public class BreedingTreeEdgeCanvas : Control
 {
-    // Same light gray as the WPF breeding-tree edges.
-    private static readonly IPen Line = new Pen(new SolidColorBrush(Color.Parse("#A9A9C0")), 2).ToImmutable();
-    private static readonly IBrush Arrow = new SolidColorBrush(Color.Parse("#A9A9C0")).ToImmutable();
+    // The light gray of the WPF breeding-tree edges, from the TreeEdgeBrush
+    // resource in App.axaml.
+    private static readonly IBrush Fallback = new SolidColorBrush(Color.Parse("#A9A9C0")).ToImmutable();
 
     public static readonly StyledProperty<IEnumerable?> EdgesProperty =
         AvaloniaProperty.Register<BreedingTreeEdgeCanvas, IEnumerable?>(nameof(Edges));
@@ -36,6 +36,11 @@ public class BreedingTreeEdgeCanvas : Control
         if (Edges is null)
             return;
 
+        var brush = this.TryFindResource("TreeEdgeBrush", ActualThemeVariant, out var found) && found is IBrush themed
+            ? themed
+            : Fallback;
+        var line = new Pen(brush, 2);
+
         foreach (var item in Edges)
         {
             if (item is not BreedingTreeEdge edge)
@@ -51,7 +56,7 @@ public class BreedingTreeEdgeCanvas : Control
                     new Point(edge.EndX, edge.EndY));
             }
 
-            context.DrawGeometry(null, Line, geometry);
+            context.DrawGeometry(null, line, geometry);
 
             // Arrow points into the child, which sits to the right of the parent.
             var arrow = new StreamGeometry();
@@ -62,7 +67,7 @@ public class BreedingTreeEdgeCanvas : Control
                 figure.LineTo(new Point(edge.EndX - 8, edge.EndY + 4));
             }
 
-            context.DrawGeometry(Arrow, null, arrow);
+            context.DrawGeometry(brush, null, arrow);
         }
     }
 }
