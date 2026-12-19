@@ -36,7 +36,8 @@ public partial class BreedingTreeViewModel : ViewModelBase
         LoadSaveViewModel loadSave,
         TargetSelectionViewModel target,
         SolverResultsViewModel solve,
-        PalDB? database = null)
+        PalDB? database = null,
+        TargetPalListViewModel? targetPals = null)
     {
         ArgumentNullException.ThrowIfNull(loadSave);
         ArgumentNullException.ThrowIfNull(target);
@@ -46,6 +47,9 @@ public partial class BreedingTreeViewModel : ViewModelBase
         _target = target;
         _solve = solve;
         _database = database;
+        // Tests that only build the tree still get a list wired to the same
+        // Target and Solve objects. The window passes the shared list.
+        TargetPals = targetPals ?? new TargetPalListViewModel(target, solve, database);
 
         _solve.PropertyChanged += OnSolveChanged;
         _solve.Solutions.CollectionChanged += OnSolutionsChanged;
@@ -79,6 +83,29 @@ public partial class BreedingTreeViewModel : ViewModelBase
     /// Same Gender Reverser and Surgery Table choices as the Solve tab.
     /// </summary>
     public SurgerySettingsViewModel Surgery => _solve.Surgery;
+
+    /// <summary>
+    /// Loaded save name and Game Settings for the left sidebar. The settings
+    /// object is the same one Load save edits.
+    /// </summary>
+    public LoadSaveViewModel LoadSave => _loadSave;
+
+    /// <summary>
+    /// Breeding time, incubation, farms, and Palbox size. Same object as Load save.
+    /// </summary>
+    public GameSettingsViewModel GameSettings => _loadSave.GameSettings;
+
+    /// <summary>
+    /// In-session Target Pals cards. Selecting a card reloads that specifier
+    /// and its last solve onto Target and Solve.
+    /// </summary>
+    public TargetPalListViewModel TargetPals { get; }
+
+    /// <summary>
+    /// Game Settings on the left sidebar starts collapsed so Target Pals stay in view.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool LeftGameSettingsExpanded { get; set; }
 
     public ObservableCollection<BreedingSolutionRow> Paths => _solve.Solutions;
 

@@ -13,15 +13,24 @@ namespace PalCalc.UI.Avalonia.ViewModels;
 /// </summary>
 public partial class TargetSelectionViewModel : ViewModelBase
 {
+    private readonly PalDB _db;
     private readonly List<PalSpeciesOption> _species;
     private readonly List<PassiveSkillOption> _passives;
+    private FiltersViewModel? _filters;
+    private SurgerySettingsViewModel? _surgery;
+    private SolverSettingsViewModel? _settings;
     private int _hp;
     private int _attack;
     private int _defense;
+    // ApplySnapshot writes several fields. Each setter would Recompute and
+    // notify PalSpecifier; the list waits until the whole specifier is in.
+    private bool _applying;
+    private bool _syncingSlots;
 
     public TargetSelectionViewModel(PalDB db)
     {
         ArgumentNullException.ThrowIfNull(db);
+        _db = db;
 
         // PalsById is null on an empty database. Values is a special collection, so
         // fall back to an empty sequence instead of using ??.
@@ -44,6 +53,12 @@ public partial class TargetSelectionViewModel : ViewModelBase
             .ThenBy(skill => skill.Skill.InternalName, StringComparer.Ordinal)
             .ToList();
 
+        for (var i = 0; i < GameConstants.MaxTotalPassives; i++)
+        {
+            RequiredSlots.Add(new PassiveSlotViewModel(_passives, required: true, OnSlotChanged));
+            OptionalSlots.Add(new PassiveSlotViewModel(_passives, required: false, OnSlotChanged));
+        }
+
         SelectedGender = GenderChoice.Any;
         RefreshSpecies();
         RefreshPassives();
@@ -53,11 +68,63 @@ public partial class TargetSelectionViewModel : ViewModelBase
 
     public IReadOnlyList<GenderChoice> Genders { get; } = GenderChoice.All;
 
+    public IReadOnlyList<PalSpeciesOption> AllSpecies => _species;
+
+    public IReadOnlyList<PassiveSkillOption> AllPassives => _passives;
+
     public ObservableCollection<PalSpeciesOption> FilteredSpecies { get; } = [];
 
     public ObservableCollection<PassiveSkillOption> FilteredPassives { get; } = [];
 
     public ObservableCollection<SelectedPassiveViewModel> SelectedPassives { get; } = [];
+
+    public ObservableCollection<PassiveSlotViewModel> RequiredSlots { get; } = [];
+
+    public ObservableCollection<PassiveSlotViewModel> OptionalSlots { get; } = [];
+
+    /// <summary>
+    /// Lets the form warn when a chosen passive is not on an included source pal,
+    /// an allowed wild pal, or an allowed surgery option.
+    /// </summary>
+    public void AttachAvailability(
+        FiltersViewModel filters,
+        SurgerySettingsViewModel surgery,
+        SolverSettingsViewModel settings)
+    {
+        ArgumentNullException.ThrowIfNull(filters);
+        ArgumentNullException.ThrowIfNull(surgery);
+        ArgumentNullException.ThrowIfNull(settings);
+
+        if (_filters is not null)
+            _filters.SettingsChanged -= OnAvailabilitySourceChanged;
+        if (_surgery is not null)
+            _surgery.SettingsChanged -= OnAvailabilitySourceChanged;
+        if (_settings is not null)
+            _settings.SettingsChanged -= OnAvailabilitySourceChanged;
+
+        _filters = filters;
+        _surgery = surgery;
+        _settings = settings;
+        _filters.SettingsChanged += OnAvailabilitySourceChanged;
+        _surgery.SettingsChanged += OnAvailabilitySourceChanged;
+        _settings.SettingsChanged += OnAvailabilitySourceChanged;
+        RefreshPassiveAvailability();
+    }
+
+    public void RefreshPassiveAvailability()
+    {
+        if (_passives is null)
+            return;
+
+        var available = CollectAvailablePassives();
+        foreach (var option in _passives)
+        {
+            var ok = available.Contains(option.Skill.InternalName ?? "");
+            option.RefreshAvailability(
+                ok,
+                ok ? "" : "This passive is not on any included source pal, allowed wild pal, or surgery option.");
+        }
+    }
 
     public int PassiveSlotCount => GameConstants.MaxTotalPassives;
 
@@ -66,6 +133,13 @@ public partial class TargetSelectionViewModel : ViewModelBase
 
     [ObservableProperty]
     public partial string SpeciesQuery { get; set; } = "";
+
+    /// <summary>
+    /// Text in the Pal picker. Typing filters the dropdown without clearing
+    /// <see cref="SelectedSpecies"/> until the box is emptied or a new pal is picked.
+    /// </summary>
+    [ObservableProperty]
+    public partial string SpeciesSearchText { get; set; } = "";
 
     [ObservableProperty]
     public partial PalSpeciesOption? ListedSpecies { get; set; }
@@ -163,6 +237,68 @@ public partial class TargetSelectionViewModel : ViewModelBase
     public PalSpecifier? PalSpecifier => BuildPalSpecifier();
 
     /// <summary>
+    /// Copies the current form into a snapshot the Target Pals list can keep.
+    /// Invalid IV text is stored as 0, the same "any" value a blank box uses.
+    /// </summary>
+    public TargetPalSnapshot CaptureSnapshot(string id)
+    {
+        var required = SelectedPassives.Where(row => row.IsRequired).Select(row => row.Skill).ToList();
+        var optional = SelectedPassives.Where(row => !row.IsRequired).Select(row => row.Skill).ToList();
+        return new TargetPalSnapshot
+        {
+            Id = id,
+            Species = SelectedSpecies?.Pal,
+            SpeciesInternalName = SelectedSpecies?.Pal.InternalName,
+            Gender = SelectedGender?.Value ?? PalGender.WILDCARD,
+            RequiredPassives = required,
+            OptionalPassives = optional,
+            RequiredPassiveInternalNames = required.Select(skill => skill.InternalName ?? "").ToList(),
+            OptionalPassiveInternalNames = optional.Select(skill => skill.InternalName ?? "").ToList(),
+            IvHp = _hp,
+            IvAttack = _attack,
+            IvDefense = _defense,
+        };
+    }
+
+    /// <summary>
+    /// Loads a saved specifier into this form. Search boxes are cleared so the
+    /// chosen species and passives are visible again.
+    /// </summary>
+    public void ApplySnapshot(TargetPalSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        _applying = true;
+        try
+        {
+            SpeciesQuery = "";
+            SpeciesSearchText = "";
+            PassiveQuery = "";
+            SelectedGender = GenderChoice.All.FirstOrDefault(choice => choice.Value == snapshot.Gender)
+                ?? GenderChoice.Any;
+            MinHpText = IvText(snapshot.IvHp);
+            MinAttackText = IvText(snapshot.IvAttack);
+            MinDefenseText = IvText(snapshot.IvDefense);
+            PassiveMessage = "";
+            ClearSlotsQuietly();
+            FillSlots(RequiredSlots, snapshot.RequiredPassives);
+            FillSlots(OptionalSlots, snapshot.OptionalPassives);
+            RebuildSelectedFromSlots();
+            RefreshPassiveFlags();
+            SelectedSpecies = FindSpecies(snapshot);
+        }
+        finally
+        {
+            _applying = false;
+        }
+
+        // Query setters skipped the list refresh while we were applying.
+        RefreshSpecies();
+        RefreshPassives();
+        Recompute();
+    }
+
+    /// <summary>
     /// Builds the solver target from the current form, or returns null when a species
     /// is missing or a field is invalid.
     /// </summary>
@@ -221,7 +357,13 @@ public partial class TargetSelectionViewModel : ViewModelBase
             return false;
         }
 
-        SelectedPassives.Add(new SelectedPassiveViewModel(catalog.Skill, Recompute, RemovePassive));
+        var slot = RequiredSlots.FirstOrDefault(item => item.Selected is null)
+            ?? OptionalSlots.FirstOrDefault(item => item.Selected is null);
+        if (slot is null)
+            return false;
+
+        slot.SetSkillQuietly(catalog.Skill);
+        RebuildSelectedFromSlots();
         PassiveMessage = "";
         RefreshPassiveFlags();
         Recompute();
@@ -230,9 +372,15 @@ public partial class TargetSelectionViewModel : ViewModelBase
 
     public void RemovePassive(SelectedPassiveViewModel? row)
     {
-        if (row is null || !SelectedPassives.Remove(row))
+        if (row is null)
             return;
 
+        var slot = AllSlots().FirstOrDefault(item => item.Skill is not null && item.Skill.Equals(row.Skill));
+        if (slot is null)
+            return;
+
+        slot.SetSkillQuietly(null);
+        RebuildSelectedFromSlots();
         PassiveMessage = "";
         RefreshPassiveFlags();
         Recompute();
@@ -250,7 +398,8 @@ public partial class TargetSelectionViewModel : ViewModelBase
         if (SelectedPassives.Count == 0)
             return;
 
-        SelectedPassives.Clear();
+        ClearSlotsQuietly();
+        RebuildSelectedFromSlots();
         PassiveMessage = "";
         RefreshPassiveFlags();
         Recompute();
@@ -270,12 +419,14 @@ public partial class TargetSelectionViewModel : ViewModelBase
         // Search boxes are filters, not part of the specifier, but a reset should
         // bring the lists back too so the form looks like it just opened.
         SpeciesQuery = "";
+        SpeciesSearchText = "";
         PassiveQuery = "";
         SelectedGender = GenderChoice.Any;
         MinHpText = "";
         MinAttackText = "";
         MinDefenseText = "";
-        SelectedPassives.Clear();
+        ClearSlotsQuietly();
+        RebuildSelectedFromSlots();
         PassiveMessage = "";
         RefreshPassiveFlags();
         SelectedSpecies = null;
@@ -285,7 +436,7 @@ public partial class TargetSelectionViewModel : ViewModelBase
     // The generated setter can run while field initializers are still going.
     partial void OnSpeciesQueryChanged(string value)
     {
-        if (_species is null || FilteredSpecies is null)
+        if (_species is null || FilteredSpecies is null || _applying)
             return;
 
         RefreshSpecies();
@@ -293,7 +444,7 @@ public partial class TargetSelectionViewModel : ViewModelBase
 
     partial void OnPassiveQueryChanged(string value)
     {
-        if (_passives is null || FilteredPassives is null)
+        if (_passives is null || FilteredPassives is null || _applying)
             return;
 
         RefreshPassives();
@@ -308,30 +459,237 @@ public partial class TargetSelectionViewModel : ViewModelBase
         SelectedSpecies = value;
     }
 
-    partial void OnSelectedSpeciesChanged(PalSpeciesOption? value)
+    partial void OnSpeciesSearchTextChanged(string value)
+    {
+        if (_applying)
+            return;
+
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            if (SelectedSpecies is not null)
+                SelectedSpecies = null;
+            return;
+        }
+
+        var typed = value.Trim();
+        var exact = _species?.FirstOrDefault(option =>
+            string.Equals(option.Display, typed, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(option.Name, typed, StringComparison.OrdinalIgnoreCase));
+        if (exact is not null && !ReferenceEquals(SelectedSpecies, exact))
+            SelectedSpecies = exact;
+    }
+
+    partial void OnSelectedSpeciesChanged(PalSpeciesOption? oldValue, PalSpeciesOption? newValue)
     {
         if (FilteredSpecies is not null)
         {
-            var listed = value is not null && FilteredSpecies.Contains(value) ? value : null;
+            var listed = newValue is not null && FilteredSpecies.Contains(newValue) ? newValue : null;
             if (!ReferenceEquals(ListedSpecies, listed))
                 ListedSpecies = listed;
         }
 
-        Recompute();
+        // The picker writes null while the user is only filtering. Keep the
+        // chosen pal until the box is cleared or another pal is picked.
+        if (newValue is null
+            && oldValue is not null
+            && !_applying
+            && !string.IsNullOrWhiteSpace(SpeciesSearchText)
+            && !string.Equals(SpeciesSearchText.Trim(), oldValue.Display, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(SpeciesSearchText.Trim(), oldValue.Name, StringComparison.OrdinalIgnoreCase))
+        {
+            SelectedSpecies = oldValue;
+            return;
+        }
+
+        if (newValue is not null
+            && !string.Equals(SpeciesSearchText, newValue.Display, StringComparison.Ordinal))
+        {
+            SpeciesSearchText = newValue.Display;
+        }
+
+        if (!_applying)
+            Recompute();
     }
 
-    partial void OnSelectedGenderChanged(GenderChoice? value) => Recompute();
+    partial void OnSelectedGenderChanged(GenderChoice? value)
+    {
+        if (!_applying)
+            Recompute();
+    }
 
-    partial void OnMinHpTextChanged(string value) => Recompute();
+    partial void OnMinHpTextChanged(string value)
+    {
+        if (!_applying)
+            Recompute();
+    }
 
-    partial void OnMinAttackTextChanged(string value) => Recompute();
+    partial void OnMinAttackTextChanged(string value)
+    {
+        if (!_applying)
+            Recompute();
+    }
 
-    partial void OnMinDefenseTextChanged(string value) => Recompute();
+    partial void OnMinDefenseTextChanged(string value)
+    {
+        if (!_applying)
+            Recompute();
+    }
 
     partial void OnPassiveMessageChanged(string value) =>
         HasPassiveMessage = !string.IsNullOrEmpty(value);
 
     private void AddFromList(PassiveSkillOption option) => TryAddPassive(option.Skill);
+
+    private PalSpeciesOption? FindSpecies(TargetPalSnapshot snapshot)
+    {
+        if (snapshot.Species is not null)
+        {
+            var byPal = _species.FirstOrDefault(option => ReferenceEquals(option.Pal, snapshot.Species)
+                || option.Pal.Equals(snapshot.Species));
+            if (byPal is not null)
+                return byPal;
+        }
+
+        var name = snapshot.SpeciesInternalName ?? snapshot.Species?.InternalName;
+        if (string.IsNullOrWhiteSpace(name))
+            return null;
+
+        return _species.FirstOrDefault(option =>
+            string.Equals(option.Pal.InternalName, name, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void OnSlotChanged(PassiveSlotViewModel slot)
+    {
+        if (_applying || _syncingSlots)
+            return;
+
+        if (slot.Selected is not null
+            && AllSlots().Any(other =>
+                !ReferenceEquals(other, slot)
+                && other.Skill is not null
+                && other.Skill.Equals(slot.Selected.Skill)))
+        {
+            PassiveMessage = $"{slot.Selected.Name} is already on this target.";
+            slot.SetSkillQuietly(null);
+            return;
+        }
+
+        PassiveMessage = "";
+        RebuildSelectedFromSlots();
+        RefreshPassiveFlags();
+        Recompute();
+    }
+
+    private void RebuildSelectedFromSlots()
+    {
+        _syncingSlots = true;
+        try
+        {
+            SelectedPassives.Clear();
+            foreach (var slot in RequiredSlots.Concat(OptionalSlots))
+            {
+                if (slot.Selected is null)
+                    continue;
+
+                var row = new SelectedPassiveViewModel(slot.Selected.Skill, OnSelectedPassiveEdited, RemovePassive);
+                if (!slot.IsRequired)
+                    row.ToggleRequiredCommand.Execute(null);
+                SelectedPassives.Add(row);
+            }
+        }
+        finally
+        {
+            _syncingSlots = false;
+        }
+    }
+
+    private void OnSelectedPassiveEdited()
+    {
+        if (_applying || _syncingSlots)
+            return;
+
+        // The old Target list toggles Required/Optional. Move that skill into the
+        // matching slot group so the Breeding tree editor stays in sync.
+        ClearSlotsQuietly();
+        FillSlots(RequiredSlots, SelectedPassives.Where(row => row.IsRequired).Select(row => row.Skill));
+        FillSlots(OptionalSlots, SelectedPassives.Where(row => !row.IsRequired).Select(row => row.Skill));
+        Recompute();
+    }
+
+    private void ClearSlotsQuietly()
+    {
+        foreach (var slot in AllSlots())
+            slot.SetSkillQuietly(null);
+    }
+
+    private void FillSlots(IReadOnlyList<PassiveSlotViewModel> slots, IEnumerable<PassiveSkill> skills)
+    {
+        var index = 0;
+        foreach (var skill in skills)
+        {
+            if (index >= slots.Count)
+                break;
+            slots[index].SetSkillQuietly(skill);
+            index++;
+        }
+    }
+
+    private IEnumerable<PassiveSlotViewModel> AllSlots() => RequiredSlots.Concat(OptionalSlots);
+
+    private void OnAvailabilitySourceChanged(object? sender, EventArgs args) => RefreshPassiveAvailability();
+
+    private HashSet<string> CollectAvailablePassives()
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (_filters is not null)
+        {
+            foreach (var pal in _filters.SourcePals)
+            {
+                foreach (var skill in pal.PassiveSkills ?? [])
+                {
+                    if (!string.IsNullOrWhiteSpace(skill?.InternalName))
+                        names.Add(skill.InternalName);
+                }
+            }
+
+            var wildAllowed = _settings is not null
+                && _settings.TryReadLimits(out var limits, out _)
+                && limits.MaxWildPals > 0;
+            if (wildAllowed)
+            {
+                foreach (var pal in _filters.WildPals.AllowedPals)
+                {
+                    foreach (var skill in pal.GuaranteedPassiveSkills(_db))
+                    {
+                        if (!string.IsNullOrWhiteSpace(skill?.InternalName))
+                            names.Add(skill.InternalName);
+                    }
+                }
+            }
+        }
+
+        if (_surgery is not null)
+        {
+            foreach (var skill in _surgery.AllowedPassives)
+            {
+                if (!string.IsNullOrWhiteSpace(skill.InternalName))
+                    names.Add(skill.InternalName);
+            }
+        }
+
+        // Before a save loads, every catalog skill is treated as available so the
+        // Target tab does not paint warnings on an empty window.
+        if (_filters is null || !_filters.HasSave)
+        {
+            foreach (var option in _passives)
+                names.Add(option.Skill.InternalName ?? "");
+        }
+
+        return names;
+    }
+
+    private static string IvText(int value) =>
+        value <= 0 ? "" : value.ToString(CultureInfo.InvariantCulture);
 
     private void RefreshSpecies()
     {
@@ -396,7 +754,7 @@ public partial class TargetSelectionViewModel : ViewModelBase
 
     private void Recompute()
     {
-        if (SelectedPassives is null)
+        if (SelectedPassives is null || _applying)
             return;
 
         var errors = new List<string>();

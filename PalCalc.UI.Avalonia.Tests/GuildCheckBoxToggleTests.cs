@@ -79,6 +79,8 @@ public class GuildCheckBoxToggleTests
     {
         var alex = new PlayerFilterNode(new PlayerInstance { Name = "Alex", PlayerId = "p1" }, () => { });
         var casey = new PlayerFilterNode(new PlayerInstance { Name = "Casey", PlayerId = "p3" }, () => { });
+        alex.IsChecked = true;
+        casey.IsChecked = true;
         return new GuildFilterNode(
             new GuildInstance { Name = "Camp", Id = "g1", InternalName = "Camp", MemberIds = ["p1", "p3"] },
             [alex, casey],

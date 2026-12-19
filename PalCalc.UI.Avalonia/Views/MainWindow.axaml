@@ -4,36 +4,60 @@
         xmlns:views="using:PalCalc.UI.Avalonia.Views"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        mc:Ignorable="d" d:DesignWidth="1280" d:DesignHeight="720"
+        mc:Ignorable="d" d:DesignWidth="1600" d:DesignHeight="900"
         x:Class="PalCalc.UI.Avalonia.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="PalCalc"
-        Width="1280" Height="720"
+        Width="1600" Height="900"
         MinWidth="900" MinHeight="600"
         WindowStartupLocation="CenterScreen">
 
-    <!-- Tabs keep each screen full width. Side by side is cramped at the minimum window size.
-         1280×720 is the size we lay the tabs out for; 900×600 is as small as the text still fits.
-         Filters, Target, Solve, and Breeding tree stay hidden until a save loads. SelectedIndex
-         is on the view model so a failed load can put the window back on Load save instead of a
-         tab that vanished. -->
-    <TabControl Margin="16,12,16,16" SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}">
-        <TabItem Header="Load save">
-            <views:LoadSaveView DataContext="{Binding LoadSave}"/>
-        </TabItem>
-        <TabItem Header="Filters" IsVisible="{Binding HasLoadedSave}">
-            <views:FiltersView DataContext="{Binding Filters}"/>
-        </TabItem>
-        <TabItem Header="Target" IsVisible="{Binding HasLoadedSave}">
-            <views:TargetSelectionView DataContext="{Binding Target}"/>
-        </TabItem>
-        <TabItem Header="Solve" IsVisible="{Binding HasLoadedSave}">
-            <views:SolverResultsView DataContext="{Binding Solve}"/>
-        </TabItem>
-        <!-- All-in-one workspace: solver bar, tree canvas, and the Target / Source / Results sidebar.
-             It binds the same BreedingTree object, which exposes the shared Target, Filters, and Solve view models. -->
-        <TabItem Header="Breeding tree" IsVisible="{Binding HasLoadedSave}">
-            <views:BreedingTreeView DataContext="{Binding BreedingTree}"/>
-        </TabItem>
-    </TabControl>
+    <Window.Styles>
+        <!-- Hug the header text. Fluent's default TabItem padding leaves a wide
+             empty strip on each tab. -->
+        <Style Selector="TabItem">
+            <Setter Property="Padding" Value="10,6"/>
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="MinHeight" Value="32"/>
+        </Style>
+    </Window.Styles>
+
+    <!-- Tabs keep each screen full width. 1600×900 is the size we lay the window
+         out for; 900×600 is as small as the text still fits. Filters, Target, Solve,
+         and Breeding tree stay hidden until a save loads. SelectedIndex is on the
+         view model so a failed load can put the window back on Load save instead of
+         a tab that vanished. One Next button sits on the tab bar and does not shift
+         the tabs. It is green when the step is ready and red with a status label
+         when it is not. Breeding tree is the last step, so Next hides there. -->
+    <Grid>
+        <TabControl Margin="16,12,16,16" SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}">
+            <TabItem Header="Load save">
+                <views:LoadSaveView DataContext="{Binding LoadSave}"/>
+            </TabItem>
+            <TabItem Header="Filters" IsVisible="{Binding HasLoadedSave}">
+                <views:FiltersView DataContext="{Binding Filters}"/>
+            </TabItem>
+            <TabItem Header="Target" IsVisible="{Binding HasLoadedSave}">
+                <views:TargetSelectionView DataContext="{Binding Target}"/>
+            </TabItem>
+            <TabItem Header="Solve" IsVisible="{Binding HasLoadedSave}">
+                <views:SolverResultsView x:Name="SolveView" DataContext="{Binding Solve}"/>
+            </TabItem>
+            <!-- All-in-one workspace: full-height Target Pals sidebar, compact solver bar
+                 over the tree, and the Target / Source / Results sidebar. -->
+            <TabItem Header="Breeding tree" IsVisible="{Binding HasLoadedSave}">
+                <views:BreedingTreeView DataContext="{Binding BreedingTree}"/>
+            </TabItem>
+        </TabControl>
+
+        <Button Classes.nextTabReady="{Binding NextButtonReady}"
+                Classes.nextTabBlocked="{Binding !NextButtonReady}"
+                Content="{Binding NextButtonLabel}"
+                Command="{Binding GoNextCommand}"
+                IsVisible="{Binding ShowNextButton}"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Top"
+                Margin="0,14,20,0"
+                AutomationProperties.Name="{Binding NextButtonLabel}"/>
+    </Grid>
 </Window>

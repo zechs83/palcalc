@@ -167,6 +167,43 @@ public class BreedingWorkspaceTests
         Assert.AreEqual("Search canceled. No breeding path was kept.", harness.Window.Solve.OutcomeMessage);
     }
 
+    [TestMethod]
+    public async Task ClearingTheTarget_ClearsSolveResultsAndTheTree()
+    {
+        var harness = await LoadedWindow();
+        harness.Window.Target.SelectedSpecies =
+            harness.Window.Target.FilteredSpecies.Single(option => option.Name == "Lamball");
+        harness.Engine.Result = new SolverRunResult
+        {
+            Results = [BreedingTreeSamples.Owned("Lamball", PalGender.MALE)],
+            IsCanceled = false,
+        };
+        Assert.IsTrue(harness.Window.Solve.CanRunSolver);
+        await harness.Window.Solve.RunCommand.ExecuteAsync(null);
+
+        Assert.IsTrue(harness.Window.Solve.HasSolutions);
+        Assert.IsTrue(harness.Window.BreedingTree.HasPath);
+        Assert.IsTrue(harness.Window.BreedingTree.HasResults);
+
+        harness.Window.Target.SelectedSpecies = null;
+
+        Assert.IsFalse(harness.Window.Solve.HasSolutions);
+        Assert.IsFalse(harness.Window.BreedingTree.HasPath);
+        Assert.IsFalse(harness.Window.BreedingTree.HasResults);
+        Assert.AreEqual("0 Results", harness.Window.BreedingTree.ResultsHeader);
+
+        harness.Window.Target.SelectedSpecies =
+            harness.Window.Target.FilteredSpecies.Single(option => option.Name == "Lamball");
+        await harness.Window.Solve.RunCommand.ExecuteAsync(null);
+        Assert.IsTrue(harness.Window.BreedingTree.HasPath);
+
+        harness.Window.Target.ResetTargetCommand.Execute(null);
+
+        Assert.IsFalse(harness.Window.Solve.HasSolutions);
+        Assert.IsFalse(harness.Window.BreedingTree.HasPath);
+        Assert.IsFalse(harness.Window.BreedingTree.HasResults);
+    }
+
     private static BreedingSolutionRow Row(IPalReference pal, TimeSpan effort) => new()
     {
         TitleLine = pal.Pal?.Name ?? "pal",

@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using PalCalc.Model;
 
 namespace PalCalc.UI.Avalonia.ViewModels;
@@ -10,7 +11,9 @@ namespace PalCalc.UI.Avalonia.ViewModels;
 /// runs BreedingSolver, and Breeding tree is the all-in-one workspace that
 /// binds those same objects and draws the selected path.
 /// Filters, Target, Solve, and Breeding tree stay hidden until a save loads, so
-/// a new window only offers Load save.
+/// a new window only offers Load save. Each stepped tab can jump forward with
+/// Next once that step is ready. Target Pals is the in-session list the
+/// Breeding tree sidebar shows.
 /// </summary>
 public sealed partial class MainWindowViewModel : ViewModelBase
 {
@@ -41,11 +44,19 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         Filters = filters ?? solve.Filters;
         if (LoadSave.Filters is null)
             LoadSave.AttachFilters(Filters);
-        BreedingTree = new BreedingTreeViewModel(loadSave, target, solve, database);
+        TargetPals = new TargetPalListViewModel(target, solve, database);
+        BreedingTree = new BreedingTreeViewModel(loadSave, target, solve, database, TargetPals);
 
         LoadSave.PropertyChanged += OnLoadSaveChanged;
+        Target.PropertyChanged += OnTargetChanged;
+        Solve.PropertyChanged += OnSolveChanged;
+        Filters.SettingsChanged += (_, _) => RefreshNextButtons();
+        Solve.Settings.SettingsChanged += (_, _) => RefreshNextButtons();
+        Solve.Surgery.SettingsChanged += (_, _) => Target.RefreshPassiveAvailability();
         Solve.OpenBreedingTreeRequested += (_, _) => ShowBreedingTree();
+        Target.AttachAvailability(Filters, Solve.Surgery, Solve.Settings);
         _showOtherTabs = LoadSave.HasSave;
+        RefreshNextButtons();
     }
 
     public LoadSaveViewModel LoadSave { get; }
@@ -57,6 +68,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     public SolverResultsViewModel Solve { get; }
 
     public BreedingTreeViewModel BreedingTree { get; }
+
+    /// <summary>
+    /// Saved-in-session Target Pals. The Breeding tree left sidebar binds this
+    /// list; Target and Solve stay the shared editors those cards load into.
+    /// </summary>
+    public TargetPalListViewModel TargetPals { get; }
 
     /// <summary>
     /// Whether Filters, Target, Solve, and Breeding tree are on screen. False until
@@ -71,6 +88,45 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty]
     public partial int SelectedTabIndex { get; set; }
 
+    /// <summary>Load save shows Next: Filters once a save has loaded cleanly.</summary>
+    [ObservableProperty]
+    public partial bool ShowNextFromLoadSave { get; private set; }
+
+    /// <summary>
+    /// Filters shows Next: Target while the solver still has owned pals, or wild
+    /// catches it is allowed to add.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool ShowNextFromFilters { get; private set; }
+
+    /// <summary>Target shows Next: Solve once the specifier is valid.</summary>
+    [ObservableProperty]
+    public partial bool ShowNextFromTarget { get; private set; }
+
+    /// <summary>Solve shows Next: Breeding tree once at least one path exists.</summary>
+    [ObservableProperty]
+    public partial bool ShowNextFromSolve { get; private set; }
+
+    /// <summary>
+    /// One Next button sits on the tab bar. Hidden only on Breeding tree.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool ShowNextButton { get; private set; }
+
+    /// <summary>
+    /// True when the current stepped tab can advance. False paints the button red
+    /// and makes the click a no-op.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool NextButtonReady { get; private set; }
+
+    /// <summary>
+    /// Green label such as <c>Next: Filters</c>, or a red status such as
+    /// <c>No Save Loaded</c>.
+    /// </summary>
+    [ObservableProperty]
+    public partial string NextButtonLabel { get; private set; } = "";
+
     /// <summary>
     /// Selects the Breeding tree tab. Does nothing before a save has loaded,
     /// because that tab is not on screen yet.
@@ -81,6 +137,67 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             return;
 
         SelectedTabIndex = BreedingTreeTab;
+    }
+
+    [RelayCommand]
+    private void GoToFilters()
+    {
+        if (ShowNextFromLoadSave)
+            SelectedTabIndex = FiltersTab;
+    }
+
+    [RelayCommand]
+    private void GoToTarget()
+    {
+        if (ShowNextFromFilters)
+            SelectedTabIndex = TargetTab;
+    }
+
+    [RelayCommand]
+    private void GoToSolve()
+    {
+        if (ShowNextFromTarget)
+            SelectedTabIndex = SolveTab;
+    }
+
+    [RelayCommand]
+    private void GoToBreedingTree()
+    {
+        if (ShowNextFromSolve)
+            SelectedTabIndex = BreedingTreeTab;
+    }
+
+    /// <summary>
+    /// The Solve tab should scroll to Run Solver. Raised only when the red
+    /// button says <c>Run Solver First</c>.
+    /// </summary>
+    public event EventHandler? ScrollSolveToRunRequested;
+
+    /// <summary>
+    /// Advances from the current stepped tab. A red click does nothing, except
+    /// <c>Run Solver First</c>, which scrolls the Solve tab to the Run button.
+    /// </summary>
+    [RelayCommand]
+    private void GoNext()
+    {
+        if (!ShowNextButton)
+            return;
+
+        if (!NextButtonReady)
+        {
+            if (SelectedTabIndex == SolveTab && NextButtonLabel == "Run Solver First")
+                ScrollSolveToRunRequested?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
+        SelectedTabIndex = SelectedTabIndex switch
+        {
+            LoadSaveTab => FiltersTab,
+            FiltersTab => TargetTab,
+            TargetTab => SolveTab,
+            SolveTab => BreedingTreeTab,
+            _ => SelectedTabIndex,
+        };
     }
 
     private void OnLoadSaveChanged(object? sender, PropertyChangedEventArgs args)
@@ -101,11 +218,92 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         // leave the window sitting on a tab that just disappeared.
         if (!_showOtherTabs && SelectedTabIndex != 0)
             SelectedTabIndex = 0;
+
+        RefreshNextButtons();
+    }
+
+    private void OnTargetChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName is nameof(TargetSelectionViewModel.IsValid)
+            or nameof(TargetSelectionViewModel.HasSpecies)
+            or nameof(TargetSelectionViewModel.HasValidationMessage))
+        {
+            RefreshNextButtons();
+        }
+    }
+
+    private void OnSolveChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName is nameof(SolverResultsViewModel.HasSolutions)
+            or nameof(SolverResultsViewModel.IsRunning))
+        {
+            RefreshNextButtons();
+        }
     }
 
     partial void OnSelectedTabIndexChanged(int value)
     {
         if (!HasLoadedSave && value != 0)
             SelectedTabIndex = 0;
+
+        RefreshNextChrome();
+    }
+
+    private void RefreshNextButtons()
+    {
+        ShowNextFromLoadSave = HasLoadedSave;
+        ShowNextFromFilters = HasLoadedSave && HasUsableSources();
+        ShowNextFromTarget = HasLoadedSave && Target.IsValid;
+        ShowNextFromSolve = HasLoadedSave && Solve.HasSolutions;
+        RefreshNextChrome();
+    }
+
+    private void RefreshNextChrome()
+    {
+        if (SelectedTabIndex == BreedingTreeTab)
+        {
+            ShowNextButton = false;
+            NextButtonReady = false;
+            NextButtonLabel = "";
+            return;
+        }
+
+        ShowNextButton = true;
+        (NextButtonReady, NextButtonLabel) = SelectedTabIndex switch
+        {
+            LoadSaveTab when ShowNextFromLoadSave => (true, "Next: Filters"),
+            LoadSaveTab => (false, "No Save Loaded"),
+            FiltersTab when ShowNextFromFilters => (true, "Next: Target"),
+            FiltersTab => (false, "Select a Source"),
+            TargetTab when ShowNextFromTarget => (true, "Next: Solve"),
+            TargetTab when Target.HasSpecies && Target.HasValidationMessage => (false, "Fix Target Settings"),
+            TargetTab => (false, "Choose a Target Pal"),
+            SolveTab when ShowNextFromSolve => (true, "Next: Breeding tree"),
+            SolveTab when Solve.IsRunning => (false, "Solver Running"),
+            SolveTab => (false, "Run Solver First"),
+            _ => (false, ""),
+        };
+    }
+
+    /// <summary>
+    /// Owned pals that survived the guild, player, and container filters, or
+    /// wild catches the solver may still add. Zero of both means the search
+    /// has nothing to start from.
+    /// </summary>
+    private bool HasUsableSources()
+    {
+        var players = Filters.Guilds.SelectMany(guild => guild.Players).ToList();
+        // Global Palbox pals can stay in SourcePals even when every guild is
+        // unchecked. Next still waits until the user picks a guild or player.
+        var ownedReady = players.Count == 0
+            ? Filters.SourcePals.Count > 0
+            : players.Any(player => player.IsChecked) && Filters.SourcePals.Count > 0;
+        if (ownedReady)
+            return true;
+
+        if (!Solve.Settings.TryReadLimits(out var limits, out _))
+            return false;
+
+        return limits.MaxWildPals > 0 && Filters.WildPals.AllowedPals.Count > 0;
     }
 }

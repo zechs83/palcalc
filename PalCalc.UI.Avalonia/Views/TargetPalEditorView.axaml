@@ -1,0 +1,134 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:PalCalc.UI.Avalonia.ViewModels"
+             xmlns:views="using:PalCalc.UI.Avalonia.Views"
+             x:Class="PalCalc.UI.Avalonia.Views.TargetPalEditorView"
+             x:DataType="vm:TargetSelectionViewModel">
+
+    <!-- Pal and Gender sit side by side. Passive slots use a 2×2 grid when the
+         editor is wide enough, and stack when the sidebar is narrow. The shared
+         searchable dropdown looks like the Gender ComboBox: one rounded box with
+         the chevron inside, and an opaque popup. It opens on click or the chevron,
+         filters as you type, and commits the exact row that was clicked. -->
+    <StackPanel Spacing="10">
+        <Grid ColumnDefinitions="2*,8,1*">
+            <StackPanel Spacing="4">
+                <TextBlock Text="Pal" FontWeight="SemiBold"/>
+                <views:SearchableDropDown ItemsSource="{Binding AllSpecies}"
+                                          SelectedItem="{Binding SelectedSpecies, Mode=TwoWay}"
+                                          Text="{Binding SpeciesSearchText, Mode=TwoWay}"
+                                          PlaceholderText="Search species"
+                                          AutomationProperties.Name="Target species"/>
+            </StackPanel>
+            <StackPanel Grid.Column="2" Spacing="4">
+                <TextBlock Text="Gender" FontWeight="SemiBold"/>
+                <ComboBox ItemsSource="{Binding Genders}"
+                          SelectedItem="{Binding SelectedGender, Mode=TwoWay}"
+                          HorizontalAlignment="Stretch"
+                          AutomationProperties.Name="Gender">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:GenderChoice">
+                            <TextBlock Text="{Binding Label}"/>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+            </StackPanel>
+        </Grid>
+
+        <Border Classes="card" Padding="10">
+            <StackPanel Spacing="8">
+                <TextBlock Text="Passive Skills" FontWeight="SemiBold"/>
+                <TabControl>
+                    <TabItem Header="Required">
+                        <ItemsControl ItemsSource="{Binding RequiredSlots}" Margin="0,8,0,0">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Columns="2"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:PassiveSlotViewModel">
+                                    <views:SearchableDropDown Margin="0,0,6,6"
+                                                              ItemsSource="{Binding FilteredOptions}"
+                                                              SelectedItem="{Binding Selected, Mode=TwoWay}"
+                                                              Text="{Binding Query, Mode=TwoWay}"
+                                                              AutomationProperties.Name="Required passive">
+                                        <views:SearchableDropDown.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:PassiveSkillOption">
+                                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                                                    <TextBlock Text="⚠"
+                                                               Foreground="#E0A100"
+                                                               IsVisible="{Binding HasWarning}"
+                                                               ToolTip.Tip="{Binding WarningText}"/>
+                                                    <TextBlock Grid.Column="1" Text="{Binding Name}"/>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </views:SearchableDropDown.ItemTemplate>
+                                    </views:SearchableDropDown>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </TabItem>
+                    <TabItem Header="Optional">
+                        <ItemsControl ItemsSource="{Binding OptionalSlots}" Margin="0,8,0,0">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Columns="2"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:PassiveSlotViewModel">
+                                    <views:SearchableDropDown Margin="0,0,6,6"
+                                                              ItemsSource="{Binding FilteredOptions}"
+                                                              SelectedItem="{Binding Selected, Mode=TwoWay}"
+                                                              Text="{Binding Query, Mode=TwoWay}"
+                                                              AutomationProperties.Name="Optional passive">
+                                        <views:SearchableDropDown.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:PassiveSkillOption">
+                                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                                                    <TextBlock Text="⚠"
+                                                               Foreground="#E0A100"
+                                                               IsVisible="{Binding HasWarning}"
+                                                               ToolTip.Tip="{Binding WarningText}"/>
+                                                    <TextBlock Grid.Column="1" Text="{Binding Name}"/>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </views:SearchableDropDown.ItemTemplate>
+                                    </views:SearchableDropDown>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </TabItem>
+                </TabControl>
+                <TextBlock Classes="invalid" Text="{Binding PassiveMessage}"
+                           IsVisible="{Binding HasPassiveMessage}"/>
+            </StackPanel>
+        </Border>
+
+        <Border Classes="card" Padding="10">
+            <StackPanel Spacing="8">
+                <TextBlock Text="IVs" FontWeight="SemiBold"/>
+                <WrapPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,12,6">
+                        <TextBlock Text="HP" VerticalAlignment="Center"/>
+                        <TextBox Width="64" Text="{Binding MinHpText, Mode=TwoWay}" PlaceholderText="0–100"
+                                 AutomationProperties.Name="Minimum HP IV"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,12,6">
+                        <TextBlock Text="ATK" VerticalAlignment="Center"/>
+                        <TextBox Width="64" Text="{Binding MinAttackText, Mode=TwoWay}" PlaceholderText="0–100"
+                                 AutomationProperties.Name="Minimum Attack IV"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,0,6">
+                        <TextBlock Text="DEF" VerticalAlignment="Center"/>
+                        <TextBox Width="64" Text="{Binding MinDefenseText, Mode=TwoWay}" PlaceholderText="0–100"
+                                 AutomationProperties.Name="Minimum Defense IV"/>
+                    </StackPanel>
+                </WrapPanel>
+                <TextBlock Text="{Binding HpHint}" IsVisible="{Binding !HpIsValid}" Classes="invalid"/>
+                <TextBlock Text="{Binding AttackHint}" IsVisible="{Binding !AttackIsValid}" Classes="invalid"/>
+                <TextBlock Text="{Binding DefenseHint}" IsVisible="{Binding !DefenseIsValid}" Classes="invalid"/>
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>

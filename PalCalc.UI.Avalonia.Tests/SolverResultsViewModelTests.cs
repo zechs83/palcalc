@@ -19,6 +19,7 @@ public class SolverResultsViewModelTests
         var harness = NewHarness();
 
         Assert.IsFalse(harness.Vm.RunCommand.CanExecute(null));
+        Assert.IsFalse(harness.Vm.CanRunSolver);
         StringAssert.Contains(harness.Vm.SaveSummary, "No save loaded");
         Assert.AreEqual("Load a save and choose a target before running the solver.", harness.Vm.Readiness);
     }
@@ -52,8 +53,39 @@ public class SolverResultsViewModelTests
         Choose(harness, "Lamball");
 
         Assert.IsTrue(harness.Vm.RunCommand.CanExecute(null));
+        Assert.IsTrue(harness.Vm.CanRunSolver);
         Assert.AreEqual("Ready to search.", harness.Vm.Readiness);
         StringAssert.Contains(harness.Vm.TargetSummary, "Lamball");
+    }
+
+    [TestMethod]
+    public async Task ClearingTheTarget_DropsTheLastSolve()
+    {
+        var harness = await LoadedHarness();
+        Choose(harness, "Lamball");
+        harness.Engine.Result = new SolverRunResult
+        {
+            Results = [OwnedRef(Instance("Lamball", PalGender.MALE, ivHp: 1, ivAttack: 1, ivDefense: 1))],
+            IsCanceled = false,
+        };
+        await harness.Vm.RunCommand.ExecuteAsync(null);
+        Assert.IsTrue(harness.Vm.HasSolutions);
+
+        harness.Target.SelectedSpecies = null;
+
+        Assert.IsFalse(harness.Target.HasSpecies);
+        Assert.IsFalse(harness.Vm.HasSolutions);
+        Assert.IsEmpty(harness.Vm.Solutions);
+        Assert.IsFalse(harness.Vm.CanRunSolver);
+
+        Choose(harness, "Lamball");
+        await harness.Vm.RunCommand.ExecuteAsync(null);
+        Assert.IsTrue(harness.Vm.HasSolutions);
+
+        harness.Target.ResetTargetCommand.Execute(null);
+
+        Assert.IsFalse(harness.Vm.HasSolutions);
+        Assert.IsEmpty(harness.Vm.Solutions);
     }
 
     [TestMethod]

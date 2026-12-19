@@ -1,0 +1,35 @@
+using PalCalc.Model;
+
+namespace PalCalc.UI.Avalonia.ViewModels;
+
+/// <summary>
+/// One saved target's specifier, stored as game objects plus the InternalName
+/// keys a later JSON file can write. Species, gender, passives, and min IVs
+/// are enough to rebuild the Target form.
+/// </summary>
+public sealed class TargetPalSnapshot
+{
+    public required string Id { get; init; }
+
+    public Pal? Species { get; init; }
+
+    public string? SpeciesInternalName { get; init; }
+
+    public PalGender Gender { get; init; } = PalGender.WILDCARD;
+
+    public IReadOnlyList<PassiveSkill> RequiredPassives { get; init; } = [];
+
+    public IReadOnlyList<PassiveSkill> OptionalPassives { get; init; } = [];
+
+    public IReadOnlyList<string> RequiredPassiveInternalNames { get; init; } = [];
+
+    public IReadOnlyList<string> OptionalPassiveInternalNames { get; init; } = [];
+
+    public int IvHp { get; init; }
+
+    public int IvAttack { get; init; }
+
+    public int IvDefense { get; init; }
+
+    public bool HasSpecies => Species is not null || !string.IsNullOrWhiteSpace(SpeciesInternalName);
+}

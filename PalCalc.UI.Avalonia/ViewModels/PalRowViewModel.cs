@@ -21,8 +21,8 @@ public sealed partial class PalRowViewModel : ViewModelBase
     public required string Owner { get; init; }
 
     /// <summary>
-    /// The save pal this row was built from. The guild/player filter uses it
-    /// to hide rows without dropping the pal from the loaded save.
+    /// The save pal this row was built from. Filters uses owner and location
+    /// on that object; the Load save list keeps every row.
     /// </summary>
     public PalInstance? SourcePal { get; init; }
 

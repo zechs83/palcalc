@@ -7,10 +7,10 @@ using PalCalc.UI.Avalonia.Services;
 namespace PalCalc.UI.Avalonia.ViewModels;
 
 /// <summary>
-/// Guild/player, container, wild-parent, and bred-parent filters. The Load save
-/// tab binds the guild tree, the Filters tab binds the same tree plus containers
-/// and pal lists, Solve reads <see cref="SourcePals"/>, and the Breeding tree
-/// workspace binds this same object so a checkbox there stays in sync.
+/// Guild/player, container, wild-parent, and bred-parent filters. The Filters
+/// tab binds the guild tree, containers, and pal lists. Solve reads
+/// <see cref="SourcePals"/>, and the Breeding tree workspace binds this same
+/// object so a checkbox there stays in sync. Load save shows every pal.
 /// </summary>
 public partial class FiltersViewModel : ViewModelBase
 {
@@ -129,15 +129,6 @@ public partial class FiltersViewModel : ViewModelBase
         };
     }
 
-    /// <summary>
-    /// Whether the Load save pal list should show this pal under the current
-    /// guild/player checks. Container toggles stay on the Filters tab.
-    /// </summary>
-    public bool IncludesInPalList(PalInstance pal)
-    {
-        ArgumentNullException.ThrowIfNull(pal);
-        return SourcePalFilter.MatchesGuildOrPlayer(_loadSave.CurrentSave, pal, CurrentSelection());
-    }
 
     public string Stamp()
     {
@@ -236,10 +227,10 @@ public partial class FiltersViewModel : ViewModelBase
         var nodes = members.Select(player =>
         {
             var node = new PlayerFilterNode(player, OnTreeEdited);
-            // A new save starts with every player checked. A rebuild of the same
+            // A new save starts with every player unchecked. A rebuild of the same
             // tree keeps the boxes the user already set.
-            if (hadTree && !previouslyChecked.Contains(player.PlayerId))
-                node.SetCheckedQuietly(false);
+            if (hadTree && previouslyChecked.Contains(player.PlayerId))
+                node.SetCheckedQuietly(true);
             return node;
         });
         return new GuildFilterNode(guild, nodes, OnTreeEdited);
@@ -306,9 +297,9 @@ public partial class FiltersViewModel : ViewModelBase
     {
         var players = save?.Players?.Count ?? 0;
         if (players <= 1)
-            return "This save has one player, so every guild and player starts checked.";
+            return "This save has one player. Check that guild or player to include their pals.";
 
-        return "Check a guild to include every player in it, or pick any combination of players. Base pals follow the guild.";
+        return "Check a guild to include every player in it, or pick any combination of players. Base pals follow the guild. Guilds and players start unchecked.";
     }
 
     private void Publish()

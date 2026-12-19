@@ -12,7 +12,7 @@
          The path list and the tree instead have a min and max height: tall enough to read
          on a 1280×720 window, short enough that a long result still scrolls inside the box
          while the page scrollbar reaches the surgery section above it. -->
-    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+    <ScrollViewer x:Name="PageScroller" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
     <StackPanel Margin="8,12,8,16" Spacing="12">
         <StackPanel Spacing="2">
             <TextBlock Text="Find a breeding path" FontSize="26" FontWeight="SemiBold"/>
@@ -42,45 +42,45 @@
             <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="12" RowDefinitions="Auto,Auto" RowSpacing="12"
                   IsEnabled="{Binding CanEditSettings}">
                 <StackPanel Spacing="4">
-                    <TextBlock Text="Max breeding steps"
-                               ToolTip.Tip="How many breeding steps a path may use to reach the target. Usually keep this at or below Max solver steps."/>
+                    <TextBlock Text="Max Breeding Steps"
+                               ToolTip.Tip="How many breeding steps a path may use to reach the target. Usually keep this at or below Max Solver Steps."/>
                     <TextBox Text="{Binding Settings.MaxBreedingStepsText, Mode=TwoWay}"
-                             AutomationProperties.Name="Max breeding steps"/>
+                             AutomationProperties.Name="Max Breeding Steps"/>
                     <TextBlock Classes="muted" Text="1 to 20. Default 6."/>
                 </StackPanel>
                 <StackPanel Grid.Column="1" Spacing="4">
-                    <TextBlock Text="Max wild pals"
+                    <TextBlock Text="Max Wild Pals"
                                ToolTip.Tip="How many wild catches a path may add. 0 uses only pals you already own."/>
                     <TextBox Text="{Binding Settings.MaxWildPalsText, Mode=TwoWay}"
-                             AutomationProperties.Name="Max wild pals"/>
+                             AutomationProperties.Name="Max Wild Pals"/>
                     <TextBlock Classes="muted" Text="0 to 15. Default 0."/>
                 </StackPanel>
                 <StackPanel Grid.Column="2" Spacing="4">
-                    <TextBlock Text="Max solver steps"
-                               ToolTip.Tip="How many search passes the solver may run. Keep this the same as, or bigger than, Max breeding steps."/>
+                    <TextBlock Text="Max Solver Steps"
+                               ToolTip.Tip="How many search passes the solver may run. Keep this the same as, or bigger than, Max Breeding Steps."/>
                     <TextBox Text="{Binding Settings.MaxSolverIterationsText, Mode=TwoWay}"
-                             AutomationProperties.Name="Max solver steps"/>
+                             AutomationProperties.Name="Max Solver Steps"/>
                     <TextBlock Classes="muted" Text="1 to 99. Default 20."/>
                 </StackPanel>
                 <StackPanel Grid.Column="3" Spacing="4">
-                    <TextBlock Text="Max CPU threads"
-                               ToolTip.Tip="How many CPU threads the search may use. 0 uses every core on this computer."/>
+                    <TextBlock Text="Max CPUs"
+                               ToolTip.Tip="How many CPUs the search may use. 0 uses every core on this computer."/>
                     <TextBox Text="{Binding Settings.MaxThreadsText, Mode=TwoWay}"
-                             AutomationProperties.Name="Max CPU threads"/>
+                             AutomationProperties.Name="Max CPUs"/>
                     <TextBlock Classes="muted" Text="0 = all CPU cores."/>
                 </StackPanel>
                 <StackPanel Grid.Row="1" Spacing="4">
-                    <TextBlock Text="Max input irrelevant passives"
+                    <TextBlock Text="Max Input Irrelevant Passives"
                                ToolTip.Tip="How many extra passives an owned parent may have beyond the ones the target asked for."/>
                     <TextBox Text="{Binding Settings.MaxInputIrrelevantPassivesText, Mode=TwoWay}"
-                             AutomationProperties.Name="Max input irrelevant passives"/>
+                             AutomationProperties.Name="Max Input Irrelevant Passives"/>
                     <TextBlock Classes="muted" Text="0 to 4. Default 2."/>
                 </StackPanel>
                 <StackPanel Grid.Row="1" Grid.Column="1" Spacing="4">
-                    <TextBlock Text="Max bred irrelevant passives"
+                    <TextBlock Text="Max Bred Irrelevant Passives"
                                ToolTip.Tip="How many extra passives a bred child may keep. Higher values can find shorter paths and take much longer."/>
                     <TextBox Text="{Binding Settings.MaxBredIrrelevantPassivesText, Mode=TwoWay}"
-                             AutomationProperties.Name="Max bred irrelevant passives"/>
+                             AutomationProperties.Name="Max Bred Irrelevant Passives"/>
                     <TextBlock Classes="muted" Text="0 to 4. Default 1."/>
                 </StackPanel>
                 <StackPanel Grid.Row="1" Grid.Column="2" Spacing="4">
@@ -91,10 +91,10 @@
                     <TextBlock Classes="muted" Text="1 to 60. Default 7."/>
                 </StackPanel>
                 <StackPanel Grid.Row="1" Grid.Column="3" Spacing="4">
-                    <CheckBox Content="Allow special cakes for passives"
+                    <CheckBox Content="Allow Special Cakes for Passives"
                               IsChecked="{Binding Settings.AllowSpecialCakesForPassives, Mode=TwoWay}"
                               ToolTip.Tip="When this is off, Special Cakes are only used to inherit several attacks. When it is on, cakes can also lock in four passives, and the search checks many more pairs."
-                              AutomationProperties.Name="Allow special cakes for passives"/>
+                              AutomationProperties.Name="Allow Special Cakes for Passives"/>
                     <TextBlock Classes="muted" Text="Off by default."/>
                 </StackPanel>
             </Grid>
@@ -110,15 +110,15 @@
                                       IsChecked="{Binding Surgery.UseGenderReversers, Mode=TwoWay}"
                                       ToolTip.Tip="Count a pal as the other gender without extra eggs or catches. Each reverser is named in the breeding steps."
                                       AutomationProperties.Name="Use Gender Reversers"/>
-                            <CheckBox Grid.Column="1" Content="Skip Surgery Search"
+                            <CheckBox Grid.Column="1" Content="Simplify Surgery Search"
                                       IsChecked="{Binding Surgery.SkipSurgerySearch, Mode=TwoWay}"
                                       ToolTip.Tip="Apply surgery passives only after the search. Faster, and it can miss a parent that already has the passive."
-                                      AutomationProperties.Name="Skip Surgery Search"/>
+                                      AutomationProperties.Name="Simplify Surgery Search"/>
                             <StackPanel Grid.Column="2" Spacing="4">
                                 <TextBlock Text="Max Gold Cost"
                                            ToolTip.Tip="The most gold a path may spend at the surgery table. 0 blocks paid surgery. The cap is 1,000,000."/>
                                 <TextBox Text="{Binding Surgery.MaxGoldCostText, Mode=TwoWay}"
-                                         AutomationProperties.Name="Max gold cost"/>
+                                         AutomationProperties.Name="Max Gold Cost"/>
                             </StackPanel>
                         </Grid>
                         <TextBlock Classes="invalid"
@@ -158,7 +158,7 @@
             <TextBlock Classes="muted" Text="{Binding TimeAssumption}"/>
 
             <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Classes="primary" Content="Run solver" Command="{Binding RunCommand}" MinWidth="120"
+                <Button Classes.runReady="{Binding CanRunSolver}" Content="Run Solver" Command="{Binding RunCommand}" MinWidth="120"
                         ToolTip.Tip="Search for breeding paths using the loaded save and the current target."/>
                 <Button Content="Pause" Command="{Binding PauseCommand}" MinWidth="96"
                         ToolTip.Tip="Pause the search. It keeps its place."/>

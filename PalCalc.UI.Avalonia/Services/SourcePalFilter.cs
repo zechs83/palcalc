@@ -3,10 +3,10 @@ using PalCalc.Model;
 namespace PalCalc.UI.Avalonia.Services;
 
 /// <summary>
-/// Which owned pals the solver may use. Defaults match a new WPF window:
-/// every guild and player, every container PalCalc.UI can toggle, and pals on
-/// expedition. Palbox, party, and Dimensional Pal Storage stay on unless the
-/// guild/player tree hides them.
+/// Which owned pals the solver may use. Containers start included. Guild and
+/// player checks start off, so a new Filters screen includes no owned world
+/// pals until the user picks a source. Global Palbox and custom containers
+/// still follow their own checkboxes.
 /// </summary>
 public sealed class SourceFilterSelection
 {

@@ -202,4 +202,25 @@ public partial class BreedingTreeView : UserControl
         _drag = null;
         pointer.Capture(null);
     }
+
+    private void OnTargetCardSelected(object? sender, SelectionChangedEventArgs e)
+    {
+        if (DataContext is not BreedingTreeViewModel tree)
+            return;
+        if (e.AddedItems.Count == 0 || e.AddedItems[0] is not SavedTargetPalViewModel card)
+            return;
+
+        tree.TargetPals.Select(card);
+    }
+
+    private void OnTargetDeletePressed(object? sender, PointerPressedEventArgs e)
+    {
+        // Tunnel the press so the ListBox does not select the card we are removing.
+        e.Handled = true;
+        if (sender is Button { Command: { } command } button
+            && command.CanExecute(button.CommandParameter))
+        {
+            command.Execute(button.CommandParameter);
+        }
+    }
 }

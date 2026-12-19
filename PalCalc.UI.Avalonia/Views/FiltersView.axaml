@@ -7,73 +7,80 @@
              x:Class="PalCalc.UI.Avalonia.Views.FiltersView"
              x:DataType="vm:FiltersViewModel">
 
-    <!-- Page scroller so the container toggles and both pal checklists can run long
-         without trapping the lists in a star row. Each checklist has its own max height. -->
+    <!-- Page scroller so the guild tree, container toggles, and both pal checklists
+         can run long without trapping the lists in a star row. Guilds sit top-left
+         and Source containers top-right so 900×600 still shows both columns. -->
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
     <StackPanel Margin="8,12,8,16" Spacing="16" IsEnabled="{Binding IsEditingEnabled}">
         <StackPanel Spacing="4">
             <TextBlock Text="Choose source pals" FontSize="26" FontWeight="SemiBold"/>
             <TextBlock Classes="muted" TextWrapping="Wrap"
-                       Text="These filters decide which owned pals, wild catches, and bred parents the solver may use. The guild and player checkboxes on Load save are the same choice shown here."/>
+                       Text="These filters decide which owned pals, wild catches, and bred parents the solver may use."/>
             <TextBlock Text="{Binding IncludedSummary}" FontWeight="SemiBold" TextWrapping="Wrap"/>
         </StackPanel>
 
-        <Border Classes="card">
-            <StackPanel Spacing="8">
-                <TextBlock Classes="section" Text="Guilds and players"/>
-                <TextBlock Classes="muted" Text="{Binding PlayerHelp}"/>
-                <ItemsControl ItemsSource="{Binding Guilds}">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:GuildFilterNode">
-                            <StackPanel Margin="0,4,0,8" Spacing="2">
-                                <!-- IsThreeState stays false so a click on a checked guild
-                                     writes false, not null. Avalonia still paints the
-                                     indeterminate mark when IsChecked is bound to null. -->
-                                <CheckBox IsThreeState="False"
-                                          IsChecked="{Binding IsChecked, Mode=TwoWay}"
-                                          Content="{Binding Label}"
-                                          AutomationProperties.Name="{Binding Label}"/>
-                                <ItemsControl ItemsSource="{Binding Players}" Margin="22,0,0,0">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate x:DataType="vm:PlayerFilterNode">
-                                            <CheckBox Margin="0,2"
-                                                      IsChecked="{Binding IsChecked, Mode=TwoWay}"
-                                                      Content="{Binding Label}"
-                                                      AutomationProperties.Name="{Binding Label}"/>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </StackPanel>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </StackPanel>
-        </Border>
-
-        <Border Classes="card">
-            <StackPanel Spacing="8">
-                <TextBlock Classes="section" Text="Source containers"/>
-                <TextBlock Classes="muted"
-                           Text="Turn a container off to exclude its pals from breeding. Counts follow the guild and player filter."/>
-                <ItemsControl ItemsSource="{Binding Containers}">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:SourceContainerOption">
-                            <CheckBox Margin="0,4" IsChecked="{Binding IsIncluded, Mode=TwoWay}"
-                                      ToolTip.Tip="{Binding Hint}"
-                                      AutomationProperties.Name="{Binding Label}">
-                                <StackPanel Spacing="0">
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <TextBlock Text="{Binding Label}"/>
-                                        <TextBlock Classes="muted" Text="{Binding CountLabel}"/>
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+            <Border Classes="card">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="section" Text="Guilds and players"/>
+                    <TextBlock Classes="muted" Text="{Binding PlayerHelp}"/>
+                    <ScrollViewer MaxHeight="240" HorizontalScrollBarVisibility="Disabled">
+                        <ItemsControl ItemsSource="{Binding Guilds}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:GuildFilterNode">
+                                    <StackPanel Margin="0,4,0,8" Spacing="2">
+                                        <!-- IsThreeState stays false so a click on a checked guild
+                                             writes false, not null. Avalonia still paints the
+                                             indeterminate mark when IsChecked is bound to null. -->
+                                        <CheckBox IsThreeState="False"
+                                                  IsChecked="{Binding IsChecked, Mode=TwoWay}"
+                                                  Content="{Binding Label}"
+                                                  AutomationProperties.Name="{Binding Label}"/>
+                                        <ItemsControl ItemsSource="{Binding Players}" Margin="22,0,0,0">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="vm:PlayerFilterNode">
+                                                    <CheckBox Margin="0,2"
+                                                              IsChecked="{Binding IsChecked, Mode=TwoWay}"
+                                                              Content="{Binding Label}"
+                                                              AutomationProperties.Name="{Binding Label}"/>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
                                     </StackPanel>
-                                    <TextBlock Classes="muted" Text="{Binding Hint}"/>
-                                </StackPanel>
-                            </CheckBox>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </StackPanel>
-        </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </StackPanel>
+            </Border>
+
+            <Border Grid.Column="1" Classes="card">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="section" Text="Source containers"/>
+                    <TextBlock Classes="muted"
+                               Text="Turn a container off to exclude its pals from breeding. Counts follow the guild and player filter."/>
+                    <ScrollViewer MaxHeight="240" HorizontalScrollBarVisibility="Disabled">
+                        <ItemsControl ItemsSource="{Binding Containers}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:SourceContainerOption">
+                                    <CheckBox Margin="0,4" IsChecked="{Binding IsIncluded, Mode=TwoWay}"
+                                              ToolTip.Tip="{Binding Hint}"
+                                              AutomationProperties.Name="{Binding Label}">
+                                        <StackPanel Spacing="0">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <TextBlock Text="{Binding Label}"/>
+                                                <TextBlock Classes="muted" Text="{Binding CountLabel}"/>
+                                            </StackPanel>
+                                            <TextBlock Classes="muted" Text="{Binding Hint}"/>
+                                        </StackPanel>
+                                    </CheckBox>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </StackPanel>
+            </Border>
+        </Grid>
 
         <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
             <Border Classes="card">
