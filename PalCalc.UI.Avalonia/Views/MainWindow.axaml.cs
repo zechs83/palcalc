@@ -1,11 +1,31 @@
 using Avalonia.Controls;
+using PalCalc.UI.Avalonia.ViewModels;
 
 namespace PalCalc.UI.Avalonia.Views;
 
 public partial class MainWindow : Window
 {
+    private MainWindowViewModel? _window;
+
     public MainWindow()
     {
         InitializeComponent();
+        DataContextChanged += (_, _) => AttachWindow(DataContext as MainWindowViewModel);
+        AttachWindow(DataContext as MainWindowViewModel);
     }
+
+    private void AttachWindow(MainWindowViewModel? window)
+    {
+        if (ReferenceEquals(_window, window))
+            return;
+
+        if (_window is not null)
+            _window.ScrollSolveToRunRequested -= OnScrollSolveToRun;
+
+        _window = window;
+        if (_window is not null)
+            _window.ScrollSolveToRunRequested += OnScrollSolveToRun;
+    }
+
+    private void OnScrollSolveToRun(object? sender, EventArgs e) => SolveView.ScrollToRun();
 }

@@ -6,8 +6,9 @@ using Avalonia.Interactivity;
 namespace PalCalc.UI.Avalonia.Views;
 
 /// <summary>
-/// Searchable dropdown used by the Pal and passive pickers. The text box and
-/// chevron open a popup list. Typing filters that list. A click commits the
+/// Searchable dropdown used by the Pal and passive pickers. The closed control
+/// is one ComboBox-shaped box with the chevron inside. The text box and chevron
+/// open an opaque popup list. Typing filters that list. A click commits the
 /// row under the pointer, even after the list has been scrolled.
 /// </summary>
 public partial class SearchableDropDown : UserControl
@@ -82,6 +83,9 @@ public partial class SearchableDropDown : UserControl
     {
         RefreshVisible();
         HighlightCurrentOrFirst();
+        // Match the popup to the closed box so a wide Pal picker doesn't open a
+        // skinny list, and a narrow sidebar still gets a readable width.
+        DropSurface.MinWidth = Math.Max(180, Bounds.Width);
         DropPopup.IsOpen = true;
     }
 
@@ -162,6 +166,14 @@ public partial class SearchableDropDown : UserControl
                 _syncing = false;
             }
         }
+    }
+
+    private void OnInputGotFocus(object? sender, RoutedEventArgs e) => Chrome.Classes.Set("focused", true);
+
+    private void OnInputLostFocus(object? sender, RoutedEventArgs e)
+    {
+        if (!DropPopup.IsOpen)
+            Chrome.Classes.Set("focused", false);
     }
 
     private void OnInputPressed(object? sender, PointerPressedEventArgs e)
@@ -260,6 +272,9 @@ public partial class SearchableDropDown : UserControl
 
     private void OnPopupClosed(object? sender, EventArgs e)
     {
+        if (!Input.IsFocused)
+            Chrome.Classes.Set("focused", false);
+
         // After a dismiss, put the chosen label back if the user only typed a filter.
         if (SelectedItem is not null && string.IsNullOrWhiteSpace(Input.Text) == false)
         {

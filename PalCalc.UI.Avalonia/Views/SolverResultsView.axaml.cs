@@ -8,4 +8,10 @@ public partial class SolverResultsView : UserControl
     {
         InitializeComponent();
     }
+
+    /// <summary>
+    /// Moves the page scroller to the Run Solver button at the bottom of the
+    /// settings block.
+    /// </summary>
+    public void ScrollToRun() => PageScroller.ScrollToEnd();
 }

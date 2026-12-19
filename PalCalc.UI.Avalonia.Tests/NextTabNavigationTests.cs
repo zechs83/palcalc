@@ -141,8 +141,17 @@ public class NextTabNavigationTests
         Assert.IsFalse(window.ShowNextFromSolve);
         Assert.IsTrue(window.ShowNextButton);
         Assert.AreEqual("Run Solver First", window.NextButtonLabel);
+        var scrolled = 0;
+        window.ScrollSolveToRunRequested += (_, _) => scrolled++;
         window.GoNextCommand.Execute(null);
         Assert.AreEqual(MainWindowViewModel.SolveTab, window.SelectedTabIndex);
+        Assert.AreEqual(1, scrolled);
+
+        window.SelectedTabIndex = MainWindowViewModel.FiltersTab;
+        Assert.AreEqual("Select a Source", window.NextButtonLabel);
+        window.GoNextCommand.Execute(null);
+        Assert.AreEqual(1, scrolled);
+        window.SelectedTabIndex = MainWindowViewModel.SolveTab;
 
         await window.Solve.RunCommand.ExecuteAsync(null);
 

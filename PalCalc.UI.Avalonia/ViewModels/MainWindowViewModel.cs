@@ -168,13 +168,27 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// Advances from the current stepped tab. Does nothing while the button is red.
+    /// The Solve tab should scroll to Run Solver. Raised only when the red
+    /// button says <c>Run Solver First</c>.
+    /// </summary>
+    public event EventHandler? ScrollSolveToRunRequested;
+
+    /// <summary>
+    /// Advances from the current stepped tab. A red click does nothing, except
+    /// <c>Run Solver First</c>, which scrolls the Solve tab to the Run button.
     /// </summary>
     [RelayCommand]
     private void GoNext()
     {
-        if (!ShowNextButton || !NextButtonReady)
+        if (!ShowNextButton)
             return;
+
+        if (!NextButtonReady)
+        {
+            if (SelectedTabIndex == SolveTab && NextButtonLabel == "Run Solver First")
+                ScrollSolveToRunRequested?.Invoke(this, EventArgs.Empty);
+            return;
+        }
 
         SelectedTabIndex = SelectedTabIndex switch
         {

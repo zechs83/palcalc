@@ -12,6 +12,16 @@
         MinWidth="900" MinHeight="600"
         WindowStartupLocation="CenterScreen">
 
+    <Window.Styles>
+        <!-- Hug the header text. Fluent's default TabItem padding leaves a wide
+             empty strip on each tab. -->
+        <Style Selector="TabItem">
+            <Setter Property="Padding" Value="10,6"/>
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="MinHeight" Value="32"/>
+        </Style>
+    </Window.Styles>
+
     <!-- Tabs keep each screen full width. 1600×900 is the size we lay the window
          out for; 900×600 is as small as the text still fits. Filters, Target, Solve,
          and Breeding tree stay hidden until a save loads. SelectedIndex is on the
@@ -31,7 +41,7 @@
                 <views:TargetSelectionView DataContext="{Binding Target}"/>
             </TabItem>
             <TabItem Header="Solve" IsVisible="{Binding HasLoadedSave}">
-                <views:SolverResultsView DataContext="{Binding Solve}"/>
+                <views:SolverResultsView x:Name="SolveView" DataContext="{Binding Solve}"/>
             </TabItem>
             <!-- All-in-one workspace: full-height Target Pals sidebar, compact solver bar
                  over the tree, and the Target / Source / Results sidebar. -->

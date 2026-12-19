@@ -59,6 +59,19 @@ public class SearchableDropDownTests
     }
 
     [TestMethod]
+    public void Open_KeepsThePopupReady_AfterTheComboBoxRestyle()
+    {
+        var drop = new SearchableDropDown { ItemsSource = new[] { "Chikipi", "Vixy" } };
+        drop.Open();
+
+        Assert.IsTrue(drop.IsDropDownOpen);
+        CollectionAssert.AreEqual(new[] { "Chikipi", "Vixy" }, drop.VisibleItems.Cast<string>().ToArray());
+        drop.Choose("Vixy");
+        Assert.AreEqual("Vixy", drop.SelectedItem);
+        Assert.IsFalse(drop.IsDropDownOpen);
+    }
+
+    [TestMethod]
     public void PassiveSlot_ChooseLaterItem_UpdatesTheSharedTarget()
     {
         var db = PalDB.LoadEmbedded();

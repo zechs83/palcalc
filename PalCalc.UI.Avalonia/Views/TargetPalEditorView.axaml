@@ -7,8 +7,9 @@
 
     <!-- Pal and Gender sit side by side. Passive slots use a 2×2 grid when the
          editor is wide enough, and stack when the sidebar is narrow. The shared
-         searchable dropdown opens on click or the chevron, filters as you type,
-         and commits the exact row that was clicked. -->
+         searchable dropdown looks like the Gender ComboBox: one rounded box with
+         the chevron inside, and an opaque popup. It opens on click or the chevron,
+         filters as you type, and commits the exact row that was clicked. -->
     <StackPanel Spacing="10">
         <Grid ColumnDefinitions="2*,8,1*">
             <StackPanel Spacing="4">

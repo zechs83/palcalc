@@ -42,6 +42,14 @@
             <Setter Property="MinHeight" Value="28"/>
             <Setter Property="Padding" Value="6,2"/>
         </Style>
+        <Style Selector="Border.solverGroup">
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="Padding" Value="8,6"/>
+            <Setter Property="Margin" Value="0,0,8,8"/>
+        </Style>
         <Style Selector="Button.zoomPill">
             <Setter Property="MinWidth" Value="36"/>
             <Setter Property="Padding" Value="8,4"/>
@@ -50,9 +58,10 @@
 
 
     <!-- Full-height 3-column workspace. Left: save name, Game Settings, Target Pals.
-         Center: compact solver bar over the tree. Right: Target Pal, Source Pals,
-         Results. Zoom is a layout transform from the top-left, so the scrollable
-         size is the scaled tree and the fit math stays honest. -->
+         Center: five-group solver bar over the tree, matching the original
+         SolverControlsView labels. Right: Target Pal, Source Pals, Results.
+         Zoom is a layout transform from the top-left, so the scrollable size is
+         the scaled tree and the fit math stays honest. -->
     <Grid Margin="4,8,4,4">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="246" MinWidth="180" MaxWidth="360"/>
@@ -173,210 +182,234 @@
                       ResizeDirection="Columns"/>
 
         <Grid Grid.Column="2" RowDefinitions="Auto,*" RowSpacing="6">
+            <!-- Same five groups as the original SolverControlsView, wrapping in
+                 the compact top bar. Labels and values bind the same Solve objects
+                 the stepped Solve tab uses. -->
             <Border Classes="toolbarGroup" Margin="0" Padding="8,6">
-                <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+                <StackPanel Spacing="4">
                     <WrapPanel Orientation="Horizontal" IsEnabled="{Binding Solve.CanEditSettings}">
-                        <CheckBox Margin="0,0,8,4" Content="Gender Reversers"
-                                  IsChecked="{Binding Surgery.UseGenderReversers, Mode=TwoWay}"
-                                  ToolTip.Tip="Count a pal as the other gender without extra eggs or catches."
-                                  AutomationProperties.Name="Use Gender Reversers"/>
-                        <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,0,8,4">
-                            <TextBlock Classes="toolbarLabel" Text="Gold"/>
-                            <TextBox Classes="toolbarBox" Width="56"
-                                     Text="{Binding Surgery.MaxGoldCostText, Mode=TwoWay}"
-                                     ToolTip.Tip="The most gold a path may spend at the surgery table. 0 blocks paid surgery."
-                                     AutomationProperties.Name="Max gold cost"/>
-                        </StackPanel>
-                        <CheckBox Margin="0,0,8,4" Content="Skip Surgery"
-                                  IsChecked="{Binding Surgery.SkipSurgerySearch, Mode=TwoWay}"
-                                  ToolTip.Tip="Apply surgery passives only after the search. Faster, and it can miss a parent that already has the passive."
-                                  AutomationProperties.Name="Skip Surgery Search"/>
-                        <Button Margin="0,0,8,4" Content="Surgery Passives" Padding="8,4"
-                                AutomationProperties.Name="Allowed Surgery Passives">
-                            <Button.Flyout>
-                                <Flyout Placement="Bottom">
-                                    <StackPanel Width="340" Spacing="8"
-                                                DataContext="{Binding Surgery}"
-                                                x:DataType="vm:SurgerySettingsViewModel"
-                                                IsEnabled="{Binding IsEditingEnabled}">
-                                        <TextBlock Text="Allowed Surgery Passives" FontWeight="SemiBold"/>
-                                        <TextBox Text="{Binding PassiveQuery, Mode=TwoWay}"
-                                                 PlaceholderText="Search surgery passives"
-                                                 AutomationProperties.Name="Search surgery passives"/>
-                                        <WrapPanel>
-                                            <Button Margin="0,0,8,4" Content="Select all" Command="{Binding SelectAllCommand}" MinWidth="88"/>
-                                            <Button Margin="0,0,8,4" Content="Clear" Command="{Binding ClearCommand}" MinWidth="72"/>
-                                            <Button Margin="0,0,0,4" Content="Reset to defaults" Command="{Binding ResetToDefaultsCommand}" MinWidth="132"/>
-                                        </WrapPanel>
-                                        <TextBlock Classes="muted" Text="{Binding FilterStatus}"/>
-                                        <ScrollViewer MaxHeight="240" HorizontalScrollBarVisibility="Disabled">
-                                            <ItemsControl ItemsSource="{Binding FilteredPassives}">
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate x:DataType="vm:SurgeryPassiveOption">
-                                                        <CheckBox Margin="0,2" IsChecked="{Binding IsAllowed, Mode=TwoWay}">
-                                                            <StackPanel Spacing="0">
-                                                                <TextBlock Text="{Binding Name}"/>
-                                                                <TextBlock Classes="muted" Text="{Binding Detail}"/>
-                                                            </StackPanel>
-                                                        </CheckBox>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                        </ScrollViewer>
-                                    </StackPanel>
-                                </Flyout>
-                            </Button.Flyout>
-                        </Button>
-                        <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,0,8,4">
-                            <TextBlock Classes="toolbarLabel" Text="Steps"/>
-                            <TextBox Classes="toolbarBox" Text="{Binding Settings.MaxBreedingStepsText, Mode=TwoWay}"
-                                     AutomationProperties.Name="Max breeding steps"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,0,8,4">
-                            <TextBlock Classes="toolbarLabel" Text="Wild"/>
-                            <TextBox Classes="toolbarBox" Text="{Binding Settings.MaxWildPalsText, Mode=TwoWay}"
-                                     AutomationProperties.Name="Max wild pals"/>
-                        </StackPanel>
-                        <Button Margin="0,0,8,4" Content="Bred Pals" Padding="8,4"
-                                AutomationProperties.Name="Allowed Bred Pals">
-                            <Button.Flyout>
-                                <Flyout Placement="Bottom">
-                                    <StackPanel Width="340" Spacing="8"
-                                                DataContext="{Binding Filters.BredPals}"
-                                                x:DataType="vm:PalAllowListViewModel"
-                                                IsEnabled="{Binding IsEditingEnabled}">
-                                        <TextBlock Text="Allowed Bred Pals" FontWeight="SemiBold"/>
-                                        <TextBox Text="{Binding Query, Mode=TwoWay}"
-                                                 PlaceholderText="Search bred pals"
-                                                 AutomationProperties.Name="Search bred pals"/>
-                                        <WrapPanel>
-                                            <Button Margin="0,0,8,4" Content="Select All" Command="{Binding SelectAllCommand}" MinWidth="88"/>
-                                            <Button Margin="0,0,8,4" Content="Clear" Command="{Binding ClearCommand}" MinWidth="72"/>
-                                            <Button Margin="0,0,0,4" Content="Reset to defaults" Command="{Binding ResetToDefaultsCommand}" MinWidth="132"/>
-                                        </WrapPanel>
-                                        <TextBlock Classes="muted" Text="{Binding FilterStatus}"/>
-                                        <ScrollViewer MaxHeight="240" HorizontalScrollBarVisibility="Disabled">
-                                            <ItemsControl ItemsSource="{Binding FilteredPals}">
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate x:DataType="vm:PalAllowOption">
-                                                        <CheckBox Margin="0,2" IsChecked="{Binding IsAllowed, Mode=TwoWay}">
-                                                            <StackPanel Spacing="0">
-                                                                <TextBlock Text="{Binding Display}"/>
-                                                                <TextBlock Classes="muted" Text="{Binding Detail}"/>
-                                                            </StackPanel>
-                                                        </CheckBox>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                        </ScrollViewer>
-                                    </StackPanel>
-                                </Flyout>
-                            </Button.Flyout>
-                        </Button>
-                        <Button Margin="0,0,8,4" Content="Wild Pals" Padding="8,4"
-                                AutomationProperties.Name="Allowed Wild Pals">
-                            <Button.Flyout>
-                                <Flyout Placement="Bottom">
-                                    <StackPanel Width="340" Spacing="8"
-                                                DataContext="{Binding Filters.WildPals}"
-                                                x:DataType="vm:PalAllowListViewModel"
-                                                IsEnabled="{Binding IsEditingEnabled}">
-                                        <TextBlock Text="Allowed Wild Pals" FontWeight="SemiBold"/>
-                                        <TextBox Text="{Binding Query, Mode=TwoWay}"
-                                                 PlaceholderText="Search wild pals"
-                                                 AutomationProperties.Name="Search wild pals"/>
-                                        <WrapPanel>
-                                            <Button Margin="0,0,8,4" Content="Select All" Command="{Binding SelectAllCommand}" MinWidth="88"/>
-                                            <Button Margin="0,0,8,4" Content="Clear" Command="{Binding ClearCommand}" MinWidth="72"/>
-                                            <Button Margin="0,0,0,4" Content="Reset to defaults" Command="{Binding ResetToDefaultsCommand}" MinWidth="132"/>
-                                        </WrapPanel>
-                                        <TextBlock Classes="muted" Text="{Binding FilterStatus}"/>
-                                        <ScrollViewer MaxHeight="240" HorizontalScrollBarVisibility="Disabled">
-                                            <ItemsControl ItemsSource="{Binding FilteredPals}">
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate x:DataType="vm:PalAllowOption">
-                                                        <CheckBox Margin="0,2" IsChecked="{Binding IsAllowed, Mode=TwoWay}">
-                                                            <StackPanel Spacing="0">
-                                                                <TextBlock Text="{Binding Display}"/>
-                                                                <TextBlock Classes="muted" Text="{Binding Detail}"/>
-                                                            </StackPanel>
-                                                        </CheckBox>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                        </ScrollViewer>
-                                    </StackPanel>
-                                </Flyout>
-                            </Button.Flyout>
-                        </Button>
-                        <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,0,8,4">
-                            <TextBlock Classes="toolbarLabel" Text="In. irr."/>
-                            <TextBox Classes="toolbarBox" Text="{Binding Settings.MaxInputIrrelevantPassivesText, Mode=TwoWay}"
-                                     ToolTip.Tip="Max input irrelevant passives"
-                                     AutomationProperties.Name="Max input irrelevant passives"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,0,8,4">
-                            <TextBlock Classes="toolbarLabel" Text="Bred irr."/>
-                            <TextBox Classes="toolbarBox" Text="{Binding Settings.MaxBredIrrelevantPassivesText, Mode=TwoWay}"
-                                     ToolTip.Tip="Max bred irrelevant passives"
-                                     AutomationProperties.Name="Max bred irrelevant passives"/>
-                        </StackPanel>
-                        <CheckBox Margin="0,0,8,4" Content="Cakes"
-                                  IsChecked="{Binding Settings.AllowSpecialCakesForPassives, Mode=TwoWay}"
-                                  ToolTip.Tip="When this is off, Special Cakes are only used to inherit several attacks. When it is on, cakes can also lock in four passives."
-                                  AutomationProperties.Name="Allow special cakes for passives"/>
-                        <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,0,8,4">
-                            <TextBlock Classes="toolbarLabel" Text="Solver"/>
-                            <TextBox Classes="toolbarBox" Text="{Binding Settings.MaxSolverIterationsText, Mode=TwoWay}"
-                                     AutomationProperties.Name="Max solver steps"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,0,8,4">
-                            <TextBlock Classes="toolbarLabel" Text="CPUs"/>
-                            <TextBox Classes="toolbarBox" Text="{Binding Settings.MaxThreadsText, Mode=TwoWay}"
-                                     ToolTip.Tip="0 = all CPU cores"
-                                     AutomationProperties.Name="Max CPUs"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,0,0,4">
-                            <TextBlock Classes="toolbarLabel" Text="Days"/>
-                            <TextBox Classes="toolbarBox" Text="{Binding Settings.MaxEffortDaysText, Mode=TwoWay}"
-                                     AutomationProperties.Name="Max days"/>
-                        </StackPanel>
+                        <Border Classes="solverGroup">
+                            <Grid ColumnDefinitions="Auto,8,Auto" RowDefinitions="Auto,5,Auto,5,Auto,5,Auto">
+                                <TextBlock Classes="toolbarLabel" Text="Use Gender Reversers"
+                                           ToolTip.Tip="Count a pal as the other gender without extra eggs or catches."/>
+                                <CheckBox Grid.Column="2"
+                                          IsChecked="{Binding Surgery.UseGenderReversers, Mode=TwoWay}"
+                                          AutomationProperties.Name="Use Gender Reversers"/>
+                                <TextBlock Grid.Row="2" Classes="toolbarLabel" Text="Max Gold Cost"
+                                           ToolTip.Tip="The most gold a path may spend at the surgery table. 0 blocks paid surgery."/>
+                                <TextBox Grid.Row="2" Grid.Column="2" Classes="toolbarBox" Width="64"
+                                         Text="{Binding Surgery.MaxGoldCostText, Mode=TwoWay}"
+                                         AutomationProperties.Name="Max Gold Cost"/>
+                                <TextBlock Grid.Row="4" Classes="toolbarLabel" Text="Simplify Surgery Search"
+                                           ToolTip.Tip="Apply surgery passives only after the search. Faster, and it can miss a parent that already has the passive."/>
+                                <CheckBox Grid.Row="4" Grid.Column="2"
+                                          IsChecked="{Binding Surgery.SkipSurgerySearch, Mode=TwoWay}"
+                                          AutomationProperties.Name="Simplify Surgery Search"/>
+                                <Button Grid.Row="6" Grid.ColumnSpan="3" Content="Allowed Surgery Passives" Padding="8,4"
+                                        HorizontalAlignment="Stretch"
+                                        AutomationProperties.Name="Allowed Surgery Passives">
+                                    <Button.Flyout>
+                                        <Flyout Placement="Bottom">
+                                            <StackPanel Width="340" Spacing="8"
+                                                        DataContext="{Binding Surgery}"
+                                                        x:DataType="vm:SurgerySettingsViewModel"
+                                                        IsEnabled="{Binding IsEditingEnabled}">
+                                                <TextBlock Text="Allowed Surgery Passives" FontWeight="SemiBold"/>
+                                                <TextBox Text="{Binding PassiveQuery, Mode=TwoWay}"
+                                                         PlaceholderText="Search surgery passives"
+                                                         AutomationProperties.Name="Search surgery passives"/>
+                                                <WrapPanel>
+                                                    <Button Margin="0,0,8,4" Content="Select all" Command="{Binding SelectAllCommand}" MinWidth="88"/>
+                                                    <Button Margin="0,0,8,4" Content="Clear" Command="{Binding ClearCommand}" MinWidth="72"/>
+                                                    <Button Margin="0,0,0,4" Content="Reset to defaults" Command="{Binding ResetToDefaultsCommand}" MinWidth="132"/>
+                                                </WrapPanel>
+                                                <TextBlock Classes="muted" Text="{Binding FilterStatus}"/>
+                                                <ScrollViewer MaxHeight="240" HorizontalScrollBarVisibility="Disabled">
+                                                    <ItemsControl ItemsSource="{Binding FilteredPassives}">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate x:DataType="vm:SurgeryPassiveOption">
+                                                                <CheckBox Margin="0,2" IsChecked="{Binding IsAllowed, Mode=TwoWay}">
+                                                                    <StackPanel Spacing="0">
+                                                                        <TextBlock Text="{Binding Name}"/>
+                                                                        <TextBlock Classes="muted" Text="{Binding Detail}"/>
+                                                                    </StackPanel>
+                                                                </CheckBox>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </ScrollViewer>
+                                            </StackPanel>
+                                        </Flyout>
+                                    </Button.Flyout>
+                                </Button>
+                            </Grid>
+                        </Border>
+
+                        <Border Classes="solverGroup">
+                            <Grid ColumnDefinitions="Auto,8,Auto" RowDefinitions="Auto,5,Auto">
+                                <TextBlock Classes="toolbarLabel" Text="Max Breeding Steps"/>
+                                <TextBox Grid.Column="2" Classes="toolbarBox"
+                                         Text="{Binding Settings.MaxBreedingStepsText, Mode=TwoWay}"
+                                         AutomationProperties.Name="Max Breeding Steps"/>
+                                <Button Grid.Row="2" Grid.ColumnSpan="3" Content="Allowed Bred Pals" Padding="8,4"
+                                        HorizontalAlignment="Stretch"
+                                        AutomationProperties.Name="Allowed Bred Pals">
+                                    <Button.Flyout>
+                                        <Flyout Placement="Bottom">
+                                            <StackPanel Width="340" Spacing="8"
+                                                        DataContext="{Binding Filters.BredPals}"
+                                                        x:DataType="vm:PalAllowListViewModel"
+                                                        IsEnabled="{Binding IsEditingEnabled}">
+                                                <TextBlock Text="Allowed Bred Pals" FontWeight="SemiBold"/>
+                                                <TextBox Text="{Binding Query, Mode=TwoWay}"
+                                                         PlaceholderText="Search bred pals"
+                                                         AutomationProperties.Name="Search bred pals"/>
+                                                <WrapPanel>
+                                                    <Button Margin="0,0,8,4" Content="Select All" Command="{Binding SelectAllCommand}" MinWidth="88"/>
+                                                    <Button Margin="0,0,8,4" Content="Clear" Command="{Binding ClearCommand}" MinWidth="72"/>
+                                                    <Button Margin="0,0,0,4" Content="Reset to defaults" Command="{Binding ResetToDefaultsCommand}" MinWidth="132"/>
+                                                </WrapPanel>
+                                                <TextBlock Classes="muted" Text="{Binding FilterStatus}"/>
+                                                <ScrollViewer MaxHeight="240" HorizontalScrollBarVisibility="Disabled">
+                                                    <ItemsControl ItemsSource="{Binding FilteredPals}">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate x:DataType="vm:PalAllowOption">
+                                                                <CheckBox Margin="0,2" IsChecked="{Binding IsAllowed, Mode=TwoWay}">
+                                                                    <StackPanel Spacing="0">
+                                                                        <TextBlock Text="{Binding Display}"/>
+                                                                        <TextBlock Classes="muted" Text="{Binding Detail}"/>
+                                                                    </StackPanel>
+                                                                </CheckBox>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </ScrollViewer>
+                                            </StackPanel>
+                                        </Flyout>
+                                    </Button.Flyout>
+                                </Button>
+                            </Grid>
+                        </Border>
+
+                        <Border Classes="solverGroup">
+                            <Grid ColumnDefinitions="Auto,8,Auto" RowDefinitions="Auto,5,Auto">
+                                <TextBlock Classes="toolbarLabel" Text="Max Wild Pals"/>
+                                <TextBox Grid.Column="2" Classes="toolbarBox"
+                                         Text="{Binding Settings.MaxWildPalsText, Mode=TwoWay}"
+                                         AutomationProperties.Name="Max Wild Pals"/>
+                                <Button Grid.Row="2" Grid.ColumnSpan="3" Content="Allowed Wild Pals" Padding="8,4"
+                                        HorizontalAlignment="Stretch"
+                                        AutomationProperties.Name="Allowed Wild Pals">
+                                    <Button.Flyout>
+                                        <Flyout Placement="Bottom">
+                                            <StackPanel Width="340" Spacing="8"
+                                                        DataContext="{Binding Filters.WildPals}"
+                                                        x:DataType="vm:PalAllowListViewModel"
+                                                        IsEnabled="{Binding IsEditingEnabled}">
+                                                <TextBlock Text="Allowed Wild Pals" FontWeight="SemiBold"/>
+                                                <TextBox Text="{Binding Query, Mode=TwoWay}"
+                                                         PlaceholderText="Search wild pals"
+                                                         AutomationProperties.Name="Search wild pals"/>
+                                                <WrapPanel>
+                                                    <Button Margin="0,0,8,4" Content="Select All" Command="{Binding SelectAllCommand}" MinWidth="88"/>
+                                                    <Button Margin="0,0,8,4" Content="Clear" Command="{Binding ClearCommand}" MinWidth="72"/>
+                                                    <Button Margin="0,0,0,4" Content="Reset to defaults" Command="{Binding ResetToDefaultsCommand}" MinWidth="132"/>
+                                                </WrapPanel>
+                                                <TextBlock Classes="muted" Text="{Binding FilterStatus}"/>
+                                                <ScrollViewer MaxHeight="240" HorizontalScrollBarVisibility="Disabled">
+                                                    <ItemsControl ItemsSource="{Binding FilteredPals}">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate x:DataType="vm:PalAllowOption">
+                                                                <CheckBox Margin="0,2" IsChecked="{Binding IsAllowed, Mode=TwoWay}">
+                                                                    <StackPanel Spacing="0">
+                                                                        <TextBlock Text="{Binding Display}"/>
+                                                                        <TextBlock Classes="muted" Text="{Binding Detail}"/>
+                                                                    </StackPanel>
+                                                                </CheckBox>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </ScrollViewer>
+                                            </StackPanel>
+                                        </Flyout>
+                                    </Button.Flyout>
+                                </Button>
+                            </Grid>
+                        </Border>
+
+                        <Border Classes="solverGroup">
+                            <Grid ColumnDefinitions="Auto,8,Auto" RowDefinitions="Auto,5,Auto,5,Auto">
+                                <TextBlock Classes="toolbarLabel" Text="Max Input Irrelevant Passives"
+                                           ToolTip.Tip="How many extra passives an owned parent may have beyond the ones the target asked for."/>
+                                <TextBox Grid.Column="2" Classes="toolbarBox"
+                                         Text="{Binding Settings.MaxInputIrrelevantPassivesText, Mode=TwoWay}"
+                                         AutomationProperties.Name="Max Input Irrelevant Passives"/>
+                                <TextBlock Grid.Row="2" Classes="toolbarLabel" Text="Max Bred Irrelevant Passives"
+                                           ToolTip.Tip="How many extra passives a bred child may keep. Higher values can find shorter paths and take much longer."/>
+                                <TextBox Grid.Row="2" Grid.Column="2" Classes="toolbarBox"
+                                         Text="{Binding Settings.MaxBredIrrelevantPassivesText, Mode=TwoWay}"
+                                         AutomationProperties.Name="Max Bred Irrelevant Passives"/>
+                                <TextBlock Grid.Row="4" Classes="toolbarLabel" Text="Allow Special Cakes for Passives"
+                                           ToolTip.Tip="When this is off, Special Cakes are only used to inherit several attacks. When it is on, cakes can also lock in four passives."/>
+                                <CheckBox Grid.Row="4" Grid.Column="2"
+                                          IsChecked="{Binding Settings.AllowSpecialCakesForPassives, Mode=TwoWay}"
+                                          AutomationProperties.Name="Allow Special Cakes for Passives"/>
+                            </Grid>
+                        </Border>
+
+                        <Border Classes="solverGroup">
+                            <StackPanel Spacing="5">
+                                <Grid ColumnDefinitions="Auto,8,Auto" RowDefinitions="Auto,5,Auto,5,Auto">
+                                    <TextBlock Classes="toolbarLabel" Text="Max Solver Steps"/>
+                                    <TextBox Grid.Column="2" Classes="toolbarBox"
+                                             Text="{Binding Settings.MaxSolverIterationsText, Mode=TwoWay}"
+                                             AutomationProperties.Name="Max Solver Steps"/>
+                                    <TextBlock Grid.Row="2" Classes="toolbarLabel" Text="Max CPUs"
+                                               ToolTip.Tip="0 uses every core on this computer."/>
+                                    <TextBox Grid.Row="2" Grid.Column="2" Classes="toolbarBox"
+                                             Text="{Binding Settings.MaxThreadsText, Mode=TwoWay}"
+                                             AutomationProperties.Name="Max CPUs"/>
+                                    <TextBlock Grid.Row="4" Classes="toolbarLabel" Text="Max Days"
+                                               ToolTip.Tip="Drop any path slower than this many days."/>
+                                    <TextBox Grid.Row="4" Grid.Column="2" Classes="toolbarBox"
+                                             Text="{Binding Settings.MaxEffortDaysText, Mode=TwoWay}"
+                                             AutomationProperties.Name="Max Days"/>
+                                </Grid>
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <Button Classes.runReady="{Binding Solve.CanRunSolver}"
+                                            Content="Run" Command="{Binding Solve.RunCommand}" MinWidth="64"
+                                            IsVisible="{Binding Solve.ShowRun}"
+                                            ToolTip.Tip="Search for breeding paths using the loaded save and the current target."/>
+                                    <Button Content="Pause" Command="{Binding Solve.PauseCommand}" MinWidth="64"
+                                            IsVisible="{Binding Solve.ShowPause}"/>
+                                    <Button Content="Resume" Command="{Binding Solve.ResumeCommand}" MinWidth="72"
+                                            IsVisible="{Binding Solve.ShowResume}"/>
+                                    <Button Content="Cancel" Command="{Binding Solve.CancelCommand}" MinWidth="64"
+                                            IsVisible="{Binding Solve.ShowCancel}"/>
+                                </StackPanel>
+                                <StackPanel Spacing="2" IsVisible="{Binding Solve.ShowProgress}">
+                                    <ProgressBar Minimum="0" Maximum="100" Value="{Binding Solve.OverallProgress}" Height="6"
+                                                 AutomationProperties.Name="Search progress"/>
+                                    <TextBlock Text="{Binding Solve.StatusMessage}" TextWrapping="Wrap" FontSize="11"/>
+                                    <TextBlock Classes="muted" FontSize="11"
+                                               Text="{Binding Solve.ElapsedLabel, StringFormat='Elapsed {0}'}"/>
+                                </StackPanel>
+                                <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap"
+                                           Text="{Binding Solve.Readiness}"
+                                           IsVisible="{Binding !Solve.ShowProgress}"/>
+                            </StackPanel>
+                        </Border>
                     </WrapPanel>
 
-                    <StackPanel Grid.Column="1" Grid.RowSpan="2" VerticalAlignment="Bottom" HorizontalAlignment="Right" Spacing="4" MinWidth="220">
-                        <WrapPanel HorizontalAlignment="Right">
-                            <Button Classes="primary" Margin="0,0,6,0" Content="Run" Command="{Binding Solve.RunCommand}" MinWidth="64"
-                                    ToolTip.Tip="Search for breeding paths using the loaded save and the current target."/>
-                            <Button Margin="0,0,6,0" Content="Pause" Command="{Binding Solve.PauseCommand}" MinWidth="64"
-                                    IsVisible="{Binding Solve.ShowPause}"/>
-                            <Button Margin="0,0,6,0" Content="Resume" Command="{Binding Solve.ResumeCommand}" MinWidth="72"
-                                    IsVisible="{Binding Solve.ShowResume}"/>
-                            <Button Content="Cancel" Command="{Binding Solve.CancelCommand}" MinWidth="64"
-                                    IsVisible="{Binding Solve.ShowCancel}"/>
-                        </WrapPanel>
-                        <StackPanel Spacing="2" IsVisible="{Binding Solve.ShowProgress}">
-                            <ProgressBar Minimum="0" Maximum="100" Value="{Binding Solve.OverallProgress}" Height="6"
-                                         AutomationProperties.Name="Search progress"/>
-                            <TextBlock Text="{Binding Solve.StatusMessage}" TextWrapping="Wrap" FontSize="11"/>
-                            <TextBlock Classes="muted" FontSize="11"
-                                       Text="{Binding Solve.ElapsedLabel, StringFormat='Elapsed {0}'}"/>
-                        </StackPanel>
-                        <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap"
-                                   Text="{Binding Solve.Readiness}"
-                                   IsVisible="{Binding !Solve.ShowProgress}"/>
-                    </StackPanel>
-
-                    <StackPanel Grid.Row="1" Spacing="2">
-                        <TextBlock Classes="invalid" FontSize="11"
-                                   Text="{Binding Surgery.ValidationMessage}"
-                                   IsVisible="{Binding Surgery.HasValidationMessage}"/>
-                        <TextBlock Classes="invalid" FontSize="11" Text="{Binding Solve.SettingsHelp}"
-                                   IsVisible="{Binding !Solve.SettingsAreValid}"/>
-                        <TextBlock Classes="invalid" FontSize="11" TextWrapping="Wrap"
-                                   Text="{Binding Solve.OutcomeMessage}"
-                                   IsVisible="{Binding Solve.OutcomeIsError}"/>
-                    </StackPanel>
-                </Grid>
+                    <TextBlock Classes="invalid" FontSize="11"
+                               Text="{Binding Surgery.ValidationMessage}"
+                               IsVisible="{Binding Surgery.HasValidationMessage}"/>
+                    <TextBlock Classes="invalid" FontSize="11" Text="{Binding Solve.SettingsHelp}"
+                               IsVisible="{Binding !Solve.SettingsAreValid}"/>
+                    <TextBlock Classes="invalid" FontSize="11" TextWrapping="Wrap"
+                               Text="{Binding Solve.OutcomeMessage}"
+                               IsVisible="{Binding Solve.OutcomeIsError}"/>
+                </StackPanel>
             </Border>
 
                 <Panel Grid.Row="1">

@@ -88,9 +88,16 @@ public partial class SolverResultsViewModel : ViewModelBase
         };
         _target.PropertyChanged += (_, args) =>
         {
+            // Emptying the Pal box or Reset Target drops HasSpecies. Clear the
+            // last search immediately so Solve and Breeding tree never keep a
+            // path that belonged to the previous pal.
+            if (args.PropertyName is nameof(TargetSelectionViewModel.HasSpecies) && !_target.HasSpecies)
+                ClearBecauseTargetWasCleared();
+
             if (args.PropertyName is nameof(TargetSelectionViewModel.IsValid)
                 or nameof(TargetSelectionViewModel.Summary)
-                or nameof(TargetSelectionViewModel.PalSpecifier))
+                or nameof(TargetSelectionViewModel.PalSpecifier)
+                or nameof(TargetSelectionViewModel.HasSpecies))
                 RefreshInputs();
         };
         _loadSave.GameSettings.SettingsChanged += (_, _) => OnOutsideSettingsChanged();
@@ -261,11 +268,19 @@ public partial class SolverResultsViewModel : ViewModelBase
 
     public bool CanEditSettings => !IsRunning;
 
+    /// <summary>
+    /// True when Run can start a search. The Solve and Breeding tree Run buttons
+    /// paint green from this, and stay on the default look when it is false.
+    /// </summary>
+    public bool CanRunSolver => CanRun();
+
     public bool HasSolutions => Solutions.Count > 0;
 
     public bool HasSelection => SelectedSolution is not null;
 
     /// <summary>Run stays on the toolbar; Pause replaces it only while a search is moving.</summary>
+    public bool ShowRun => !IsRunning;
+
     public bool ShowPause => IsRunning && !IsPaused;
 
     public bool ShowResume => IsRunning && IsPaused;
@@ -440,6 +455,20 @@ public partial class SolverResultsViewModel : ViewModelBase
     /// last card is deleted.
     /// </summary>
     public void ClearSession() => RestoreSession(SolverSessionSnapshot.Empty);
+
+    /// <summary>
+    /// Stops a search if one is running, then clears Solve and the tree. Called
+    /// when the Pal species is emptied or the target is reset.
+    /// </summary>
+    public void ClearBecauseTargetWasCleared()
+    {
+        if (!_ready)
+            return;
+
+        AbandonRun();
+        ClearSession();
+        SessionChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     private bool CanRun() => !IsRunning && _loadSave.HasSave && _target.IsValid && SettingsAreValid;
 
@@ -645,6 +674,20 @@ public partial class SolverResultsViewModel : ViewModelBase
         _controller = null;
     }
 
+    private void AbandonRun()
+    {
+        if (!IsRunning)
+            return;
+
+        // Drop later Publish calls from this search. Canceling alone is not
+        // enough, because the worker can still finish after the target is gone.
+        _acceptStatus = false;
+        _runId++;
+        _controller?.Resume();
+        _cts?.Cancel();
+        FinishRun();
+    }
+
     private void StartElapsedClock()
     {
         StopElapsedClock(keepLabel: false);
@@ -845,6 +888,7 @@ public partial class SolverResultsViewModel : ViewModelBase
 
     private void NotifyCommands()
     {
+        OnPropertyChanged(nameof(CanRunSolver));
         RunCommand?.NotifyCanExecuteChanged();
         CancelCommand?.NotifyCanExecuteChanged();
         PauseCommand?.NotifyCanExecuteChanged();
@@ -853,6 +897,7 @@ public partial class SolverResultsViewModel : ViewModelBase
 
     private void NotifyRunChrome()
     {
+        OnPropertyChanged(nameof(ShowRun));
         OnPropertyChanged(nameof(ShowPause));
         OnPropertyChanged(nameof(ShowResume));
         OnPropertyChanged(nameof(ShowCancel));
