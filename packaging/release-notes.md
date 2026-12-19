@@ -2,6 +2,12 @@
 
 Steam saves only. **Xbox / Game Pass saves are not supported.** For those, use the original [PalCalc](https://github.com/tylercamp/palcalc) on Windows.
 
+## What's new in VERSION
+
+CHANGES
+
+Full history: [CHANGELOG.md](https://github.com/zechs83/palcalc/blob/main/CHANGELOG.md)
+
 ## Download
 
 Pick the one file for your system. Nothing to install, and you don't need .NET.
@@ -15,7 +21,7 @@ Put the file in its own folder first, for example `~/Games/PalCalc` or `Document
 
 Your browser saves downloads without permission to run, so allow that once:
 
-- **In Dolphin (the CachyOS and KDE file manager):** right-click the file, choose **Properties**, open **Permissions**, tick **Allow executing file as program**, and click **OK**. Then double-click the file.
+- **In your file manager:** right-click the file, open **Properties** → **Permissions**, and turn on the option to allow running it as a program (it's named "Allow executing file as program" or "Executable as Program", depending on your system). Then double-click the file.
 - **Or in a terminal:** `chmod +x PalCalc-Avalonia-Edition-*-linux-x64` and then `./PalCalc-Avalonia-Edition-*-linux-x64`.
 
 ## Running it on Windows
