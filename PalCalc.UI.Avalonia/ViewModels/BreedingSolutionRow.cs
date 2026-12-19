@@ -6,9 +6,9 @@ namespace PalCalc.UI.Avalonia.ViewModels;
 /// <summary>
 /// One row in the results list. The strings are already formatted so the view
 /// doesn't need converters, and <see cref="Effort"/> keeps the sort order testable.
-/// <see cref="Reference"/> is the same object the Breeding tree draws, so the
+/// <see cref="Reference"/> is the same object the Breeding Dashboard &amp; Tree draws, so the
 /// list and the diagram stay on one plan. The table columns on the all-in-one
-/// Breeding tree tab read the same row: clock effort, step count, cake count,
+/// Breeding Dashboard &amp; Tree tab read the same row: clock effort, step count, cake count,
 /// passives, and source locations.
 /// </summary>
 public sealed class BreedingSolutionRow

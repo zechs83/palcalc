@@ -19,7 +19,7 @@ namespace PalCalc.UI.Avalonia.ViewModels;
 /// change event schedules a write. Writes wait <c>delay</c> after the last change so typing
 /// in a box doesn't hit the disk on every key; a zero delay writes at once (tests use that).
 /// <see cref="Flush"/> writes anything still waiting, and runs when the window closes.
-/// Because the stepped tabs and the Breeding tree bind the same objects, one listener per
+/// Because the stepped tabs and the Breeding Dashboard &amp; Tree bind the same objects, one listener per
 /// object covers both views.
 /// </remarks>
 public sealed class RememberedSettings
@@ -187,8 +187,8 @@ public sealed class RememberedSettings
         if (settings.Solver is { } solver)
         {
             var target = _window.Solve.Settings;
-            // Solver steps before breeding steps: setting breeding steps can raise
-            // solver steps, and the saved solver value should win over that bump.
+            // Breeding steps before solver steps: setting breeding steps can raise
+            // solver steps, so the saved solver value goes in second and wins over that bump.
             SetText(solver.MaxBreedingSteps, text => target.MaxBreedingStepsText = text);
             SetText(solver.MaxSolverIterations, text => target.MaxSolverIterationsText = text);
             SetText(solver.MaxWildPals, text => target.MaxWildPalsText = text);

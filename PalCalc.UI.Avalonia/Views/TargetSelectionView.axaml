@@ -8,14 +8,14 @@
              x:Class="PalCalc.UI.Avalonia.Views.TargetSelectionView"
              x:DataType="vm:TargetSelectionViewModel">
 
-    <!-- Same Target Pal editor as the Breeding tree sidebar, so a species, slot,
-         or IV edit on either screen is the same object. The summary card stays
-         here so the stepped tab still explains the PalSpecifier. -->
+    <!-- Same Target Pal editor as the Breeding Dashboard & Tree sidebar, so a species,
+         slot, or IV edit on either screen is the same object. The summary card stays
+         here so the stepped tab still spells out what the solver will search for. -->
     <Grid Margin="8,12,8,4" RowDefinitions="Auto,*" ClipToBounds="True">
         <StackPanel Spacing="2">
             <TextBlock Text="Choose a breeding target" FontSize="26" FontWeight="SemiBold"/>
             <TextBlock Classes="muted"
-                       Text="Pick a species, required or optional passives, a gender, and minimum IVs. This becomes the PalSpecifier the solver will use."/>
+                       Text="Pick a species, required or optional passives, attack skills, a gender, and minimum IVs. The solver searches for a Pal that matches."/>
         </StackPanel>
 
         <Grid Grid.Row="1" Margin="0,12,0,0" ColumnDefinitions="*,320" ColumnSpacing="16">
@@ -34,7 +34,7 @@
                         <Border Classes="error" IsVisible="{Binding HasValidationMessage}">
                             <TextBlock Text="{Binding ValidationMessage}" TextWrapping="Wrap"/>
                         </Border>
-                        <TextBlock Classes="section" Text="PalSpecifier" Margin="0,4,0,0"/>
+                        <TextBlock Classes="section" Text="Search target" Margin="0,4,0,0"/>
                         <TextBlock Text="{Binding SpecifierDetails}" Classes="muted"/>
                     </StackPanel>
                 </ScrollViewer>
