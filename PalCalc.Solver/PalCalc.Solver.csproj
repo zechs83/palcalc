@@ -22,6 +22,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="PalCalc.Solver.Tests" />
+    <!-- RUST-SOLVER: lets rust-solver/ tests compare the Rust port against internal C# formulas. Delete with rust-solver/. -->
+    <InternalsVisibleTo Include="PalCalc.Solver.Rust.Tests" />
   </ItemGroup>
 
 </Project>

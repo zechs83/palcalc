@@ -55,6 +55,18 @@ public static partial class RustSolverLibrary
             return TakeReply(Native.pcs_load_game_data(ptr));
     }
 
+    /// <summary>
+    /// Test-only: evaluates a batch of formulas in Rust (see math_check.rs) so tests can
+    /// compare each against the C# solver. On success the reply's JSON is an array of
+    /// results: float bits, ticks, or integers, and null where C# would reject the input.
+    /// </summary>
+    public static unsafe RustReply CheckMath(ReadOnlySpan<byte> utf8Json)
+    {
+        var text = WithNul(utf8Json);
+        fixed (byte* ptr = text)
+            return TakeReply(Native.pcs_check_math(ptr));
+    }
+
     /// <summary>Releases game data. Returns false if the handle wasn't loaded.</summary>
     public static bool UnloadGameData(ulong handle) => Native.pcs_unload_game_data(handle) != 0;
 
@@ -144,6 +156,10 @@ public static partial class RustSolverLibrary
 
         [LibraryImport(Library)]
         internal static partial int pcs_unload_game_data(ulong handle);
+
+        // Test-only. Returns a string the caller must free.
+        [LibraryImport(Library)]
+        internal static unsafe partial IntPtr pcs_check_math(byte* input);
 
         // Blocks until the search ends. Returns a string the caller must free.
         [LibraryImport(Library)]

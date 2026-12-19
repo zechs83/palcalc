@@ -10,11 +10,18 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 use serde::Deserialize;
 
+use crate::effort::{EggSize, GenderOdds};
+use crate::mechanics::{Mechanics, MechanicsData};
 use crate::protocol::Gender;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GameData {
+    /// Inheritance weights; see [`GameData::mechanics`] for the derived odds.
+    #[serde(rename = "mechanics")]
+    pub mechanics_data: MechanicsData,
+    #[serde(skip)]
+    mechanics: Option<Mechanics>,
     pub pals: Vec<PalData>,
     pub passives: Vec<PassiveData>,
     pub attacks: Vec<AttackData>,
@@ -31,6 +38,22 @@ pub struct PalData {
     pub attack_leveling: Vec<(u32, u32)>,
     pub guaranteed_passives: Vec<u32>,
     pub min_wild_level: Option<u32>,
+    /// Sell price; pricier Pals take longer to catch.
+    pub price: i32,
+    /// A variant like "Wixen Noct".
+    pub is_variant: bool,
+    pub egg_size: EggSize,
+    pub male_probability: f32,
+    pub female_probability: f32,
+}
+
+impl PalData {
+    pub fn gender_odds(&self) -> GenderOdds {
+        GenderOdds {
+            male: self.male_probability,
+            female: self.female_probability,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -40,6 +63,15 @@ pub struct PassiveData {
     pub name: String,
     pub supports_surgery: bool,
     pub surgery_cost: i32,
+    /// Effects the solver tracks (C# `PassiveSkillEffect.TrackedEffects`), e.g. `BreedSpeed`.
+    pub effects: Vec<String>,
+}
+
+impl PassiveData {
+    /// Philanthropist and the like: halves breeding time (C# `ToTimeFactor`).
+    pub fn has_breed_speed(&self) -> bool {
+        self.effects.iter().any(|e| e == "BreedSpeed")
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -64,10 +96,18 @@ impl GameData {
     /// Parses and checks game data. Every index must point at a real entry, so later
     /// code can index the lists without bounds surprises.
     pub fn from_json(json: &str) -> Result<Self, String> {
-        let data: GameData =
+        let mut data: GameData =
             serde_json::from_str(json).map_err(|e| format!("The game data isn't valid: {e}"))?;
         data.validate()?;
+        data.mechanics = Some(Mechanics::new(&data.mechanics_data)?);
         Ok(data)
+    }
+
+    /// Inheritance odds, derived once when the data was loaded.
+    pub fn mechanics(&self) -> &Mechanics {
+        self.mechanics
+            .as_ref()
+            .expect("from_json always sets the mechanics")
     }
 
     fn validate(&self) -> Result<(), String> {
@@ -143,15 +183,16 @@ pub(crate) mod tests {
     /// Lucky (2); attacks Fire Ball (0, inheritable), Signature (1, not inheritable).
     pub(crate) fn sample_json() -> String {
         r#"{
+          "mechanics": {"ivInheritanceWeights":[50,40,10],"passiveInheritanceWeights":[[1,40],[2,30],[3,20],[4,10]],"passiveRandomWeights":[[0,40],[1,30],[2,20],[3,10]]},
           "pals": [
-            {"internalName":"Anubis","name":"Anubis","attackLeveling":[[0,1],[1,30]],"guaranteedPassives":[],"minWildLevel":null},
-            {"internalName":"SheepBall","name":"Lamball","attackLeveling":[],"guaranteedPassives":[],"minWildLevel":1},
-            {"internalName":"ChickenPal","name":"Chikipi","attackLeveling":[],"guaranteedPassives":[2],"minWildLevel":1}
+            {"internalName":"Anubis","name":"Anubis","attackLeveling":[[0,1],[1,30]],"guaranteedPassives":[],"minWildLevel":null,"price":4000,"isVariant":false,"eggSize":"huge","maleProbability":0.5,"femaleProbability":0.5},
+            {"internalName":"SheepBall","name":"Lamball","attackLeveling":[],"guaranteedPassives":[],"minWildLevel":1,"price":1000,"isVariant":false,"eggSize":"normal","maleProbability":0.5,"femaleProbability":0.5},
+            {"internalName":"ChickenPal","name":"Chikipi","attackLeveling":[],"guaranteedPassives":[2],"minWildLevel":1,"price":1000,"isVariant":false,"eggSize":"normal","maleProbability":0.5,"femaleProbability":0.5}
           ],
           "passives": [
-            {"internalName":"MoveSpeed_up_2","name":"Swift","supportsSurgery":true,"surgeryCost":10000},
-            {"internalName":"Legend","name":"Legend","supportsSurgery":false,"surgeryCost":0},
-            {"internalName":"Rare","name":"Lucky","supportsSurgery":false,"surgeryCost":0}
+            {"internalName":"MoveSpeed_up_2","name":"Swift","supportsSurgery":true,"surgeryCost":10000,"effects":[]},
+            {"internalName":"Legend","name":"Legend","supportsSurgery":false,"surgeryCost":0,"effects":[]},
+            {"internalName":"Rare","name":"Lucky","supportsSurgery":false,"surgeryCost":0,"effects":[]}
           ],
           "attacks": [
             {"internalName":"FireBall","name":"Fire Ball","canInherit":true},
