@@ -28,8 +28,6 @@ Your browser saves downloads without permission to run, so allow that once:
 
 The file isn't signed with a paid certificate, so the first time you open it Windows shows **"Windows protected your PC"**. Click **More info**, then **Run anyway**. Windows remembers that choice for this file.
 
-If a save won't load with a message about libooz, install the [Microsoft Visual C++ Redistributable (x64)](https://aka.ms/vc14/vc_redist.x64.exe) and try again.
-
 ## Licenses
 
 PalCalc is under the MIT License (`LICENSE.txt`). The download includes libooz, which is under GPL-3.0-or-later (`GPL-3.0.txt`); `THIRD-PARTY-NOTICES.txt` says where its source is and lists the other libraries. The same texts are in the app under **About → Licenses**.

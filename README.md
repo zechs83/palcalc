@@ -38,8 +38,6 @@ chmod +x PalCalc-Avalonia-Edition-*-linux-x64
 
 The `.exe` isn't signed with a paid certificate, so the first time you open it Windows shows **"Windows protected your PC"**. Click **More info**, then **Run anyway**. Windows remembers that choice for this file.
 
-If a save won't load with a message about libooz, install the [Microsoft Visual C++ Redistributable (x64)](https://aka.ms/vc14/vc_redist.x64.exe) and try again.
-
 ### Updating
 
 See what changed in [CHANGELOG.md](./CHANGELOG.md). Download the new file from the latest release and put it in the same folder, replacing the old one. Your `data` folder stays, so your settings and Target Pals carry over.
@@ -135,6 +133,6 @@ Bug reports and pull requests for this edition are welcome in [GitHub Issues](ht
 
 PalCalc is available under the [MIT License](./LICENSE.txt), Copyright (c) 2024 Tyler Camp.
 
-The downloads include libooz (`libooz.so` on Linux, `libooz.dll` on Windows), built from [zao's version of ooz](https://github.com/zao/ooz) (originally written by [Powzix](https://github.com/powzix/ooz); a copy of the exact source is kept at [zechs83/ooz](https://github.com/zechs83/ooz)), which is licensed under the GNU General Public License, version 3 or later ([full text](./PalCalc.UI.Avalonia/Licenses/GPL-3.0.txt)). Where its source is, and the licenses of the other libraries, are in [`THIRD-PARTY-NOTICES.txt`](./PalCalc.UI.Avalonia/Licenses/THIRD-PARTY-NOTICES.txt). The app shows the same texts under **About → Licenses**.
+The downloads include libooz (`libooz.so` on Linux, `libooz.dll` on Windows), both built by this project from [zao's version of ooz](https://github.com/zao/ooz) (originally written by [Powzix](https://github.com/powzix/ooz); a copy of the exact source is kept at [zechs83/ooz](https://github.com/zechs83/ooz)), which is licensed under the GNU General Public License, version 3 or later ([full text](./PalCalc.UI.Avalonia/Licenses/GPL-3.0.txt)). Where its source is, and the licenses of the other libraries, are in [`THIRD-PARTY-NOTICES.txt`](./PalCalc.UI.Avalonia/Licenses/THIRD-PARTY-NOTICES.txt). The app shows the same texts under **About → Licenses**.
 
 PalCalc is an independent project and is not affiliated with Palworld or Pocket Pair, Inc. All Palworld assets are owned by Pocket Pair, Inc.
