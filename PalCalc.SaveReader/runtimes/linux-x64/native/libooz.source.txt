@@ -7,6 +7,6 @@ Copyright (C) 2016 Powzix
 
 Built by packaging/build-libooz.sh on Ubuntu 22.04 (.github/workflows/build-libooz.yml):
 g++ -std=c++17 -O2 -fPIC -shared -static-libstdc++ -static-libgcc -DOOZ_DYNAMIC -DOOZ_BUILD_DLL
-The shared library exports Ooz_Decompress, the same entry point as costura-win-x64/libooz.dll.
+The shared library exports Ooz_Decompress, the same entry point as ../../win-x64/native/libooz.dll.
 It links only libc (libstdc++ and libgcc are linked in) so a normal linux-x64 machine can load it.
 It needs glibc 2.34 or newer.
