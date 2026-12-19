@@ -1,10 +1,11 @@
-# Builds libooz.so (linux-x64) and libooz.dll (win-x64) on Ubuntu 22.04 with
-# packaging/build-libooz.sh: the .so runs on Linux systems with glibc 2.35 or newer, and the
-# .dll needs no Visual C++ Redistributable. It only uploads the files as a workflow
-# artifact: download them, check them, and commit them to PalCalc.SaveReader/runtimes/
-# yourself. It never changes the repository.
+# Builds libooz.so (linux-x64) and libooz.dll (win-x64) with packaging/build-libooz.sh:
+# the .so on Ubuntu 22.04, so it runs on Linux systems with glibc 2.35 or newer; the .dll
+# on Ubuntu 24.04 (it needs MinGW-w64 GCC 11+), all static, so it needs no Visual C++
+# Redistributable. It only uploads the files as workflow artifacts: download them, check
+# them, and commit them to PalCalc.SaveReader/runtimes/ yourself. It never changes the
+# repository.
 #
-# Runs on pull requests that change the script or this file, or by hand from the Actions tab.
+# Runs on pull requests that change the scripts or this file, or by hand from the Actions tab.
 name: Build libooz
 
 on:
@@ -24,30 +25,40 @@ permissions:
 
 jobs:
   libooz:
+    strategy:
+      matrix:
+        include:
+          # The glibc a Linux library is built against is the oldest it runs on; 22.04 has 2.35.
+          - target: linux
+            image: ubuntu:22.04
+            packages: g++
+            files: PalCalc.SaveReader/runtimes/linux-x64/native/libooz.*
+          # glibc doesn't matter for Windows; 24.04's MinGW-w64 is GCC 13.
+          - target: windows
+            image: ubuntu:24.04
+            packages: g++-mingw-w64-x86-64 binutils-mingw-w64-x86-64
+            files: PalCalc.SaveReader/runtimes/win-x64/native/libooz.*
+    name: libooz (${{ matrix.target }})
     runs-on: ubuntu-latest
-    # The glibc a library is built against is the oldest it runs on; 22.04 has 2.35.
-    container: ubuntu:22.04
+    container: ${{ matrix.image }}
     steps:
       - name: Install build tools
         run: |
           apt-get update -qq
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq g++ g++-mingw-w64-x86-64 git ca-certificates binutils
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ${{ matrix.packages }} git ca-certificates binutils
 
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - name: Build libooz.so and libooz.dll
+      - name: Build
         env:
           COMMIT: ${{ inputs.commit }}
+          LIBOOZ_TARGETS: ${{ matrix.target }}
         run: bash packaging/build-libooz.sh $COMMIT
 
       - uses: actions/upload-artifact@v7
         with:
-          name: libooz
-          path: |
-            PalCalc.SaveReader/runtimes/linux-x64/native/libooz.so
-            PalCalc.SaveReader/runtimes/linux-x64/native/libooz.source.txt
-            PalCalc.SaveReader/runtimes/win-x64/native/libooz.dll
-            PalCalc.SaveReader/runtimes/win-x64/native/libooz.source.txt
+          name: libooz-${{ matrix.target }}
+          path: ${{ matrix.files }}
           if-no-files-found: error
