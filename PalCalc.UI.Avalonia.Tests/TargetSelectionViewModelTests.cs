@@ -114,6 +114,39 @@ public class TargetSelectionViewModelTests
     }
 
     [TestMethod]
+    public void PassiveSlots_StartBlank_AndClearingTheTextEmptiesTheSlot()
+    {
+        var vm = NewViewModel();
+        Assert.IsTrue(vm.RequiredSlots.All(slot => slot.Selected is null && slot.Query == ""));
+        Assert.IsTrue(vm.OptionalSlots.All(slot => slot.Selected is null && slot.Query == ""));
+
+        var swift = vm.AllPassives.Single(skill => skill.Name == "Swift");
+        vm.RequiredSlots[0].Selected = swift;
+        Assert.AreEqual("Swift", vm.RequiredSlots[0].Query);
+
+        vm.RequiredSlots[0].Query = "Sw";
+        Assert.AreSame(swift, vm.RequiredSlots[0].Selected);
+
+        vm.RequiredSlots[0].Query = "";
+        Assert.IsNull(vm.RequiredSlots[0].Selected);
+        Assert.IsEmpty(vm.SelectedPassives);
+    }
+
+    [TestMethod]
+    public void SpeciesSearch_DoesNotClearTheChosenPalUntilTheBoxIsEmptied()
+    {
+        var vm = ChooseLamball();
+        var lamball = vm.SelectedSpecies!;
+        Assert.AreEqual(lamball.Display, vm.SpeciesSearchText);
+
+        vm.SpeciesSearchText = "cat";
+        Assert.AreSame(lamball, vm.SelectedSpecies);
+
+        vm.SpeciesSearchText = "";
+        Assert.IsNull(vm.SelectedSpecies);
+    }
+
+    [TestMethod]
     public void Passives_RejectDuplicates_AndAFifthSkill()
     {
         var vm = NewViewModel();

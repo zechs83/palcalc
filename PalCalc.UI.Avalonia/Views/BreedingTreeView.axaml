@@ -68,7 +68,7 @@
             <DockPanel>
                 <StackPanel DockPanel.Dock="Top" Spacing="8">
                     <TextBlock Classes="section" Text="Save" FontSize="15"/>
-                    <TextBlock Text="{Binding LoadSave.WorldName}"
+                    <TextBlock Text="{Binding LoadSave.SavePanelLabel}"
                                FontWeight="SemiBold"
                                TextTrimming="CharacterEllipsis"
                                AutomationProperties.Name="Loaded save"/>

@@ -77,6 +77,24 @@ public partial class LoadSaveViewModel : ViewModelBase
     [ObservableProperty]
     public partial string WorldName { get; private set; } = "";
 
+    /// <summary>
+    /// Save panel text for the Breeding tree sidebar. Uses the world name and,
+    /// when LevelMeta has it, the in-game day. Never includes the filesystem path.
+    /// </summary>
+    public string SavePanelLabel
+    {
+        get
+        {
+            if (!HasSave)
+                return "";
+
+            var name = string.IsNullOrWhiteSpace(WorldName) ? "Loaded save" : WorldName.Trim();
+            return CurrentSave?.InGameDay is int day
+                ? $"{name} (Day {day})"
+                : name;
+        }
+    }
+
     [ObservableProperty]
     public partial string WorldFolder { get; private set; } = "";
 
@@ -266,6 +284,7 @@ public partial class LoadSaveViewModel : ViewModelBase
         OnPropertyChanged(nameof(Pals));
         OnPropertyChanged(nameof(CurrentSave));
         OnPropertyChanged(nameof(OwnerNames));
+        OnPropertyChanged(nameof(SavePanelLabel));
 
         // Set this before the filter so an empty save still counts as loaded.
         HasSave = true;
@@ -293,6 +312,7 @@ public partial class LoadSaveViewModel : ViewModelBase
         PlayerCount = 0;
         GuildCount = 0;
         OnPropertyChanged(nameof(Pals));
+        OnPropertyChanged(nameof(SavePanelLabel));
         _allPals.Clear();
         RefreshFilter();
     }

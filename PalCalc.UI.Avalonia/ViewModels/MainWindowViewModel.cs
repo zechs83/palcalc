@@ -108,13 +108,22 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     public partial bool ShowNextFromSolve { get; private set; }
 
     /// <summary>
-    /// One Next button sits on the tab bar. Hidden on Breeding tree, and hidden
-    /// on a stepped tab until that step is ready.
+    /// One Next button sits on the tab bar. Hidden only on Breeding tree.
     /// </summary>
     [ObservableProperty]
     public partial bool ShowNextButton { get; private set; }
 
-    /// <summary>Label for the tab-bar Next button, such as <c>Next: Filters</c>.</summary>
+    /// <summary>
+    /// True when the current stepped tab can advance. False paints the button red
+    /// and makes the click a no-op.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool NextButtonReady { get; private set; }
+
+    /// <summary>
+    /// Green label such as <c>Next: Filters</c>, or a red status such as
+    /// <c>No Save Loaded</c>.
+    /// </summary>
     [ObservableProperty]
     public partial string NextButtonLabel { get; private set; } = "";
 
@@ -159,12 +168,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// Advances from the current stepped tab. Does nothing when Next is hidden.
+    /// Advances from the current stepped tab. Does nothing while the button is red.
     /// </summary>
     [RelayCommand]
     private void GoNext()
     {
-        if (!ShowNextButton)
+        if (!ShowNextButton || !NextButtonReady)
             return;
 
         SelectedTabIndex = SelectedTabIndex switch
@@ -201,14 +210,21 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     private void OnTargetChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName is nameof(TargetSelectionViewModel.IsValid))
+        if (args.PropertyName is nameof(TargetSelectionViewModel.IsValid)
+            or nameof(TargetSelectionViewModel.HasSpecies)
+            or nameof(TargetSelectionViewModel.HasValidationMessage))
+        {
             RefreshNextButtons();
+        }
     }
 
     private void OnSolveChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName is nameof(SolverResultsViewModel.HasSolutions))
+        if (args.PropertyName is nameof(SolverResultsViewModel.HasSolutions)
+            or nameof(SolverResultsViewModel.IsRunning))
+        {
             RefreshNextButtons();
+        }
     }
 
     partial void OnSelectedTabIndexChanged(int value)
@@ -230,12 +246,27 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     private void RefreshNextChrome()
     {
-        (ShowNextButton, NextButtonLabel) = SelectedTabIndex switch
+        if (SelectedTabIndex == BreedingTreeTab)
+        {
+            ShowNextButton = false;
+            NextButtonReady = false;
+            NextButtonLabel = "";
+            return;
+        }
+
+        ShowNextButton = true;
+        (NextButtonReady, NextButtonLabel) = SelectedTabIndex switch
         {
             LoadSaveTab when ShowNextFromLoadSave => (true, "Next: Filters"),
+            LoadSaveTab => (false, "No Save Loaded"),
             FiltersTab when ShowNextFromFilters => (true, "Next: Target"),
+            FiltersTab => (false, "Select a Source"),
             TargetTab when ShowNextFromTarget => (true, "Next: Solve"),
+            TargetTab when Target.HasSpecies && Target.HasValidationMessage => (false, "Fix Target Settings"),
+            TargetTab => (false, "Choose a Target Pal"),
             SolveTab when ShowNextFromSolve => (true, "Next: Breeding tree"),
+            SolveTab when Solve.IsRunning => (false, "Solver Running"),
+            SolveTab => (false, "Run Solver First"),
             _ => (false, ""),
         };
     }

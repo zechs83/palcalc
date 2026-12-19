@@ -42,6 +42,7 @@ public class LoadSaveViewModelTests
         Assert.IsFalse(vm.HasError);
         Assert.IsTrue(vm.HasSave);
         Assert.AreEqual("My World", vm.WorldName);
+        Assert.AreEqual("My World (Day 10)", vm.SavePanelLabel);
         Assert.AreEqual("/saves/user/world", vm.WorldFolder);
         Assert.AreEqual("Host Alex, level 42 · Day 10", vm.DetailLine);
         Assert.AreEqual("2 pals · 2 players · 1 guild", vm.CountsLine);
@@ -72,6 +73,7 @@ public class LoadSaveViewModelTests
         vm.SavePath = "/saves/user/world";
         await vm.LoadCommand.ExecuteAsync(null);
 
+        Assert.AreEqual("My World", vm.SavePanelLabel);
         Assert.HasCount(2, vm.FilteredPals);
         Assert.AreEqual("Alex", vm.FilteredPals.Single(row => row.Species == "Lamball").Owner);
         Assert.AreEqual("Camp", vm.FilteredPals.Single(row => row.Species == "Cattiva").Owner);
@@ -105,6 +107,7 @@ public class LoadSaveViewModelTests
         saves.Error = new SaveLoadException("That folder doesn't look like a Palworld save.");
         await vm.LoadCommand.ExecuteAsync(null);
 
+        Assert.AreEqual("", vm.SavePanelLabel);
         Assert.IsFalse(vm.HasSave);
         Assert.IsEmpty(vm.FilteredPals);
         Assert.AreEqual("That folder doesn't look like a Palworld save.", vm.ErrorMessage);

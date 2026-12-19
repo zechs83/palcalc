@@ -12,14 +12,16 @@ public class NextTabNavigationTests
     private static readonly PalDB Db = PalDB.LoadEmbedded();
 
     [TestMethod]
-    public void NextButtons_StayHiddenUntilASaveLoads()
+    public void NextButton_StartsRedUntilASaveLoads()
     {
         var window = NewWindow(out _, out _);
 
         Assert.IsFalse(window.ShowNextFromLoadSave);
-        Assert.IsFalse(window.ShowNextFromFilters);
-        Assert.IsFalse(window.ShowNextFromTarget);
-        Assert.IsFalse(window.ShowNextFromSolve);
+        Assert.IsTrue(window.ShowNextButton);
+        Assert.IsFalse(window.NextButtonReady);
+        Assert.AreEqual("No Save Loaded", window.NextButtonLabel);
+        window.GoNextCommand.Execute(null);
+        Assert.AreEqual(MainWindowViewModel.LoadSaveTab, window.SelectedTabIndex);
     }
 
     [TestMethod]
@@ -29,6 +31,7 @@ public class NextTabNavigationTests
 
         Assert.IsTrue(window.ShowNextFromLoadSave);
         Assert.IsTrue(window.ShowNextButton);
+        Assert.IsTrue(window.NextButtonReady);
         Assert.AreEqual("Next: Filters", window.NextButtonLabel);
         window.GoNextCommand.Execute(null);
         Assert.AreEqual(MainWindowViewModel.FiltersTab, window.SelectedTabIndex);
@@ -41,11 +44,16 @@ public class NextTabNavigationTests
 
         window.SelectedTabIndex = MainWindowViewModel.FiltersTab;
         Assert.IsFalse(window.ShowNextFromFilters);
-        Assert.IsFalse(window.ShowNextButton);
+        Assert.IsTrue(window.ShowNextButton);
+        Assert.IsFalse(window.NextButtonReady);
+        Assert.AreEqual("Select a Source", window.NextButtonLabel);
+        window.GoNextCommand.Execute(null);
+        Assert.AreEqual(MainWindowViewModel.FiltersTab, window.SelectedTabIndex);
+
         foreach (var guild in window.Filters.Guilds)
             guild.IsChecked = true;
         Assert.IsTrue(window.ShowNextFromFilters);
-        Assert.IsTrue(window.ShowNextButton);
+        Assert.IsTrue(window.NextButtonReady);
         Assert.AreEqual("Next: Target", window.NextButtonLabel);
         Assert.AreEqual("0", window.Solve.Settings.MaxWildPalsText);
 
@@ -56,6 +64,7 @@ public class NextTabNavigationTests
 
         Assert.IsEmpty(window.Filters.SourcePals);
         Assert.IsFalse(window.ShowNextFromFilters);
+        Assert.AreEqual("Select a Source", window.NextButtonLabel);
 
         window.Filters.Containers.Single(container => container.Key == "palbox").IsIncluded = true;
         foreach (var guild in window.Filters.Guilds)
@@ -91,18 +100,27 @@ public class NextTabNavigationTests
 
         window.SelectedTabIndex = MainWindowViewModel.TargetTab;
         Assert.IsFalse(window.ShowNextFromTarget);
-        Assert.IsFalse(window.ShowNextButton);
+        Assert.IsTrue(window.ShowNextButton);
+        Assert.AreEqual("Choose a Target Pal", window.NextButtonLabel);
+        window.GoNextCommand.Execute(null);
+        Assert.AreEqual(MainWindowViewModel.TargetTab, window.SelectedTabIndex);
+
         window.Target.SelectedSpecies = window.Target.FilteredSpecies.Single(option => option.Name == "Lamball");
         Assert.IsTrue(window.Target.IsValid);
         Assert.IsTrue(window.ShowNextFromTarget);
+        Assert.IsTrue(window.NextButtonReady);
         Assert.AreEqual("Next: Solve", window.NextButtonLabel);
 
         window.GoNextCommand.Execute(null);
         Assert.AreEqual(MainWindowViewModel.SolveTab, window.SelectedTabIndex);
 
+        window.SelectedTabIndex = MainWindowViewModel.TargetTab;
         window.Target.MinHpText = "nope";
         Assert.IsFalse(window.Target.IsValid);
         Assert.IsFalse(window.ShowNextFromTarget);
+        Assert.AreEqual("Fix Target Settings", window.NextButtonLabel);
+        window.GoNextCommand.Execute(null);
+        Assert.AreEqual(MainWindowViewModel.TargetTab, window.SelectedTabIndex);
     }
 
     [TestMethod]
@@ -121,7 +139,11 @@ public class NextTabNavigationTests
 
         window.SelectedTabIndex = MainWindowViewModel.SolveTab;
         Assert.IsFalse(window.ShowNextFromSolve);
-        Assert.IsFalse(window.ShowNextButton);
+        Assert.IsTrue(window.ShowNextButton);
+        Assert.AreEqual("Run Solver First", window.NextButtonLabel);
+        window.GoNextCommand.Execute(null);
+        Assert.AreEqual(MainWindowViewModel.SolveTab, window.SelectedTabIndex);
+
         await window.Solve.RunCommand.ExecuteAsync(null);
 
         Assert.IsTrue(window.Solve.HasSolutions);

@@ -17,7 +17,8 @@
          and Breeding tree stay hidden until a save loads. SelectedIndex is on the
          view model so a failed load can put the window back on Load save instead of
          a tab that vanished. One Next button sits on the tab bar and does not shift
-         the tabs. Breeding tree is the last step, so Next hides there. -->
+         the tabs. It is green when the step is ready and red with a status label
+         when it is not. Breeding tree is the last step, so Next hides there. -->
     <Grid>
         <TabControl Margin="16,12,16,16" SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}">
             <TabItem Header="Load save">
@@ -39,7 +40,8 @@
             </TabItem>
         </TabControl>
 
-        <Button Classes="nextTab"
+        <Button Classes.nextTabReady="{Binding NextButtonReady}"
+                Classes.nextTabBlocked="{Binding !NextButtonReady}"
                 Content="{Binding NextButtonLabel}"
                 Command="{Binding GoNextCommand}"
                 IsVisible="{Binding ShowNextButton}"

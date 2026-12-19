@@ -134,6 +134,13 @@ public partial class TargetSelectionViewModel : ViewModelBase
     [ObservableProperty]
     public partial string SpeciesQuery { get; set; } = "";
 
+    /// <summary>
+    /// Text in the Pal picker. Typing filters the dropdown without clearing
+    /// <see cref="SelectedSpecies"/> until the box is emptied or a new pal is picked.
+    /// </summary>
+    [ObservableProperty]
+    public partial string SpeciesSearchText { get; set; } = "";
+
     [ObservableProperty]
     public partial PalSpeciesOption? ListedSpecies { get; set; }
 
@@ -265,6 +272,7 @@ public partial class TargetSelectionViewModel : ViewModelBase
         try
         {
             SpeciesQuery = "";
+            SpeciesSearchText = "";
             PassiveQuery = "";
             SelectedGender = GenderChoice.All.FirstOrDefault(choice => choice.Value == snapshot.Gender)
                 ?? GenderChoice.Any;
@@ -411,6 +419,7 @@ public partial class TargetSelectionViewModel : ViewModelBase
         // Search boxes are filters, not part of the specifier, but a reset should
         // bring the lists back too so the form looks like it just opened.
         SpeciesQuery = "";
+        SpeciesSearchText = "";
         PassiveQuery = "";
         SelectedGender = GenderChoice.Any;
         MinHpText = "";
@@ -450,13 +459,52 @@ public partial class TargetSelectionViewModel : ViewModelBase
         SelectedSpecies = value;
     }
 
-    partial void OnSelectedSpeciesChanged(PalSpeciesOption? value)
+    partial void OnSpeciesSearchTextChanged(string value)
+    {
+        if (_applying)
+            return;
+
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            if (SelectedSpecies is not null)
+                SelectedSpecies = null;
+            return;
+        }
+
+        var typed = value.Trim();
+        var exact = _species?.FirstOrDefault(option =>
+            string.Equals(option.Display, typed, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(option.Name, typed, StringComparison.OrdinalIgnoreCase));
+        if (exact is not null && !ReferenceEquals(SelectedSpecies, exact))
+            SelectedSpecies = exact;
+    }
+
+    partial void OnSelectedSpeciesChanged(PalSpeciesOption? oldValue, PalSpeciesOption? newValue)
     {
         if (FilteredSpecies is not null)
         {
-            var listed = value is not null && FilteredSpecies.Contains(value) ? value : null;
+            var listed = newValue is not null && FilteredSpecies.Contains(newValue) ? newValue : null;
             if (!ReferenceEquals(ListedSpecies, listed))
                 ListedSpecies = listed;
+        }
+
+        // The picker writes null while the user is only filtering. Keep the
+        // chosen pal until the box is cleared or another pal is picked.
+        if (newValue is null
+            && oldValue is not null
+            && !_applying
+            && !string.IsNullOrWhiteSpace(SpeciesSearchText)
+            && !string.Equals(SpeciesSearchText.Trim(), oldValue.Display, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(SpeciesSearchText.Trim(), oldValue.Name, StringComparison.OrdinalIgnoreCase))
+        {
+            SelectedSpecies = oldValue;
+            return;
+        }
+
+        if (newValue is not null
+            && !string.Equals(SpeciesSearchText, newValue.Display, StringComparison.Ordinal))
+        {
+            SpeciesSearchText = newValue.Display;
         }
 
         if (!_applying)

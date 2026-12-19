@@ -13,13 +13,25 @@
                 <TextBlock Text="Pal" FontWeight="SemiBold"/>
                 <!-- SelectedSpecies, not a filtered list: typing a search must not
                      clear the pal that is already chosen. -->
-                <AutoCompleteBox ItemsSource="{Binding AllSpecies}"
-                                 SelectedItem="{Binding SelectedSpecies, Mode=TwoWay}"
-                                 ValueMemberBinding="{Binding Display}"
-                                 FilterMode="Contains"
-                                 MinimumPrefixLength="0"
-                                 PlaceholderText="Search species"
-                                 AutomationProperties.Name="Target species"/>
+                <Grid ColumnDefinitions="*,Auto">
+                    <!-- Clicking the box or the chevron opens the full list. Typing
+                         filters it. A partial search must not clear the chosen pal. -->
+                    <AutoCompleteBox x:Name="PalPicker"
+                                     ItemsSource="{Binding AllSpecies}"
+                                     SelectedItem="{Binding SelectedSpecies, Mode=TwoWay}"
+                                     Text="{Binding SpeciesSearchText, Mode=TwoWay}"
+                                     ValueMemberBinding="{Binding Display}"
+                                     FilterMode="Contains"
+                                     MinimumPrefixLength="0"
+                                     PlaceholderText="Search species"
+                                     GotFocus="OnPickerGotFocus"
+                                     PointerPressed="OnPickerPressed"
+                                     AutomationProperties.Name="Target species"/>
+                    <Button Grid.Column="1" Content="▾" MinWidth="32" Padding="6,4"
+                            Click="OnPalChevronClick"
+                            ToolTip.Tip="Open the species list"
+                            AutomationProperties.Name="Open species list"/>
+                </Grid>
             </StackPanel>
             <StackPanel Grid.Column="2" Spacing="4">
                 <TextBlock Text="Gender" FontWeight="SemiBold"/>
@@ -57,7 +69,9 @@
                                                          FilterMode="Contains"
                                                          MinimumPrefixLength="0"
                                                          HorizontalAlignment="Stretch"
-                                                         PlaceholderText="Search passive"
+                                                         PlaceholderText=""
+                                                         GotFocus="OnPickerGotFocus"
+                                                         PointerPressed="OnPickerPressed"
                                                          AutomationProperties.Name="Required passive">
                                             <AutoCompleteBox.ItemTemplate>
                                                 <DataTemplate x:DataType="vm:PassiveSkillOption">
@@ -71,13 +85,10 @@
                                                 </DataTemplate>
                                             </AutoCompleteBox.ItemTemplate>
                                         </AutoCompleteBox>
-                                        <TextBlock Grid.Column="1"
-                                                   Text="⚠"
-                                                   Margin="6,0,0,0"
-                                                   VerticalAlignment="Center"
-                                                   Foreground="#E0A100"
-                                                   IsVisible="{Binding Selected.HasWarning}"
-                                                   ToolTip.Tip="{Binding Selected.WarningText}"/>
+                                        <Button Grid.Column="1" Content="▾" MinWidth="32" Padding="6,4"
+                                                Click="OnSlotChevronClick"
+                                                ToolTip.Tip="Open the passive list"
+                                                AutomationProperties.Name="Open required passive list"/>
                                     </Grid>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
@@ -100,7 +111,9 @@
                                                          FilterMode="Contains"
                                                          MinimumPrefixLength="0"
                                                          HorizontalAlignment="Stretch"
-                                                         PlaceholderText="Search passive"
+                                                         PlaceholderText=""
+                                                         GotFocus="OnPickerGotFocus"
+                                                         PointerPressed="OnPickerPressed"
                                                          AutomationProperties.Name="Optional passive">
                                             <AutoCompleteBox.ItemTemplate>
                                                 <DataTemplate x:DataType="vm:PassiveSkillOption">
@@ -114,13 +127,10 @@
                                                 </DataTemplate>
                                             </AutoCompleteBox.ItemTemplate>
                                         </AutoCompleteBox>
-                                        <TextBlock Grid.Column="1"
-                                                   Text="⚠"
-                                                   Margin="6,0,0,0"
-                                                   VerticalAlignment="Center"
-                                                   Foreground="#E0A100"
-                                                   IsVisible="{Binding Selected.HasWarning}"
-                                                   ToolTip.Tip="{Binding Selected.WarningText}"/>
+                                        <Button Grid.Column="1" Content="▾" MinWidth="32" Padding="6,4"
+                                                Click="OnSlotChevronClick"
+                                                ToolTip.Tip="Open the passive list"
+                                                AutomationProperties.Name="Open optional passive list"/>
                                     </Grid>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
