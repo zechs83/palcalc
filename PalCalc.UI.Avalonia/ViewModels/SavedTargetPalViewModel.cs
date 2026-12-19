@@ -95,6 +95,13 @@ public sealed partial class SavedTargetPalViewModel : ViewModelBase
             PassivesSummary = ivs is null ? "No passives" : "No passives · " + ivs;
         }
 
+        var attacks = Snapshot.RequiredAttacks
+            .Select(skill => string.IsNullOrWhiteSpace(skill.Name) ? skill.InternalName ?? "" : skill.Name)
+            .Where(text => text.Length > 0)
+            .ToList();
+        if (attacks.Count > 0)
+            PassivesSummary += " · Attacks: " + string.Join(", ", attacks);
+
         var match = PalIconLookup.Match(pal?.InternalName ?? Snapshot.SpeciesInternalName, SpeciesName, PalIconCatalog.FileNames);
         Initials = match.Initials;
         IconUri = match.ResourceUri;

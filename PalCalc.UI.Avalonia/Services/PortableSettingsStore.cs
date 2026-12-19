@@ -5,8 +5,8 @@ using Serilog;
 namespace PalCalc.UI.Avalonia.Services;
 
 /// <summary>
-/// Reads and writes the remembered settings and the dashboard's Target Pals list.
-/// The Target tab's editor is never saved.
+/// Reads and writes the remembered settings, the dashboard's Target Pals list, and the
+/// Passive Skill Presets. The Target tab's editor is never saved.
 /// </summary>
 public interface ISettingsStore
 {
@@ -26,10 +26,14 @@ public interface ISettingsStore
     void SaveSettings(PortableSettings settings);
 
     void SaveTargets(TargetPalsFile targets);
+
+    PassivePresetsFile LoadPresets();
+
+    void SavePresets(PassivePresetsFile presets);
 }
 
 /// <summary>
-/// Stores <c>settings.json</c> and <c>targets.json</c> in a <c>data</c> folder beside the
+/// Stores <c>settings.json</c>, <c>targets.json</c>, and <c>presets.json</c> in a <c>data</c> folder beside the
 /// app, so a copied app folder carries its settings with it. Nothing is written under the
 /// user's config directory.
 /// </summary>
@@ -44,6 +48,7 @@ public sealed class PortableSettingsStore : ISettingsStore
 {
     public const string SettingsFileName = "settings.json";
     public const string TargetsFileName = "targets.json";
+    public const string PresetsFileName = "presets.json";
 
     private static readonly ILogger Logger = Log.ForContext<PortableSettingsStore>();
 
@@ -71,6 +76,8 @@ public sealed class PortableSettingsStore : ISettingsStore
     public string SettingsPath => Path.Combine(DataFolder, SettingsFileName);
 
     public string TargetsPath => Path.Combine(DataFolder, TargetsFileName);
+
+    public string PresetsPath => Path.Combine(DataFolder, PresetsFileName);
 
     /// <summary>
     /// <c>data/</c> beside the running app, or beside the <c>.AppImage</c> file when the app
@@ -116,6 +123,19 @@ public sealed class PortableSettingsStore : ISettingsStore
     {
         ArgumentNullException.ThrowIfNull(targets);
         Write(TargetsPath, targets, PortableSettingsJsonContext.Default.TargetPalsFile);
+    }
+
+    public PassivePresetsFile LoadPresets()
+    {
+        var loaded = Read(PresetsPath, PortableSettingsJsonContext.Default.PassivePresetsFile) ?? new PassivePresetsFile();
+        loaded.Presets ??= [];
+        return loaded;
+    }
+
+    public void SavePresets(PassivePresetsFile presets)
+    {
+        ArgumentNullException.ThrowIfNull(presets);
+        Write(PresetsPath, presets, PortableSettingsJsonContext.Default.PassivePresetsFile);
     }
 
     private T? Read<T>(string path, JsonTypeInfo<T> type) where T : class
@@ -212,6 +232,10 @@ public sealed class InMemorySettingsStore : ISettingsStore
 
     public int TargetWrites { get; private set; }
 
+    public PassivePresetsFile Presets { get; set; } = new();
+
+    public int PresetWrites { get; private set; }
+
     public string DataFolder => "";
 
     public string Notice { get; set; } = "";
@@ -230,5 +254,13 @@ public sealed class InMemorySettingsStore : ISettingsStore
     {
         Targets = targets;
         TargetWrites++;
+    }
+
+    public PassivePresetsFile LoadPresets() => Presets;
+
+    public void SavePresets(PassivePresetsFile presets)
+    {
+        Presets = presets;
+        PresetWrites++;
     }
 }

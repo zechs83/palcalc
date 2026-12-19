@@ -30,9 +30,10 @@ public partial class App : Application
             // Breeding tree uses Game Settings again to notice a Gender Reverser on a wild catch.
             // That tab also binds Target, Filters, solver knobs, Solve, and the Target Pals
             // list so the workspace stays in sync with the stepped tabs.
-            // RememberedSettings reads data/settings.json and data/targets.json beside the
-            // app before the window shows, then writes them back as things change. The
-            // dashboard's Target Pals list is saved; the Target tab's editor never is.
+            // RememberedSettings reads data/settings.json, data/targets.json, and
+            // data/presets.json beside the app before the window shows, then writes them
+            // back as things change. The dashboard's Target Pals list and the Passive Skill
+            // Presets are saved; the Target tab's editor never is.
             var database = PalDB.LoadEmbedded();
             var loadSave = new LoadSaveViewModel(new SaveLoadService(), new AvaloniaSaveFilePicker(), SaveLocator.FindAll);
             var filters = new FiltersViewModel(loadSave, database);

@@ -44,7 +44,12 @@ internal static class BreedingTreeSamples
             new IV_Set(IV_Value.Random, IV_Value.Random, IV_Value.Random),
             AttackProfile.Inactive);
 
-    public static BredPalReference Breed(string child, IPalReference parent1, IPalReference parent2, int eggs = 4) =>
+    public static BredPalReference Breed(
+        string child,
+        IPalReference parent1,
+        IPalReference parent2,
+        int eggs = 4,
+        MaterializedAttackInheritance? attacks = null) =>
         new(
             new GameSettings(),
             child.ToPal(Db),
@@ -57,7 +62,7 @@ internal static class BreedingTreeSamples
             new IV_Set(new IV_Value(true, 80, 100), IV_Value.Random, new IV_Value(true, 50, 50)),
             1f,
             AttackProfile.Inactive,
-            null,
+            attacks,
             0);
 
     public static WildPalReference Wild(string name, bool reverser)

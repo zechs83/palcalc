@@ -169,7 +169,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     public const string ResetConfirmMessage =
         "This puts Game Settings, the solver and surgery settings, Filters (containers, allowed Pals, and guild and player checks), and Start here next time back to their defaults.\n\n" +
-        "Your Target Pals, their breeding paths, and your recent saves are kept.";
+        "Your Target Pals, their breeding paths, your Passive Skill Presets, and your recent saves are kept.";
 
     /// <summary>The reset button shows on Breeding Dashboard &amp; Tree, where Next would be.</summary>
     [ObservableProperty]
@@ -191,8 +191,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     private bool CanResetAllSettings() => !Solve.IsRunning;
 
     /// <summary>
-    /// Puts every setting back to a new window's defaults. Target Pals, their solves,
-    /// the Target editor, the loaded save, and the recent-saves list are not touched.
+    /// Puts every setting back to a new window's defaults.
+    /// Target Pals, their solves, Passive Skill Presets, the Target editor, the loaded
+    /// save, and the recent-saves list are not touched.
     /// The settings file is rewritten through the usual change events.
     /// </summary>
     public void ResetSettingsToDefaults()

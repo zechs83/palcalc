@@ -145,7 +145,7 @@
                             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                         </Style>
                         <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
-                            <Setter Property="Background" Value="#2B4C7E"/>
+                            <Setter Property="Background" Value="{DynamicResource TreeSelectedCardBrush}"/>
                         </Style>
                     </ListBox.Styles>
                     <ListBox.ItemTemplate>
@@ -156,7 +156,7 @@
                                 <Grid ColumnDefinitions="40,*,Auto" ColumnSpacing="8">
                                     <Panel Width="40" Height="40">
                                         <Border Width="40" Height="40" CornerRadius="20"
-                                                Background="#2A2D3A">
+                                                Background="{DynamicResource TreePortraitBrush}">
                                             <TextBlock Text="{Binding Initials}"
                                                        HorizontalAlignment="Center"
                                                        VerticalAlignment="Center"
@@ -457,7 +457,7 @@
                         CornerRadius="8"
                         BorderThickness="1"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                        Background="#1E1F29"
+                        Background="{DynamicResource TreeCanvasBrush}"
                         AutomationProperties.Name="Breeding tree">
                     <Panel>
                         <!-- Wheel zoom is registered in code on the tunnel route. A bubble
@@ -466,7 +466,7 @@
                         <ScrollViewer x:Name="TreeScroller"
                                       HorizontalScrollBarVisibility="Auto"
                                       VerticalScrollBarVisibility="Auto"
-                                      Background="#1E1F29"
+                                      Background="{DynamicResource TreeCanvasBrush}"
                                       PointerPressed="OnPressed"
                                       PointerMoved="OnMoved"
                                       PointerReleased="OnReleased"
@@ -509,19 +509,19 @@
                                                 Padding="10,8"
                                                 CornerRadius="12"
                                                 ClipToBounds="True"
-                                                Background="#13141B"
+                                                Background="{DynamicResource TreeCardBrush}"
                                                 BorderBrush="{Binding Source, Converter={StaticResource CardBorder}}"
                                                 BorderThickness="2">
                                             <StackPanel Spacing="6">
                                                 <Grid ColumnDefinitions="52,*" ColumnSpacing="8">
                                                     <Border Width="50" Height="50" CornerRadius="25"
-                                                            BorderThickness="1" BorderBrush="#9EA3B0"
-                                                            ClipToBounds="True" Background="#1B1C24">
+                                                            BorderThickness="1" BorderBrush="{DynamicResource TreeMutedTextBrush}"
+                                                            ClipToBounds="True" Background="{DynamicResource TreePortraitBrush}">
                                                         <Panel>
                                                             <TextBlock Text="{Binding Initials}"
                                                                        HorizontalAlignment="Center"
                                                                        VerticalAlignment="Center"
-                                                                       Foreground="White"
+                                                                       Foreground="{DynamicResource TreeTextBrush}"
                                                                        FontWeight="SemiBold"/>
                                                             <Image Stretch="UniformToFill"
                                                                    Source="{Binding IconUri, Converter={StaticResource PalIcon}}"/>
@@ -532,7 +532,7 @@
                                                             <TextBlock Text="{Binding TitleText}"
                                                                        FontSize="14"
                                                                        FontWeight="Bold"
-                                                                       Foreground="White"
+                                                                       Foreground="{DynamicResource TreeTextBrush}"
                                                                        TextTrimming="CharacterEllipsis"
                                                                        MaxWidth="180"/>
                                                             <TextBlock Text="{Binding GenderSymbol}"
@@ -549,31 +549,31 @@
                                                         <TextBlock Text="{Binding OwnerText}"
                                                                    IsVisible="{Binding HasOwner}"
                                                                    FontSize="11"
-                                                                   Foreground="#C5C9D4"
+                                                                   Foreground="{DynamicResource TreeSecondaryTextBrush}"
                                                                    TextTrimming="CharacterEllipsis"/>
                                                         <TextBlock Text="{Binding LocationText}"
                                                                    IsVisible="{Binding HasLocation}"
                                                                    FontSize="11"
-                                                                   Foreground="#C5C9D4"/>
+                                                                   Foreground="{DynamicResource TreeSecondaryTextBrush}"/>
                                                         <TextBlock Text="{Binding DetailText}"
                                                                    IsVisible="{Binding HasDetail}"
                                                                    FontSize="11"
-                                                                   Foreground="#E6E7DF"/>
+                                                                   Foreground="{DynamicResource TreeTextBrush}"/>
                                                     </StackPanel>
                                                 </Grid>
 
                                                 <UniformGrid Columns="3" IsVisible="{Binding ShowIvs}">
                                                     <StackPanel>
-                                                        <TextBlock Text="HP" FontSize="10" Foreground="#9EA3B0"/>
-                                                        <TextBlock Text="{Binding IvHp}" FontSize="12" Foreground="White"/>
+                                                        <TextBlock Text="HP" FontSize="10" Foreground="{DynamicResource TreeMutedTextBrush}"/>
+                                                        <TextBlock Text="{Binding IvHp}" FontSize="12" Foreground="{DynamicResource TreeTextBrush}"/>
                                                     </StackPanel>
                                                     <StackPanel>
-                                                        <TextBlock Text="ATK" FontSize="10" Foreground="#9EA3B0"/>
-                                                        <TextBlock Text="{Binding IvAttack}" FontSize="12" Foreground="White"/>
+                                                        <TextBlock Text="ATK" FontSize="10" Foreground="{DynamicResource TreeMutedTextBrush}"/>
+                                                        <TextBlock Text="{Binding IvAttack}" FontSize="12" Foreground="{DynamicResource TreeTextBrush}"/>
                                                     </StackPanel>
                                                     <StackPanel>
-                                                        <TextBlock Text="DEF" FontSize="10" Foreground="#9EA3B0"/>
-                                                        <TextBlock Text="{Binding IvDefense}" FontSize="12" Foreground="White"/>
+                                                        <TextBlock Text="DEF" FontSize="10" Foreground="{DynamicResource TreeMutedTextBrush}"/>
+                                                        <TextBlock Text="{Binding IvDefense}" FontSize="12" Foreground="{DynamicResource TreeTextBrush}"/>
                                                     </StackPanel>
                                                 </UniformGrid>
 
@@ -609,6 +609,14 @@
                                                         </DataTemplate>
                                                     </ItemsControl.ItemTemplate>
                                                 </ItemsControl>
+
+                                                <!-- Only when the target requires attacks: what this pal
+                                                     should have equipped (or ends up with, on the target). -->
+                                                <TextBlock Text="{Binding AttacksText}"
+                                                           IsVisible="{Binding HasAttacks}"
+                                                           FontSize="11"
+                                                           Foreground="{DynamicResource TreeAttackTextBrush}"
+                                                           TextWrapping="Wrap"/>
                                             </StackPanel>
                                         </Border>
                                     </DataTemplate>
@@ -623,7 +631,7 @@
                              without taking a row above the tree. -->
                         <Border HorizontalAlignment="Right" VerticalAlignment="Bottom"
                                 Margin="12" Padding="8,6" CornerRadius="8"
-                                Background="#CC13141B" BorderBrush="#3A3D4A" BorderThickness="1">
+                                Background="{DynamicResource TreeOverlayBrush}" BorderBrush="{DynamicResource TreeOverlayBorderBrush}" BorderThickness="1">
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <Button Classes="zoomPill" Content="Fit" Command="{Binding ResetViewCommand}"
                                         ToolTip.Tip="Fit the whole tree in the window."/>
@@ -631,7 +639,7 @@
                                         ToolTip.Tip="Zoom out"/>
                                 <Button Classes="zoomPill" Content="+" Command="{Binding ZoomInCommand}"
                                         ToolTip.Tip="Zoom in"/>
-                                <TextBlock VerticalAlignment="Center" Foreground="White" FontWeight="SemiBold"
+                                <TextBlock VerticalAlignment="Center" Foreground="{DynamicResource TreeTextBrush}" FontWeight="SemiBold"
                                            Text="{Binding ZoomOverlayLabel}" MinWidth="84"/>
                             </StackPanel>
                         </Border>

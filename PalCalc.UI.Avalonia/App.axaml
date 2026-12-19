@@ -2,8 +2,23 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="PalCalc.UI.Avalonia.App"
              xmlns:local="using:PalCalc.UI.Avalonia"
-             RequestedThemeVariant="Default">
-             <!-- "Default" ThemeVariant follows system theme variant. "Dark" or "Light" are other available options. -->
+             RequestedThemeVariant="Dark">
+             <!-- The app always uses the dark theme. -->
+
+    <!-- Colors for the Breeding Dashboard & Tree canvas and its cards. -->
+    <Application.Resources>
+        <SolidColorBrush x:Key="TreeCanvasBrush" Color="#1E1F29"/>
+        <SolidColorBrush x:Key="TreeCardBrush" Color="#13141B"/>
+        <SolidColorBrush x:Key="TreePortraitBrush" Color="#2A2D3A"/>
+        <SolidColorBrush x:Key="TreeSelectedCardBrush" Color="#2B4C7E"/>
+        <SolidColorBrush x:Key="TreeTextBrush" Color="#F4F4F0"/>
+        <SolidColorBrush x:Key="TreeSecondaryTextBrush" Color="#C5C9D4"/>
+        <SolidColorBrush x:Key="TreeMutedTextBrush" Color="#9EA3B0"/>
+        <SolidColorBrush x:Key="TreeAttackTextBrush" Color="#8FD3FF"/>
+        <SolidColorBrush x:Key="TreeOverlayBrush" Color="#CC13141B"/>
+        <SolidColorBrush x:Key="TreeOverlayBorderBrush" Color="#3A3D4A"/>
+        <SolidColorBrush x:Key="TreeEdgeBrush" Color="#A9A9C0"/>
+    </Application.Resources>
 
     <Application.DataTemplates>
         <local:ViewLocator />
