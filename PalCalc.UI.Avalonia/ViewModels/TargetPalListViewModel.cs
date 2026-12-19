@@ -38,6 +38,9 @@ public sealed partial class TargetPalListViewModel : ViewModelBase
         _target.PropertyChanged += OnTargetChanged;
         _solve.PropertyChanged += OnSolveChanged;
         _solve.SessionChanged += OnSolveSessionChanged;
+        // New and card switches leave a running search alone; it still belongs to its card.
+        _solve.IsSearchForAnotherTarget = () =>
+            _runningTargetId is not null && _runningTargetId != SelectedTarget?.Id;
     }
 
     public ObservableCollection<SavedTargetPalViewModel> Targets { get; } = [];
@@ -89,6 +92,7 @@ public sealed partial class TargetPalListViewModel : ViewModelBase
     /// Starts a fresh target. The card that was open stays in the list with
     /// its last edits and solve, matching New in the original window: work
     /// already on a card is kept, and the editor is cleared for the next pal.
+    /// A running search keeps going, and its paths land on the card that started it.
     /// </summary>
     [RelayCommand]
     public void New()
@@ -137,6 +141,25 @@ public sealed partial class TargetPalListViewModel : ViewModelBase
         if (index < 0)
             return;
 
+        // A search for this card has nowhere to put its paths anymore. It's stopped
+        // last, after the editor moves on, so the "stopped" note stays on screen.
+        var stopSearch = card.Id == _runningTargetId;
+        try
+        {
+            RemoveCard(card, index);
+        }
+        finally
+        {
+            if (stopSearch)
+            {
+                _runningTargetId = null;
+                _solve.StopSearchWithoutResults();
+            }
+        }
+    }
+
+    private void RemoveCard(SavedTargetPalViewModel card, int index)
+    {
         var wasSelected = ReferenceEquals(SelectedTarget, card);
         Targets.RemoveAt(index);
         OnPropertyChanged(nameof(HasTargets));
@@ -237,16 +260,17 @@ public sealed partial class TargetPalListViewModel : ViewModelBase
         if (_syncing)
             return;
 
-        var owner = FindCard(_runningTargetId) ?? SelectedTarget;
+        // A search's paths go to the card that started it. Without a search they
+        // belong to the card on screen.
+        var owner = _runningTargetId is null ? SelectedTarget : FindCard(_runningTargetId);
         _runningTargetId = null;
-        if (owner is null)
-            return;
+        if (owner is not null)
+            owner.Session = _solve.CaptureSession();
 
-        owner.Session = _solve.CaptureSession();
-        // If the user switched away while the search ran, put the visible
-        // Solve tab back on the card they are looking at now.
-        if (!ReferenceEquals(owner, SelectedTarget) && SelectedTarget is not null)
-            _solve.RestoreSession(SelectedTarget.Session);
+        // If the user switched away (or pressed New) while the search ran, put the
+        // visible Solve tab back on the card they are looking at now.
+        if (!ReferenceEquals(owner, SelectedTarget))
+            _solve.RestoreSession(SelectedTarget?.Session);
     }
 
     private void AddFromEditor()

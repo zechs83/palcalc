@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 using PalCalc.Model;
 using PalCalc.UI.Avalonia.Services;
 using PalCalc.UI.Avalonia.ViewModels;
@@ -24,16 +25,17 @@ public partial class App : Application
             // The save dropdown also lists Steam saves SaveLocator finds on this computer.
             // The target list comes from the embedded game data. LoadEmbedded caches the parse,
             // and the solver screen uses that same database. Game Settings live on the load
-            // screen and on the Breeding tree left sidebar; Solve reads that object when it
+            // screen and on the Breeding Dashboard & Tree left sidebar; Solve reads that object when it
             // builds the search. Filters is shared so the Filters tab, Solve, and Breeding
             // tree all see the same source pals. Load save lists every pal in the save.
-            // Breeding tree uses Game Settings again to notice a Gender Reverser on a wild catch.
+            // Breeding Dashboard & Tree uses Game Settings again to notice a Gender Reverser on a wild catch.
             // That tab also binds Target, Filters, solver knobs, Solve, and the Target Pals
             // list so the workspace stays in sync with the stepped tabs.
             // RememberedSettings reads data/settings.json, data/targets.json, and
             // data/presets.json beside the app before the window shows, then writes them
             // back as things change. The dashboard's Target Pals list and the Passive Skill
-            // Presets are saved; the Target tab's editor never is.
+            // Presets are saved; the Target tab's editor never is. Program.Main already set up
+            // data/log.txt, and an error that reaches the UI thread shows CrashDialog.
             var database = PalDB.LoadEmbedded();
             var loadSave = new LoadSaveViewModel(new SaveLoadService(), new AvaloniaSaveFilePicker(), SaveLocator.FindAll);
             var filters = new FiltersViewModel(loadSave, database);
@@ -50,6 +52,7 @@ public partial class App : Application
             remembered.Restore();
 
             var mainWindow = new MainWindow { DataContext = window };
+            Dispatcher.UIThread.UnhandledException += (_, e) => OnUnhandledError(mainWindow, e);
             // Write anything still waiting for the save delay before the app exits.
             mainWindow.Closing += (_, _) => remembered.Flush();
             desktop.MainWindow = mainWindow;
@@ -59,5 +62,26 @@ public partial class App : Application
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private bool _showingCrash;
+
+    /// <summary>
+    /// An error reached the top of the UI thread. It goes to the log, the user gets the
+    /// "Something went wrong" window, and the app keeps running instead of vanishing.
+    /// Only one of those windows shows at a time; repeats are just logged.
+    /// </summary>
+    private void OnUnhandledError(MainWindow owner, DispatcherUnhandledExceptionEventArgs e)
+    {
+        Serilog.Log.Error(e.Exception, "Unhandled error on the UI thread");
+        e.Handled = true;
+        if (_showingCrash || !owner.IsVisible)
+            return;
+
+        _showingCrash = true;
+        var report = new CrashReportViewModel(e.Exception, AppLogging.LogPath(PortableSettingsStore.DefaultDataFolder()));
+        var dialog = new CrashDialog { DataContext = report };
+        dialog.Closed += (_, _) => _showingCrash = false;
+        _ = dialog.ShowDialog(owner);
     }
 }

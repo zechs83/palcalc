@@ -1,5 +1,6 @@
 using Avalonia;
-using PalCalc.Model;
+using PalCalc.UI.Avalonia.Services;
+using Serilog;
 using System;
 
 namespace PalCalc.UI.Avalonia;
@@ -13,11 +14,38 @@ sealed class Program
     public static void Main(string[] args)
     {
         // SaveReader reports parse problems through Serilog. This only configures
-        // the logger; it doesn't touch Avalonia, so it's safe before the app starts.
-        Logging.InitCommonFull();
+        // the logger (terminal plus data/log.txt); it doesn't touch Avalonia, so it's
+        // safe before the app starts.
+        AppLogging.Start(PortableSettingsStore.DefaultDataFolder());
+        Log.Information("PalCalc Avalonia Edition starting");
 
-        BuildAvaloniaApp()
-            .StartWithClassicDesktopLifetime(args);
+        // Errors on the UI thread get the "Something went wrong" window (see App).
+        // These two catch the rest, so at least the log says what happened.
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        {
+            Log.Fatal(e.ExceptionObject as Exception, "Unhandled error; the app is closing");
+            Log.CloseAndFlush();
+        };
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            Log.Error(e.Exception, "Background task error");
+            e.SetObserved();
+        };
+
+        try
+        {
+            BuildAvaloniaApp()
+                .StartWithClassicDesktopLifetime(args);
+        }
+        catch (Exception ex)
+        {
+            Log.Fatal(ex, "The app stopped because of an error");
+            throw;
+        }
+        finally
+        {
+            Log.CloseAndFlush();
+        }
     }
 
     // Avalonia configuration, don't remove; also used by visual designer.

@@ -53,7 +53,7 @@ public partial class LoadSaveViewModel : ViewModelBase
 
     /// <summary>
     /// Shared source filters. Load save no longer edits the guild/player tree;
-    /// Filters and the Breeding tree Source Pals pane do. The object stays
+    /// Filters and the Breeding Dashboard &amp; Tree Source Pals pane do. The object stays
     /// attached so a load still rebuilds those checkboxes.
     /// </summary>
     public FiltersViewModel? Filters { get; private set; }
@@ -157,8 +157,8 @@ public partial class LoadSaveViewModel : ViewModelBase
 
     /// <summary>
     /// Looks for Steam saves in the background and adds them to the dropdown.
-    /// When nothing was remembered and exactly one world turns up, that world is
-    /// put in the box so a first run needs only one click on Load.
+    /// When nothing was remembered, the most recently played world is put in the
+    /// box, so a first run needs only one click on Load.
     /// </summary>
     public async Task DetectSavesAsync()
     {
@@ -195,7 +195,7 @@ public partial class LoadSaveViewModel : ViewModelBase
     public partial string WorldName { get; private set; } = "";
 
     /// <summary>
-    /// Save panel text for the Breeding tree sidebar. Uses the world name and,
+    /// Save panel text for the Breeding Dashboard &amp; Tree sidebar. Uses the world name and,
     /// when LevelMeta has it, the in-game day. Never includes the filesystem path.
     /// </summary>
     public string SavePanelLabel

@@ -415,9 +415,9 @@ public static class BreedingPathFormatter
     {
         PalGender.MALE => $"a male {name}",
         PalGender.FEMALE => $"a female {name}",
-        PalGender.WILDCARD => $"a {name} of either gender",
-        PalGender.OPPOSITE_WILDCARD => $"a {name} of the other gender",
-        _ => $"a {name}",
+        PalGender.WILDCARD => $"{EnglishText.WithArticle(name)} of either gender",
+        PalGender.OPPOSITE_WILDCARD => $"{EnglishText.WithArticle(name)} of the other gender",
+        _ => EnglishText.WithArticle(name),
     };
 
     private static string GenderWord(PalGender gender) => gender switch

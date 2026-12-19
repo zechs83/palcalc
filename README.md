@@ -32,14 +32,14 @@ To update later, run `git pull` in the `palcalc` folder, then start the app the 
 The first four tabs walk you through a search. The last tab puts almost every option next to the breeding tree.
 
 1. **Load save:** pick your world from the list. Steam saves are found automatically, including Proton and Flatpak Steam on Linux. You can also browse to any `Level.sav`, such as a copy of a server save.
-2. **Filters:** choose which guilds, players, and containers (Palbox, bases, party) to use, and which wild or bred Pals are allowed.
+2. **Filters:** choose which guilds, players, and containers (Palbox, party, bases, viewing cages) to use, and which wild or bred Pals are allowed.
 3. **Target:** choose the Pal, gender, required and optional passive skills, attack skills, and minimum IVs.
 4. **Solve:** set the search limits and run the solver. Results are ranked, and each one comes with step-by-step breeding instructions.
 5. **Breeding Dashboard & Tree:** a three-pane workspace with your saved Target Pals, the solver settings, the breeding tree, and the results table.
 
 Every breeding step says where to find the Pals it needs, what to equip, and about how long the step takes.
 
-Settings, filters, your Target Pals list, and passive presets are saved in a `data` folder beside the app. Nothing is written to your home folder's config directories, so you can copy the whole folder to another computer.
+Settings, filters, your Target Pals list, and passive presets are saved in a `data` folder beside the app. Nothing is written to your home folder's config directories, so you can copy the whole folder to another computer. The same folder holds `log.txt`, which is handy to attach when you [report a problem](https://github.com/zechs83/palcalc/issues). It lists file paths on your computer, so look it over before sharing.
 
 ## Features
 
@@ -60,7 +60,7 @@ Settings, filters, your Target Pals list, and passive presets are saved in a `da
   - "Start here next time" opens your last save on the dashboard when the app starts
   - Reset All Settings to Default puts the settings back without touching your Target Pals or presets
 
-Curious how PalCalc reaches its answers? Start with the [Palworld breeding mechanics and probabilities](./PALWORLD-BREEDING-MECHANICS.md). For more detail, read about the [full solver process](./PalCalc.Solver/README.md) or follow the example [step-by-step passive inheritance calculation](./PalCalc.Solver/README-BREED-ESTIMATE.md).
+Curious how PalCalc reaches its answers? Start with the [Palworld breeding mechanics and probabilities](./PALWORLD-BREEDING-MECHANICS.md). [PalCalc's limitations](./LIMITATIONS.md) explains which breeding options the solver skips and where its estimates simplify the game. For more detail, read about the [full solver process](./PalCalc.Solver/README.md) or follow the example [step-by-step passive inheritance calculation](./PalCalc.Solver/README-BREED-ESTIMATE.md).
 
 PalCalc's save support is based on [palworld-save-tools by cheahjs](https://github.com/cheahjs/palworld-save-tools). Its breeding-effort calculations were first built on community research into [passive inheritance mechanics](https://www.reddit.com/r/Palworld/comments/1af9in7/passive_skill_inheritance_mechanics_in_breeding/).
 
