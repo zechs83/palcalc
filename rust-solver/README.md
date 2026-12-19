@@ -2,7 +2,7 @@
 
 A port of the PalCalc breeding solver (`PalCalc.Solver`, originally by Tyler Camp, MIT License) to Rust, loaded by PalCalc Avalonia Edition. Save reading, game data, and the app's screens stay in C#.
 
-**Status:** Phase 3.1 of 5. `RustBreedingSolver` runs a search in Rust with live progress, Pause, and Cancel, and its results come back as the same objects the C# solver returns. So far the Rust search only finds Pals the save already has. The breeding math (passive, IV, and attack odds; breeding, hatching, and catch times; extra eggs for a gender) is ported and matches C# bit for bit; the search that uses it comes in Phase 3.2–3.5. The app doesn't use this folder yet.
+**Status:** Phase 3.2 of 5. `RustBreedingSolver` runs a search in Rust with live progress, Pause, and Cancel, and its results come back as the same objects the C# solver returns. So far the Rust search only finds Pals the save already has. Ported and checked against C#: the breeding math (passive, IV, and attack odds; breeding, hatching, and catch times; extra eggs for a gender), bit for bit, and the list of Pals a search starts from (owned Pals, level-up training, male/female pairs, wild Pals to catch), entry for entry. The search that uses them comes in Phase 3.3–3.5. The app doesn't use this folder yet.
 
 ## What's here
 

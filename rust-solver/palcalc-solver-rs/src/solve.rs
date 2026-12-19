@@ -1,15 +1,18 @@
-//! One search. Phase 2 finds Pals the save already has that satisfy the target
+//! One search. So far it finds Pals the save already has that satisfy the target
 //! (0-step results), going through the same progress, pause, and cancel steps the
 //! full breeding search will use. The matching rules mirror the C# solver:
 //! `InitialPalBuilder.Build` (which owned Pals may enter a search) and
 //! `PalSpecifier.IsSatisfiedBy` (whether one meets the target).
-//! Not yet ported: level-up training variants and Gender Reverser variants of owned Pals.
+//! Results carry the attack details the C# solver would give them (`candidates::owned_candidate`).
+//! The full starting list, with training, pairs, and wild Pals, is in `candidates.rs`;
+//! the breeding search that uses it comes in Phase 3.3.
 
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
+use crate::candidates;
 use crate::game_data::{self, GameData};
-use crate::protocol::{Gender, OwnedPal, ResultNode, SolveRequest, SolveResponse, Target};
+use crate::protocol::{self, Gender, OwnedPal, ResultNode, SolveRequest, SolveResponse, Target};
 
 /// C# `GameConstants.MaxTotalPassives`.
 const MAX_TOTAL_PASSIVES: usize = 4;
@@ -94,7 +97,13 @@ pub fn solve(request: &SolveRequest, host: &dyn Host) -> Result<SolveResponse, S
                     .iter()
                     .enumerate()
                     .filter(|(_, pal)| satisfies(pal, request, &desired, &data))
-                    .map(|(i, _)| ResultNode::Owned { owned: offset + i }),
+                    .map(|(i, _)| {
+                        ResultNode::Owned(protocol::owned_node(&candidates::owned_candidate(
+                            request,
+                            &data,
+                            offset + i,
+                        )))
+                    }),
             );
             run.status.work_processed += batch.len() as i64;
             run.report(false);
@@ -115,7 +124,8 @@ pub fn solve(request: &SolveRequest, host: &dyn Host) -> Result<SolveResponse, S
     })
 }
 
-fn validate(request: &SolveRequest, data: &GameData) -> Result<(), String> {
+/// Checks a request against its game data: sizes and every index.
+pub(crate) fn validate(request: &SolveRequest, data: &GameData) -> Result<(), String> {
     let target = &request.target;
     // Counted without duplicates, like C#'s normalized PalSpecifier.
     let required_passives = dedup_len(&target.required_passives);
@@ -302,7 +312,7 @@ impl<'a> Run<'a> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::cell::{Cell, RefCell};
 
     use super::*;
@@ -337,7 +347,7 @@ mod tests {
         }
     }
 
-    fn request(handle: u64, target: &str, owned: &str) -> SolveRequest {
+    pub(crate) fn request(handle: u64, target: &str, owned: &str) -> SolveRequest {
         let json = format!(
             r#"{{
               "gameData": {handle},
@@ -347,7 +357,7 @@ mod tests {
                 "maxBreedingSteps": 6, "maxSolverIterations": 20, "maxWildPals": 0,
                 "allowedWildPals": [], "bannedBredPals": [],
                 "maxInputIrrelevantPassives": 2, "maxBredIrrelevantPassives": 1,
-                "maxEffortSeconds": 604800, "maxThreads": 0, "maxSurgeryCost": 0,
+                "maxEffortTicks": 6048000000000, "maxThreads": 0, "maxSurgeryCost": 0,
                 "surgeryPassives": [], "skipSurgeryPassivesDuringSearch": false,
                 "useGenderReversers": false, "specialCakePolicy": "attackInheritanceOnly",
                 "trainPals": true
@@ -360,11 +370,17 @@ mod tests {
     }
 
     /// Any Anubis: no passives, attacks, or IVs required.
-    const ANY_ANUBIS: &str = r#"{"pal":0,"gender":"wildcard","requiredPassives":[],"optionalPassives":[],"requiredAttacks":[],"ivHp":0,"ivAttack":0,"ivDefense":0}"#;
+    pub(crate) const ANY_ANUBIS: &str = r#"{"pal":0,"gender":"wildcard","requiredPassives":[],"optionalPassives":[],"requiredAttacks":[],"ivHp":0,"ivAttack":0,"ivDefense":0}"#;
 
-    fn owned(pal: u32, gender: &str, passives: &str, level: u32, ivs: (i32, i32, i32)) -> String {
+    pub(crate) fn owned(
+        pal: u32,
+        gender: &str,
+        passives: &str,
+        level: u32,
+        ivs: (i32, i32, i32),
+    ) -> String {
         format!(
-            r#"{{"pal":{pal},"gender":"{gender}","passives":{passives},"activeSkills":[],"level":{level},"ivHp":{},"ivAttack":{},"ivDefense":{}}}"#,
+            r#"{{"pal":{pal},"gender":"{gender}","passives":{passives},"activeSkills":[],"hasUnlistedAttack":false,"location":"palbox","level":{level},"ivHp":{},"ivAttack":{},"ivDefense":{}}}"#,
             ivs.0, ivs.1, ivs.2
         )
     }
@@ -374,7 +390,8 @@ mod tests {
             .results
             .iter()
             .map(|node| match node {
-                ResultNode::Owned { owned } => *owned,
+                ResultNode::Owned(node) => node.owned,
+                other => panic!("unexpected {other:?}"),
             })
             .collect()
     }

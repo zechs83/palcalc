@@ -22,13 +22,18 @@ public sealed class RustGameData : IDisposable
     private readonly Dictionary<string, int> attackIndex;
     private long handle;
 
-    private RustGameData(PalDB db, long handle, Dictionary<Pal, int> pals, Dictionary<string, int> passives, Dictionary<string, int> attacks)
+    private readonly List<Pal> palList;
+    private readonly List<PassiveSkill> passiveList;
+
+    private RustGameData(PalDB db, long handle, List<Pal> pals, List<PassiveSkill> passives, Dictionary<string, int> passiveIndex, Dictionary<string, int> attackIndex)
     {
         DB = db;
         this.handle = handle;
-        palIndex = pals;
-        passiveIndex = passives;
-        attackIndex = attacks;
+        palList = pals;
+        passiveList = passives;
+        palIndex = pals.Select((pal, i) => (pal, i)).ToDictionary(x => x.pal, x => x.i);
+        this.passiveIndex = passiveIndex;
+        this.attackIndex = attackIndex;
     }
 
     ~RustGameData() => Release();
@@ -85,6 +90,32 @@ public sealed class RustGameData : IDisposable
                 attacks.Add(attack);
         }
 
+        // Pals can name attacks and passives the database doesn't list. C# turns those into
+        // "unrecognized" placeholders (an unrecognized attack can't be inherited), so they
+        // are added here too, after the listed ones, so Rust treats them the same way.
+        int AttackIndexOf(string internalId)
+        {
+            var attack = internalId.InternalToActive(db);
+            if (!attackIndex.TryGetValue(attack.InternalName, out var i))
+            {
+                i = attacks.Count;
+                attackIndex.Add(attack.InternalName, i);
+                attacks.Add(attack);
+            }
+            return i;
+        }
+        int PassiveIndexOf(string internalId)
+        {
+            var passive = internalId.InternalToStandardPassive(db);
+            if (!passiveIndex.TryGetValue(passive.InternalName, out var i))
+            {
+                i = passives.Count;
+                passiveIndex.Add(passive.InternalName, i);
+                passives.Add(passive);
+            }
+            return i;
+        }
+
         var buffer = new ArrayBufferWriter<byte>(16 * 1024 * 1024);
         using (var json = new Utf8JsonWriter(buffer))
         {
@@ -109,21 +140,19 @@ public sealed class RustGameData : IDisposable
                 json.WriteStartArray("attackLeveling");
                 foreach (var entry in pal.InternalAttackLeveling)
                 {
-                    // An attack the database doesn't list can't be a target, so it's left out.
-                    if (entry.AttackInternalId is not null && attackIndex.TryGetValue(entry.AttackInternalId, out var a))
-                    {
-                        json.WriteStartArray();
-                        json.WriteNumberValue(a);
-                        json.WriteNumberValue(entry.Level);
-                        json.WriteEndArray();
-                    }
+                    if (entry.AttackInternalId is null)
+                        continue;
+                    json.WriteStartArray();
+                    json.WriteNumberValue(AttackIndexOf(entry.AttackInternalId));
+                    json.WriteNumberValue(entry.Level);
+                    json.WriteEndArray();
                 }
                 json.WriteEndArray();
                 json.WriteStartArray("guaranteedPassives");
                 foreach (var id in pal.GuaranteedPassivesInternalIds)
                 {
-                    if (passiveIndex.TryGetValue(id, out var p))
-                        json.WriteNumberValue(p);
+                    if (id is not null)
+                        json.WriteNumberValue(PassiveIndexOf(id));
                 }
                 json.WriteEndArray();
                 if (pal.MinWildLevel is int minWild)
@@ -184,6 +213,18 @@ public sealed class RustGameData : IDisposable
             }
             json.WriteEndArray();
 
+            // Fewest breedings from each Pal to each other Pal (PalBreedingDB.MinBreedingSteps).
+            json.WriteStartArray("minBreedingSteps");
+            foreach (var from in pals)
+            {
+                var row = breedingDB.MinBreedingSteps.GetValueOrDefault(from);
+                json.WriteStartArray();
+                foreach (var to in pals)
+                    json.WriteNumberValue(row?.GetValueOrDefault(to, PalBreedingDB.NotReachableBreedingSteps) ?? PalBreedingDB.NotReachableBreedingSteps);
+                json.WriteEndArray();
+            }
+            json.WriteEndArray();
+
             json.WriteEndObject();
         }
 
@@ -193,7 +234,7 @@ public sealed class RustGameData : IDisposable
 
         using var doc = JsonDocument.Parse(reply.Json!);
         var handle = doc.RootElement.GetProperty("handle").GetUInt64();
-        return new RustGameData(db, (long)handle, palIndex, passiveIndex, attackIndex);
+        return new RustGameData(db, (long)handle, pals, passives, passiveIndex, attackIndex);
     }
 
     private static void WriteWeights(Utf8JsonWriter json, string name, Dictionary<int, int> weights)
@@ -214,6 +255,10 @@ public sealed class RustGameData : IDisposable
         palIndex.TryGetValue(pal, out var i)
             ? i
             : throw new RustSolverException($"{pal?.Name ?? "A Pal"} isn't in the game data sent to the Rust solver.");
+
+    internal Pal PalAt(int index) => palList[index];
+
+    internal PassiveSkill PassiveAt(int index) => passiveList[index];
 
     /// <summary>Null for a passive the game data doesn't list (e.g. from a newer game version).</summary>
     internal int? IndexOf(PassiveSkill passive) =>
@@ -258,6 +303,18 @@ internal static class ProtocolNames
         Model.EggSize.Large => "large",
         Model.EggSize.Huge => "huge",
         _ => throw new ArgumentOutOfRangeException(nameof(size), size, null),
+    };
+
+    public static string Location(LocationType type) => type switch
+    {
+        LocationType.PlayerParty => "playerParty",
+        LocationType.Palbox => "palbox",
+        LocationType.Base => "base",
+        LocationType.ViewingCage => "viewingCage",
+        LocationType.Custom => "custom",
+        LocationType.DimensionalPalStorage => "dimensionalPalStorage",
+        LocationType.GlobalPalStorage => "globalPalStorage",
+        _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
     };
 
     public static string CakePolicy(SpecialCakePolicy policy) => policy switch

@@ -14,6 +14,7 @@ Both sides reject JSON fields they don't know, so a mismatch shows up as an erro
 | `pcs_solve(request, on_status, check_control, user)` | Runs one search and blocks until it ends. |
 | `pcs_echo_json(json)` | Sends JSON back unchanged (bridge test). |
 | `pcs_check_math(json)` | Test-only: evaluates single formulas so C# tests can compare them (see below). |
+| `pcs_start_candidates(json)` | Test-only: takes a search request and returns the Pals the search would start from (see below). |
 | `pcs_free_string(text)` | Frees any reply string above. |
 
 Every reply string is an envelope: `{"ok":true,"value":...}` or `{"ok":false,"error":"readable message"}`. A Rust panic becomes an error reply, never a crash.
@@ -49,7 +50,8 @@ Sent once per game database and reused by every search (the breeding table alone
   ],
   "passives": [ { "internalName": "MoveSpeed_up_2", "name": "Swift", "supportsSurgery": true, "surgeryCost": 10000, "effects": [] } ],
   "attacks":  [ { "internalName": "FireBall", "name": "Fire Ball", "canInherit": true } ],
-  "breeding": [ { "parent1": 1, "parent1Gender": "wildcard", "parent2": 2, "parent2Gender": "wildcard", "child": 0 } ]
+  "breeding": [ { "parent1": 1, "parent1Gender": "wildcard", "parent2": 2, "parent2Gender": "wildcard", "child": 0 } ],
+  "minBreedingSteps": [[0, 1, ...], ...]
 }
 ```
 
@@ -58,7 +60,8 @@ Sent once per game database and reused by every search (the breeding table alone
 - `eggSize` is `"none"`, `"normal"`, `"large"`, or `"huge"`. `price` and `isVariant` set the catch time.
 - `maleProbability` and `femaleProbability` are the chances of hatching each gender.
 - `effects` lists passive effects the solver tracks, e.g. `"BreedSpeed"` (Philanthropist).
-- Attacks or passives the C# database doesn't list are left out.
+- `minBreedingSteps[a][b]` is the fewest breedings from Pal `a` to Pal `b` (C# `PalBreedingDB.MinBreedingSteps`), 10000 when unreachable. It's one row per Pal, one column per Pal.
+- A Pal can name an attack or passive the C# database doesn't list. C# turns those into "unrecognized" placeholders, so they're added to `attacks`/`passives` after the listed ones (an unrecognized attack has `canInherit: false`).
 - Floats are written shortest-round-trip, so Rust reads back the same `f32` C# had.
 
 ## Search request (`pcs_solve`)
@@ -77,13 +80,13 @@ Sent once per game database and reused by every search (the breeding table alone
     "maxBreedingSteps": 6, "maxSolverIterations": 20, "maxWildPals": 0,
     "allowedWildPals": [], "bannedBredPals": [],
     "maxInputIrrelevantPassives": 2, "maxBredIrrelevantPassives": 1,
-    "maxEffortSeconds": 604800, "maxThreads": 0, "maxSurgeryCost": 0,
+    "maxEffortTicks": 6048000000000, "maxThreads": 0, "maxSurgeryCost": 0,
     "surgeryPassives": [], "skipSurgeryPassivesDuringSearch": false,
     "useGenderReversers": false, "specialCakePolicy": "attackInheritanceOnly", "trainPals": true
   },
   "ownedPals": [
     { "pal": 0, "gender": "male", "passives": [0, null], "activeSkills": [],
-      "level": 12, "ivHp": 50, "ivAttack": 30, "ivDefense": 70 }
+      "hasUnlistedAttack": false, "location": "palbox", "level": 12, "ivHp": 50, "ivAttack": 30, "ivDefense": 70 }
   ],
   "statusIntervalMs": 100
 }
@@ -92,6 +95,8 @@ Sent once per game database and reused by every search (the breeding table alone
 - Times are .NET ticks (100 ns), so they arrive exactly as C#'s `TimeSpan` holds them.
 - The target is already normalized by C#: no duplicates, and optional passives exclude required ones. An IV of 0 means "any".
 - In `ownedPals[].passives`, `null` is a passive the game data doesn't know. It can't match the target, but it still counts toward `maxInputIrrelevantPassives`.
+- `hasUnlistedAttack` is true when the Pal knows an attack the game data doesn't list. Like C#, it counts as an attack that can't be passed on.
+- `location` is `"playerParty"`, `"palbox"`, `"base"`, `"viewingCage"`, `"custom"`, `"dimensionalPalStorage"`, or `"globalPalStorage"`. Of several look-alike Pals, the search keeps the one that's easiest to get to.
 - `specialCakePolicy` is `"never"`, `"attackInheritanceOnly"`, or `"attacksAndPassives"`.
 - Settings mirror C# `BreedingSolverSettings`. Result pruning always uses the C# default policy.
 
@@ -119,7 +124,7 @@ Sent once per game database and reused by every search (the breeding table alone
 ## Search reply
 
 ```json
-{ "results": [ { "kind": "owned", "owned": 3 } ], "isCanceled": false }
+{ "results": [ { "kind": "owned", "owned": 3, "attacks": { "noop": false, "masks": [1] } } ], "isCanceled": false }
 ```
 
 A canceled search returns no results, like the C# solver.
@@ -128,13 +133,15 @@ Each result is a tree of nodes. C# rebuilds each node into the matching `IPalRef
 
 | `kind` | Fields | C# type | Phase |
 |---|---|---|---|
-| `owned` | `owned`: index into `ownedPals` | `OwnedPalReference` | 2 |
-| `compositeOwned` | `male`, `female`: owned indexes | `CompositeOwnedPalReference` | 3 (planned) |
-| `wild` | `pal`, `randomPassives`, training levels | `WildPalReference` | 3 (planned) |
-| `bred` | `pal`, `gender`, `parent1`, `parent2` (nodes), passives, IVs, probabilities, attack inheritance | `BredPalReference` | 3 (planned) |
-| `surgery` | `input` (node), operations | `SurgeryTablePalReference` | 3 (planned) |
+| `owned` | `owned`: index into `ownedPals`; `attacks`, `training` | `OwnedPalReference` | 2, 3.2 |
+| `compositeOwned` | `male`, `female`: two `owned` nodes (without `kind`) | `CompositeOwnedPalReference` | 3.2 |
+| `wild` | `pal`, `randomPassives`; `attacks`, `training` | `WildPalReference` | 3.2 |
+| `bred` | `pal`, `gender`, `parent1`, `parent2` (nodes), passives, IVs, probabilities, attack inheritance | `BredPalReference` | 3.3 (planned) |
+| `surgery` | `input` (node), operations | `SurgeryTablePalReference` | 3.5 (planned) |
 
-The planned rows are a sketch; their exact fields are settled when Phase 3 adds them.
+- `attacks` (C# `AttackProfile`) is left out when the target has no required attacks. `masks` lists which sets of the required attacks the Pal can pass on (bit N = the target's Nth required attack); `noop` is true when it also knows an attack that can't be passed on.
+- `training` (C# `LevelRequirements`) is `{ "from": 10, "to": 30 }` for a Pal that must be leveled up to learn a required attack; left out otherwise.
+- The planned rows are a sketch; their exact fields are settled when those steps add them.
 
 ## Formula checks (`pcs_check_math`, test-only)
 
@@ -147,10 +154,16 @@ The bridge tests (`MathParityTests`) use this to compare each ported formula wit
 
 The reply is one value per call: a float's raw bits (`f32::to_bits`), a time in ticks, or an integer, and `null` where C# would reject the input. The call kinds are the `Call` enum in `math_check.rs`.
 
+## Starting Pals (`pcs_start_candidates`, test-only)
+
+Takes the same JSON as `pcs_solve` and returns `{ "candidates": [ ... ] }`, the Pals a search starts from, in the C# solver's order (`InitialPalBuilder.Build`). Each entry is `{ "node": <result node>, "effortTicks", "passives", "ivs" }`. `node` is what C# rebuilds; the other fields are values Rust worked out (catch time; passives with `null` for a random slot; HP/ATK/DEF as `[relevant, min, max]`). `StartCandidatesParityTests` checks both against C#.
+
 ## Time and number details
 
 Rust matches C# to the bit: `f32` math in the same order as C#, LINQ float sums added in `double`, and `TimeSpan` multiply/divide rounded half to even (`ticks.rs`). One difference: where .NET would throw because a time is too long for a `TimeSpan` (billions of eggs), Rust caps the time at the maximum. The C# solver's effort limit removes such paths before that point.
 
-## What Phase 2's search does
+## What the search does so far
 
-It finds Pals the save already has that meet the target. It uses the same rules as the C# solver's `InitialPalBuilder` (extra-passive limit) and `PalSpecifier.IsSatisfiedBy`: species, gender, minimum IVs, required passives, and required attacks (learned, or learned by the Pal's current level). Level-up training and Gender Reverser variants of owned Pals come with the breeding search in Phase 3.
+`pcs_solve` finds Pals the save already has that meet the target. It uses the same rules as the C# solver's `InitialPalBuilder` (extra-passive limit) and `PalSpecifier.IsSatisfiedBy`: species, gender, minimum IVs, required passives, and required attacks (learned, or learned by the Pal's current level).
+
+The full starting list (`candidates.rs`, Phase 3.2) is built and checked against C# through `pcs_start_candidates`: owned Pals within the step and extra-passive limits, level-up training variants, look-alikes merged, male/female pairs, and wild Pals to catch. The breeding search that starts from it comes in Phase 3.3.
