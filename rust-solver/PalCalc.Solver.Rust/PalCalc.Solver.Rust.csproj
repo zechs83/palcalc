@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    C# side of the Rust solver: loads palcalc-solver-rs and calls it.
+    Part of the removable rust-solver/ folder (see ../README.md).
+    `dotnet build` runs `cargo build` first and copies the native library beside the
+    output, so there is no separate Rust build step.
+  -->
+  <PropertyGroup>
+    <!-- Same as the engine libraries, so later phases can use PalCalc.Solver types. -->
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- LibraryImport generates code that needs unsafe blocks. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Platforms>x64</Platforms>
+    <Platform Condition="'$(Platform)' == 'AnyCPU'">x64</Platform>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <RustCrateDir>$(MSBuildThisFileDirectory)..\palcalc-solver-rs\</RustCrateDir>
+    <!-- Debug .NET builds still use an optimized Rust build: the solver is the slow part. -->
+    <RustTargetDir>$(RustCrateDir)target\release\</RustTargetDir>
+    <RustLibraryName Condition="$([MSBuild]::IsOSPlatform('Windows'))">palcalc_solver.dll</RustLibraryName>
+    <RustLibraryName Condition="!$([MSBuild]::IsOSPlatform('Windows'))">libpalcalc_solver.so</RustLibraryName>
+    <!-- Pass -p:SkipCargoBuild=true when a prebuilt library is already in RustTargetDir. -->
+    <SkipCargoBuild Condition="'$(SkipCargoBuild)' == ''">false</SkipCargoBuild>
+  </PropertyGroup>
+
+  <!-- cargo is incremental, so running it on every build is quick when nothing changed. -->
+  <Target Name="BuildRustSolver" BeforeTargets="AssignTargetPaths" Condition="'$(SkipCargoBuild)' != 'true'">
+    <Exec Command="cargo build --release --locked" WorkingDirectory="$(RustCrateDir)" />
+  </Target>
+
+  <ItemGroup>
+    <None Include="$(RustTargetDir)$(RustLibraryName)" Link="$(RustLibraryName)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="PalCalc.Solver.Rust.Tests" />
+  </ItemGroup>
+</Project>
