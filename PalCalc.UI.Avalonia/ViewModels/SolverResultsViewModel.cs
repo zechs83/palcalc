@@ -89,7 +89,7 @@ public partial class SolverResultsViewModel : ViewModelBase
         _target.PropertyChanged += (_, args) =>
         {
             // Emptying the Pal box or Reset Target drops HasSpecies. Clear the
-            // last search immediately so Solve and Breeding tree never keep a
+            // last search immediately so Solve and Breeding Dashboard & Tree never keep a
             // path that belonged to the previous pal.
             if (args.PropertyName is nameof(TargetSelectionViewModel.HasSpecies) && !_target.HasSpecies)
                 ClearBecauseTargetWasCleared();
@@ -139,7 +139,7 @@ public partial class SolverResultsViewModel : ViewModelBase
 
     /// <summary>
     /// Breeding-step, wild-pal, thread, cake, and irrelevant-passive knobs.
-    /// The Solve tab and the Breeding tree workspace bind this same object.
+    /// The Solve tab and the Breeding Dashboard &amp; Tree workspace bind this same object.
     /// </summary>
     public SolverSettingsViewModel Settings { get; }
 
@@ -269,7 +269,7 @@ public partial class SolverResultsViewModel : ViewModelBase
     public bool CanEditSettings => !IsRunning;
 
     /// <summary>
-    /// True when Run can start a search. The Solve and Breeding tree Run buttons
+    /// True when Run can start a search. The Solve and Breeding Dashboard &amp; Tree Run buttons
     /// paint green from this, and stay on the default look when it is false.
     /// </summary>
     public bool CanRunSolver => CanRun();
@@ -290,7 +290,7 @@ public partial class SolverResultsViewModel : ViewModelBase
     public bool ShowProgress => IsRunning || ElapsedLabel.Length > 0;
 
     /// <summary>
-    /// The main window switches to the Breeding tree tab. The button stays on this
+    /// The main window switches to the Breeding Dashboard &amp; Tree tab. The button stays on this
     /// screen because the path it opens is the one selected here.
     /// </summary>
     public event EventHandler? OpenBreedingTreeRequested;
@@ -464,17 +464,49 @@ public partial class SolverResultsViewModel : ViewModelBase
     public void ClearSession() => RestoreSession(SolverSessionSnapshot.Empty);
 
     /// <summary>
+    /// Set by the Target Pals list. True when the running search belongs to a
+    /// card other than the one in the editor, for example after New or after
+    /// switching cards. Clearing the editor then leaves that search running.
+    /// </summary>
+    public Func<bool>? IsSearchForAnotherTarget { get; set; }
+
+    /// <summary>
     /// Stops a search if one is running, then clears Solve and the tree. Called
-    /// when the Pal species is emptied or the target is reset.
+    /// when the Pal species is emptied or the target is reset. A search that
+    /// belongs to another Target Pal keeps going; only the paths on screen clear.
     /// </summary>
     public void ClearBecauseTargetWasCleared()
     {
         if (!_ready)
             return;
 
+        if (IsRunning && IsSearchForAnotherTarget?.Invoke() == true)
+        {
+            // No SessionChanged: the running search still owns its card, and
+            // its results are written there when it finishes.
+            ClearSolutions();
+            ClearOutcome();
+            return;
+        }
+
         AbandonRun();
         ClearSession();
         SessionChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Stops the running search and drops whatever it would have found. Used when
+    /// the Target Pal it belongs to is deleted, so its paths can't land on another card.
+    /// </summary>
+    public void StopSearchWithoutResults()
+    {
+        if (!IsRunning)
+            return;
+
+        AbandonRun();
+        StatusMessage = "Search stopped because its Target Pal was deleted.";
+        StepDetail = "";
+        ShowStepProgress = false;
     }
 
     private bool CanRun() => !IsRunning && _loadSave.HasSave && _target.IsValid && SettingsAreValid;
@@ -653,8 +685,11 @@ public partial class SolverResultsViewModel : ViewModelBase
         }
 
         FinishRun();
+        var firstFound = Solutions.FirstOrDefault();
         SessionChanged?.Invoke(this, EventArgs.Empty);
-        if (HasSolutions)
+        // SessionChanged can swap the screen back to another Target Pal's paths when
+        // the user moved on during the search. Only scroll for this search's own paths.
+        if (firstFound is not null && ReferenceEquals(Solutions.FirstOrDefault(), firstFound))
             RunFinishedWithPaths?.Invoke(this, EventArgs.Empty);
     }
 
@@ -778,7 +813,7 @@ public partial class SolverResultsViewModel : ViewModelBase
         }
 
         TargetSummary = string.IsNullOrWhiteSpace(_target.Summary)
-            ? "No valid target yet. The Target tab turns your choices into a PalSpecifier."
+            ? "No target yet. Choose a Pal on the Target tab."
             : _target.Summary;
 
         if (!_loadSave.HasSave && !_target.IsValid)

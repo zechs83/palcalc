@@ -1,0 +1,28 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:PalCalc.UI.Avalonia.ViewModels"
+        x:Class="PalCalc.UI.Avalonia.Views.CrashDialog"
+        x:DataType="vm:CrashReportViewModel"
+        Width="520" SizeToContent="Height"
+        CanResize="False"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Title="Something went wrong">
+
+    <!-- Shown when an error reaches the top of the app. It says where the log is and
+         how to report it; Close goes back to the app. -->
+    <StackPanel Margin="20" Spacing="12">
+        <TextBlock Text="{Binding Heading}" FontSize="18" FontWeight="SemiBold"/>
+        <TextBlock Text="{Binding Message}" TextWrapping="Wrap"/>
+        <Border Classes="error">
+            <SelectableTextBlock Text="{Binding ErrorText}" TextWrapping="Wrap"/>
+        </Border>
+        <TextBlock Text="{Binding ReportHelp}" TextWrapping="Wrap" Classes="muted"/>
+        <SelectableTextBlock Text="{Binding LogPath}" TextWrapping="Wrap" FontSize="12"/>
+        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+            <Button Content="Open log folder" MinWidth="120" Click="OnOpenLogFolder"/>
+            <Button Content="Report a problem" MinWidth="120" Click="OnReport"/>
+            <Button Content="Close" MinWidth="96" IsDefault="True" IsCancel="True" Click="OnClose"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

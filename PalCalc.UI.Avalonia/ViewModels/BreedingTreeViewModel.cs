@@ -12,7 +12,7 @@ using PalCalc.UI.Avalonia.Services;
 namespace PalCalc.UI.Avalonia.ViewModels;
 
 /// <summary>
-/// The all-in-one Breeding tree tab. It watches the Solve tab's selected path
+/// The all-in-one Breeding Dashboard &amp; Tree tab. It watches the Solve tab's selected path
 /// and redraws that same pal, so the list and the diagram never disagree about
 /// which plan is open. Target, Filters, solver knobs, and Run all bind the
 /// same objects the stepped tabs use. Zoom and the scroll offset live here

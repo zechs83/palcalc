@@ -89,9 +89,9 @@ public class TargetSelectionViewModelTests
     {
         var vm = NewViewModel();
 
-        Assert.HasCount(5, vm.FilteredPassives);
+        Assert.HasCount(9, vm.FilteredPassives);
         Assert.IsFalse(vm.FilteredPassives.Any(skill => skill.Name == "Partner Boost"));
-        Assert.AreEqual("5 passive skills", vm.PassiveStatus);
+        Assert.AreEqual("9 passive skills", vm.PassiveStatus);
 
         vm.PassiveQuery = "sWi";
         Assert.AreEqual("Swift", vm.FilteredPassives.Single().Name);
@@ -147,17 +147,13 @@ public class TargetSelectionViewModelTests
     }
 
     [TestMethod]
-    public void Passives_RejectDuplicates_AndAFifthSkill()
+    public void Passives_RejectDuplicates_AndANinthSkill()
     {
         var vm = NewViewModel();
         Assert.AreEqual(4, GameConstants.MaxTotalPassives);
+        Assert.AreEqual(8, vm.MaxSelectedPassives);
 
         var swift = Skill(vm, "Swift");
-        var runner = Skill(vm, "Runner");
-        var lucky = Skill(vm, "Lucky");
-        var ferocious = Skill(vm, "Ferocious");
-        var musclehead = Skill(vm, "Musclehead");
-
         Assert.IsTrue(vm.TryAddPassive(swift));
         Assert.IsFalse(vm.TryAddPassive(swift));
         Assert.AreEqual("Swift is already on this target.", vm.PassiveMessage);
@@ -167,22 +163,47 @@ public class TargetSelectionViewModelTests
         Assert.IsFalse(vm.TryAddPassive(new PassiveSkill("Swift", "Swift", 3)));
         Assert.AreSame(swift, vm.SelectedPassives[0].Skill);
 
-        Assert.IsTrue(vm.TryAddPassive(runner));
-        Assert.IsTrue(vm.TryAddPassive(lucky));
-        Assert.IsTrue(vm.TryAddPassive(ferocious));
-        Assert.IsFalse(vm.TryAddPassive(musclehead));
-        Assert.AreEqual("A pal can only have 4 passive skills. Remove one to add another.", vm.PassiveMessage);
-        Assert.HasCount(4, vm.SelectedPassives);
+        // Required fills first, then Optional: 4 + 4 like the original window.
+        string[] more = ["Runner", "Lucky", "Ferocious", "Musclehead", "Legend", "Nimble", "Serious"];
+        foreach (var name in more)
+            Assert.IsTrue(vm.TryAddPassive(Skill(vm, name)), name);
+        Assert.HasCount(8, vm.SelectedPassives);
+        Assert.AreEqual(4, vm.SelectedPassives.Count(row => row.IsRequired));
+        Assert.IsTrue(vm.IsValid || !vm.HasSpecies, vm.ValidationMessage);
 
-        var muscle = vm.FilteredPassives.Single(skill => skill.Name == "Musclehead");
-        Assert.IsTrue(muscle.ListIsFull);
-        Assert.AreEqual("Full", muscle.AddLabel);
-        Assert.IsFalse(muscle.AddCommand.CanExecute(null));
+        Assert.IsFalse(vm.TryAddPassive(Skill(vm, "Brave")));
+        Assert.AreEqual("All 4 Required and 4 Optional slots are full. Remove one to add another.", vm.PassiveMessage);
+        Assert.HasCount(8, vm.SelectedPassives);
+
+        var brave = vm.FilteredPassives.Single(skill => skill.Name == "Brave");
+        Assert.IsTrue(brave.ListIsFull);
+        Assert.AreEqual("Full", brave.AddLabel);
+        Assert.IsFalse(brave.AddCommand.CanExecute(null));
 
         var added = vm.FilteredPassives.Single(skill => skill.Name == "Swift");
         Assert.IsTrue(added.IsAdded);
         Assert.AreEqual("Added", added.AddLabel);
         Assert.IsFalse(added.AddCommand.CanExecute(null));
+    }
+
+    [TestMethod]
+    public void ThreeRequiredAndTwoOptional_IsAValidTarget()
+    {
+        var vm = NewViewModel();
+        vm.SelectedSpecies = vm.FilteredSpecies.Single(option => option.Name == "Lamball");
+        string[] required = ["Lucky", "Legend", "Swift"];
+        string[] optional = ["Runner", "Nimble"];
+        for (var i = 0; i < required.Length; i++)
+            vm.RequiredSlots[i].Selected = vm.RequiredSlots[i].FilteredOptions.First(option => option.Name == required[i]);
+        for (var i = 0; i < optional.Length; i++)
+            vm.OptionalSlots[i].Selected = vm.OptionalSlots[i].FilteredOptions.First(option => option.Name == optional[i]);
+
+        Assert.HasCount(5, vm.SelectedPassives);
+        Assert.IsTrue(vm.IsValid, vm.ValidationMessage);
+        var spec = vm.BuildPalSpecifier();
+        Assert.IsNotNull(spec);
+        Assert.HasCount(3, spec.RequiredPassives);
+        Assert.HasCount(2, spec.OptionalPassives);
     }
 
     [TestMethod]
@@ -298,7 +319,7 @@ public class TargetSelectionViewModelTests
         Assert.AreEqual("No target yet. Choose a Pal species to start.", vm.Summary);
         Assert.AreEqual("Not ready yet.", vm.ReadinessLabel);
         Assert.AreEqual("", vm.ValidationMessage);
-        Assert.AreEqual("Not built yet.", vm.SpecifierDetails);
+        Assert.AreEqual("Choose a Pal to see what the solver will search for.", vm.SpecifierDetails);
 
         var lamball = vm.FilteredSpecies.Single(species => species.Name == "Lamball");
         vm.SelectedSpecies = lamball;
@@ -372,7 +393,7 @@ public class TargetSelectionViewModelTests
         Assert.IsEmpty(vm.SelectedPassives);
         Assert.IsFalse(vm.IsValid);
         Assert.AreEqual("4 species", vm.SpeciesStatus);
-        Assert.AreEqual("5 passive skills", vm.PassiveStatus);
+        Assert.AreEqual("9 passive skills", vm.PassiveStatus);
     }
 
     [TestMethod]
@@ -439,6 +460,11 @@ public class TargetSelectionViewModelTests
             Passive("Lucky", 1),
             Passive("Ferocious", 3),
             Passive("Musclehead", 4),
+            // Enough for 4 Required + 4 Optional plus one more.
+            Passive("Legend", 4),
+            Passive("Nimble", 1),
+            Passive("Serious", 1),
+            Passive("Brave", 1),
             // Present in the database, but not a trait the breeding form should offer.
             Passive("Partner Boost", 1, standard: false, internalName: "PartnerBoost"),
         ];

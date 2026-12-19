@@ -1,7 +1,7 @@
 namespace PalCalc.UI.Avalonia.Services;
 
 /// <summary>
-/// Hover text for settings shared by Load save, Solve, and the Breeding tree workspace.
+/// Hover text for settings shared by Load save, Solve, and the Breeding Dashboard &amp; Tree workspace.
 /// Views bind these with <c>{x:Static}</c> so every copy of a control says the same thing.
 /// </summary>
 /// <remarks>
