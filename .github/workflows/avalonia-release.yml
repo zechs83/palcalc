@@ -5,6 +5,8 @@
 #     the files are kept as a workflow artifact you can download to try.
 #
 # packaging/build-local.sh does the building, so a local build matches the release.
+# The release notes are packaging/release-notes.md plus the tag's CHANGELOG.md section
+# (packaging/release-notes.sh); a tag without one stops the run.
 name: Release (Avalonia Edition)
 
 on:
@@ -21,6 +23,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+
+      # Every release needs its CHANGELOG.md section. Check it first, so a missing one
+      # stops the run before anything is built. A manual run previews the newest section.
+      - name: Check the change log
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then version="$GITHUB_REF_NAME"; else version="$(sed -n 's/^## \(v[^ ]*\).*/\1/p' CHANGELOG.md | head -n 1)"; fi
+          bash packaging/release-notes.sh "$version"
 
       # libooz.so must load on older Linux too (see packaging/build-libooz.sh), so fail
       # if a rebuilt one ever needs a glibc newer than Ubuntu 22.04's.
@@ -90,7 +99,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sed "s/VERSION/$GITHUB_REF_NAME/g" packaging/release-notes.md > notes.md
+          bash packaging/release-notes.sh "$GITHUB_REF_NAME" > notes.md
           gh release create "$GITHUB_REF_NAME" dist/* \
             --title "PalCalc Avalonia Edition $GITHUB_REF_NAME" \
             --notes-file notes.md

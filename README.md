@@ -25,7 +25,7 @@ Put the file in its own folder first, for example `~/Games/PalCalc` or `Document
 
 Browsers save downloads without permission to run.
 
-- **In Dolphin (the CachyOS and KDE file manager):** right-click the file, choose **Properties**, open **Permissions**, tick **Allow executing file as program**, and click **OK**. Then double-click the file.
+- **In your file manager:** right-click the file, open **Properties** → **Permissions**, and turn on the option to allow running it as a program (it's named "Allow executing file as program" or "Executable as Program", depending on your system). Then double-click the file.
 - **Or in a terminal** (fish or bash):
 
 ```fish
@@ -42,7 +42,7 @@ If a save won't load with a message about libooz, install the [Microsoft Visual 
 
 ### Updating
 
-Download the new file from the latest release and put it in the same folder, replacing the old one. Your `data` folder stays, so your settings and Target Pals carry over.
+See what changed in [CHANGELOG.md](./CHANGELOG.md). Download the new file from the latest release and put it in the same folder, replacing the old one. Your `data` folder stays, so your settings and Target Pals carry over.
 
 ### Run from source (optional)
 
