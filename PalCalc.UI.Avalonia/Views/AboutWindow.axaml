@@ -48,12 +48,16 @@
     </Window.Styles>
 
     <DockPanel>
-        <Button DockPanel.Dock="Bottom" Content="Close" MinWidth="96"
-                HorizontalAlignment="Right" Margin="16"
-                IsDefault="True" IsCancel="True" Click="OnClose"/>
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="8"
+                    HorizontalAlignment="Right" Margin="16">
+            <Button Content="Licenses" MinWidth="96" Click="OnLicenses"
+                    ToolTip.Tip="The full license texts for PalCalc and the libraries it includes."/>
+            <Button Content="Close" MinWidth="96" IsDefault="True" IsCancel="True" Click="OnClose"/>
+        </StackPanel>
         <ScrollViewer>
             <StackPanel Margin="20,16" Spacing="4">
                 <TextBlock Text="{Binding Title}" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center"/>
+                <TextBlock Text="{Binding VersionLabel}" Classes="muted" HorizontalAlignment="Center"/>
                 <TextBlock Text="{Binding EditionAuthor}" HorizontalAlignment="Center" Margin="0,4,0,0"/>
                 <TextBlock Text="{Binding Author}" HorizontalAlignment="Center"/>
                 <ItemsControl ItemsSource="{Binding Links}" ItemTemplate="{StaticResource CreditLine}"/>

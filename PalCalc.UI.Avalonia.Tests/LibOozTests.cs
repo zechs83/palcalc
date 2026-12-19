@@ -1,16 +1,14 @@
 using System.Text;
 using PalCalc.SaveReader;
+using PalCalc.UI.Avalonia.Services;
 
 namespace PalCalc.UI.Avalonia.Tests;
 
 [TestClass]
 public class LibOozTests
 {
-    // Kraken block produced by zao/ooz (`ooz -z --kraken`) from ExpectedPlain(),
-    // with the tool's 8-byte size header removed. Ooz_Decompress wants the raw block,
-    // which is also what a Palworld PlM1 save stores after its own header.
-    private const string KrakenHex =
-        "8c0600004680004450616c43616c632030046c002d00081c08023217b40c4ff803f7ab88e19394a099a1e7287b78666d6f6b6f47b9fb0009fffc0410100009142e0100000000000000000080";
+    // The same sample the app's --self-check decodes. See SelfCheck.
+    private const string KrakenHex = SelfCheck.KrakenSampleHex;
 
     [TestMethod]
     public void LinuxX64_LibraryLoads()
@@ -64,15 +62,5 @@ public class LibOozTests
         CollectionAssert.AreEqual(expected, actual);
     }
 
-    private static byte[] ExpectedPlain()
-    {
-        var body = new byte[256];
-        for (var i = 0; i < body.Length; i++)
-            body[i] = (byte)i;
-
-        return Encoding.ASCII.GetBytes("PalCalc linux oodle ")
-            .Concat(body)
-            .Concat(Encoding.ASCII.GetBytes(" trailing-marker"))
-            .ToArray();
-    }
+    private static byte[] ExpectedPlain() => SelfCheck.SamplePlainBytes();
 }

@@ -8,6 +8,7 @@
         x:Class="PalCalc.UI.Avalonia.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="PalCalc Avalonia Edition"
+        Icon="/Assets/icon.png"
         Width="1600" Height="900"
         MinWidth="900" MinHeight="600"
         WindowStartupLocation="CenterScreen">
