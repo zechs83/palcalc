@@ -22,11 +22,27 @@ public partial class LoadSaveViewModel : ViewModelBase
     // int.MinValue so the first real size always counts as a change, even if it is 6×5.
     private int _appliedPalboxWidth = int.MinValue;
     private int _appliedPalboxHeight = int.MinValue;
+    private readonly Func<IReadOnlyList<DetectedSave>> _detectSaves;
+    // Saves opened before, newest first. The settings file keeps this list.
+    private List<RecentSaveEntry> _recent = [];
+    private IReadOnlyList<DetectedSave> _detected = [];
+    // True while SaveChoices is rebuilt, so the ComboBox clearing its selection
+    // doesn't count as the user picking something.
+    private bool _rebuildingChoices;
+    // The cleaned path the current save was read from. Reload compares the box to
+    // this and to WorldFolder, since a parent folder can resolve to a world inside it.
+    private string _loadedPath = "";
 
-    public LoadSaveViewModel(ISaveLoadService saves, ISaveFilePicker files)
+    /// <param name="detectSaves">Finds Steam saves on this computer. Defaults to none, so tests
+    /// never scan the real disk; the app passes <see cref="SaveLocator.FindAll()"/>.</param>
+    public LoadSaveViewModel(
+        ISaveLoadService saves,
+        ISaveFilePicker files,
+        Func<IReadOnlyList<DetectedSave>>? detectSaves = null)
     {
         _saves = saves;
         _files = files;
+        _detectSaves = detectSaves ?? (() => []);
         // The same object the Solve tab reads when it builds BreedingSolverSettings.
         // Location labels subscribe here so a Palbox size edit renumbers the list.
         GameSettings = new GameSettingsViewModel();
@@ -62,6 +78,107 @@ public partial class LoadSaveViewModel : ViewModelBase
     [ObservableProperty]
     public partial string SavePath { get; set; } = "";
 
+    /// <summary>
+    /// The Load save dropdown: recent saves first, then Steam saves found on this
+    /// computer, plus the browsed file when it is in neither list.
+    /// </summary>
+    public ObservableCollection<SaveChoice> SaveChoices { get; } = [];
+
+    [ObservableProperty]
+    public partial SaveChoice? SelectedSaveChoice { get; set; }
+
+    /// <summary>
+    /// A problem reading or writing the settings files, shown under the save row. Empty when fine.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSettingsNotice))]
+    public partial string SettingsNotice { get; set; } = "";
+
+    public bool HasSettingsNotice => !string.IsNullOrWhiteSpace(SettingsNotice);
+
+    /// <summary>Saves opened before, newest first, for the settings file.</summary>
+    public IReadOnlyList<RecentSaveEntry> RecentSaves => _recent;
+
+    /// <summary>
+    /// Raised after a load succeeds, so the remembered save path and recent list can be written.
+    /// </summary>
+    public event EventHandler? RememberedSavesChanged;
+
+    /// <summary>
+    /// "Start here next time" on the dashboard's top bar. When true, the next launch
+    /// loads the last save on its own and opens Breeding Dashboard &amp; Tree. Loading
+    /// a save by hand never changes tabs. Saved in <c>data/settings.json</c>.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool StartOnDashboard { get; set; }
+
+    /// <summary>
+    /// "Reload" when the box names the save already on screen, otherwise "Load".
+    /// </summary>
+    public string LoadButtonLabel => IsShowingSelectedSave ? "Reload" : "Load";
+
+    public string LoadButtonTip => IsShowingSelectedSave
+        ? "Read this save again to pick up changes made in the game since it was loaded. Filters and Target Pals stay as they are."
+        : "Read the chosen save.";
+
+    public bool HasSaveChoices => SaveChoices.Count > 0;
+
+    private bool IsShowingSelectedSave
+    {
+        get
+        {
+            if (!HasSave)
+                return false;
+
+            var current = SaveFolderResolver.NormalizeSavePath(SavePath);
+            return (_loadedPath.Length > 0 && SaveLocator.PathComparer.Equals(current, _loadedPath))
+                || (WorldFolder.Length > 0 && SaveLocator.PathComparer.Equals(current, WorldFolder));
+        }
+    }
+
+    /// <summary>
+    /// Puts the remembered save path and recent list back, without loading anything.
+    /// </summary>
+    public void RestoreRemembered(string? lastSavePath, IEnumerable<RecentSaveEntry>? recent)
+    {
+        _recent = (recent ?? [])
+            .Where(entry => entry is not null && !string.IsNullOrWhiteSpace(entry.Path))
+            .GroupBy(entry => entry.Path, SaveLocator.PathComparer)
+            .Select(group => group.OrderByDescending(entry => entry.LastOpenedUtc).First())
+            .OrderByDescending(entry => entry.LastOpenedUtc)
+            .Take(RecentSaveList.MaxEntries)
+            .ToList();
+
+        if (!string.IsNullOrWhiteSpace(lastSavePath))
+            SavePath = lastSavePath.Trim();
+
+        RebuildChoices();
+    }
+
+    /// <summary>
+    /// Looks for Steam saves in the background and adds them to the dropdown.
+    /// When nothing was remembered and exactly one world turns up, that world is
+    /// put in the box so a first run needs only one click on Load.
+    /// </summary>
+    public async Task DetectSavesAsync()
+    {
+        IReadOnlyList<DetectedSave> found;
+        try
+        {
+            found = await Task.Run(_detectSaves);
+        }
+        catch (Exception)
+        {
+            // Detection is a convenience. Browse still works if it fails.
+            found = [];
+        }
+
+        _detected = found ?? [];
+        if (string.IsNullOrWhiteSpace(SavePath) && !IsLoading && _detected.Count > 0)
+            SavePath = _detected[0].WorldFolder;
+
+        RebuildChoices();
+    }
     [ObservableProperty]
     public partial string SearchText { get; set; } = "";
 
@@ -176,7 +293,9 @@ public partial class LoadSaveViewModel : ViewModelBase
             // thread freezes the window, so the parse runs in the background and we
             // only touch these properties after the await (back on the UI thread).
             var save = await Task.Run(() => _saves.Load(path));
+            _loadedPath = path;
             Show(save);
+            Remember(save);
         }
         catch (SaveLoadException ex)
         {
@@ -203,8 +322,14 @@ public partial class LoadSaveViewModel : ViewModelBase
 
             // The dialog returns Level.sav (or another file). The box stores the save folder.
             var folder = SaveFolderResolver.NormalizeSavePath(picked);
-            if (folder.Length > 0)
-                SavePath = folder;
+            if (folder.Length == 0)
+                return;
+
+            SavePath = folder;
+            RebuildChoices();
+            // Picking Level.sav is the whole step. Load it right away.
+            if (LoadCommand.CanExecute(null))
+                await LoadCommand.ExecuteAsync(null);
         }
         catch (SaveLoadException ex)
         {
@@ -212,7 +337,7 @@ public partial class LoadSaveViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            ErrorMessage = "Couldn't open the file picker. Paste the save path instead. " + ex.Message;
+            ErrorMessage = "Couldn't open the file picker. Pick a save from the list instead. " + ex.Message;
         }
     }
 
@@ -220,7 +345,90 @@ public partial class LoadSaveViewModel : ViewModelBase
 
     private bool CanBrowse() => !IsLoading;
 
-    partial void OnSavePathChanged(string value) => LoadCommand?.NotifyCanExecuteChanged();
+    partial void OnSavePathChanged(string value)
+    {
+        LoadCommand?.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(LoadButtonLabel));
+        OnPropertyChanged(nameof(LoadButtonTip));
+    }
+
+    partial void OnSelectedSaveChoiceChanged(SaveChoice? value)
+    {
+        if (_rebuildingChoices || value is null)
+            return;
+        if (SaveLocator.PathComparer.Equals(value.Path, SavePath) && (HasSave || IsLoading))
+            return;
+
+        // Choosing a save from the list loads it, the same as Browse.
+        SavePath = value.Path;
+        if (LoadCommand.CanExecute(null))
+            LoadCommand.Execute(null);
+    }
+
+    private void Remember(LoadedSave save)
+    {
+        var label = string.IsNullOrWhiteSpace(save.WorldName) ? Path.GetFileName(save.WorldFolder) : save.WorldName.Trim();
+        if (save.InGameDay is int day)
+            label += $" (Day {day})";
+
+        _recent = RecentSaveList.Add(_recent, new RecentSaveEntry
+        {
+            Path = save.WorldFolder,
+            Label = label,
+            LastOpenedUtc = DateTime.UtcNow,
+        });
+        RebuildChoices();
+        RememberedSavesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void RebuildChoices()
+    {
+        var choices = new List<SaveChoice>();
+        var seen = new HashSet<string>(SaveLocator.PathComparer);
+        var detectedByPath = _detected
+            .GroupBy(save => save.WorldFolder, SaveLocator.PathComparer)
+            .ToDictionary(group => group.Key, group => group.First(), SaveLocator.PathComparer);
+
+        foreach (var entry in _recent)
+        {
+            if (!seen.Add(entry.Path))
+                continue;
+
+            // A detected world has the current day; the recent entry has the day it was opened.
+            if (detectedByPath.TryGetValue(entry.Path, out var detected))
+                choices.Add(new SaveChoice(entry.Path, detected.Label, "Recent", detected.LastModified));
+            else
+                choices.Add(new SaveChoice(entry.Path, entry.Label, "Recent"));
+        }
+
+        foreach (var detected in _detected)
+        {
+            if (seen.Add(detected.WorldFolder))
+                choices.Add(new SaveChoice(detected.WorldFolder, detected.Label, "Steam save", detected.LastModified));
+        }
+
+        var current = SavePath?.Trim() ?? "";
+        if (current.Length > 0 && seen.Add(current))
+            choices.Insert(0, new SaveChoice(current, Path.GetFileName(current.TrimEnd('/', '\\')), "Chosen file"));
+
+        _rebuildingChoices = true;
+        try
+        {
+            SaveChoices.Clear();
+            foreach (var choice in choices)
+                SaveChoices.Add(choice);
+            SelectedSaveChoice = current.Length == 0
+                ? null
+                : SaveChoices.FirstOrDefault(choice => SaveLocator.PathComparer.Equals(choice.Path, current));
+        }
+        finally
+        {
+            _rebuildingChoices = false;
+        }
+
+        OnPropertyChanged(nameof(HasSaveChoices));
+        OnPropertyChanged(nameof(RecentSaves));
+    }
 
     partial void OnIsLoadingChanged(bool value)
     {
@@ -235,7 +443,12 @@ public partial class LoadSaveViewModel : ViewModelBase
         NotifyChrome();
     }
 
-    partial void OnHasSaveChanged(bool value) => NotifyChrome();
+    partial void OnHasSaveChanged(bool value)
+    {
+        NotifyChrome();
+        OnPropertyChanged(nameof(LoadButtonLabel));
+        OnPropertyChanged(nameof(LoadButtonTip));
+    }
 
     partial void OnSearchTextChanged(string value)
     {

@@ -110,7 +110,6 @@
                          MaxHeight="236"
                          Focusable="False"
                          Background="Transparent"
-                         PointerReleased="OnChoiceReleased"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
             </Border>
         </Popup>

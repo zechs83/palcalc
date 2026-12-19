@@ -30,11 +30,19 @@ public partial class SearchableDropDown : UserControl
 
     private readonly List<object> _visible = [];
     private bool _syncing;
+    // TextBox raises TextChanged a moment after its Text is set, after _syncing is
+    // already false again. Without this, writing the chosen label looked like typing
+    // and reopened the popup Choose had just closed, so a pick needed a second click.
+    private string? _programmaticText;
     private bool _ready;
 
     public SearchableDropDown()
     {
         InitializeComponent();
+        // ListBoxItem marks the pointer release as handled when it selects the row, so a
+        // plain PointerReleased handler on the list never ran and the popup stayed open
+        // after a mouse pick. handledEventsToo lets the click commit the row and close.
+        Choices.AddHandler(PointerReleasedEvent, OnChoiceReleased, RoutingStrategies.Bubble, handledEventsToo: true);
         _ready = true;
         Input.PlaceholderText = PlaceholderText;
         Choices.ItemTemplate = ItemTemplate;
@@ -104,7 +112,7 @@ public partial class SearchableDropDown : UserControl
         {
             SelectedItem = item;
             Text = DisplayOf(item);
-            Input.Text = Text;
+            SetInputText(Text);
         }
         finally
         {
@@ -124,7 +132,7 @@ public partial class SearchableDropDown : UserControl
         {
             SelectedItem = null;
             Text = "";
-            Input.Text = "";
+            SetInputText("");
         }
         finally
         {
@@ -152,7 +160,7 @@ public partial class SearchableDropDown : UserControl
         else if (change.Property == TextProperty && !_syncing)
         {
             if (!string.Equals(Input.Text, Text, StringComparison.Ordinal))
-                Input.Text = Text ?? "";
+                SetInputText(Text ?? "");
             RefreshVisible();
         }
         else if (change.Property == SelectedItemProperty && !_syncing && SelectedItem is not null)
@@ -162,7 +170,7 @@ public partial class SearchableDropDown : UserControl
             {
                 _syncing = true;
                 Text = display;
-                Input.Text = display;
+                SetInputText(display);
                 _syncing = false;
             }
         }
@@ -199,6 +207,14 @@ public partial class SearchableDropDown : UserControl
             return;
 
         var text = Input.Text ?? "";
+        if (_programmaticText is not null)
+        {
+            var ours = string.Equals(text, _programmaticText, StringComparison.Ordinal);
+            _programmaticText = null;
+            if (ours)
+                return;
+        }
+
         _syncing = true;
         Text = text;
         _syncing = false;
@@ -283,7 +299,7 @@ public partial class SearchableDropDown : UserControl
             {
                 _syncing = true;
                 Text = display;
-                Input.Text = display;
+                SetInputText(display);
                 _syncing = false;
             }
         }
@@ -355,6 +371,19 @@ public partial class SearchableDropDown : UserControl
         next = Math.Clamp(next, 0, _visible.Count - 1);
         Choices.SelectedIndex = next;
         Choices.ScrollIntoView(_visible[next]);
+    }
+
+    /// <summary>
+    /// Writes the text box from code. The late TextChanged for this exact text is
+    /// ignored, so it can't filter the list or reopen the popup.
+    /// </summary>
+    private void SetInputText(string text)
+    {
+        if (string.Equals(Input.Text ?? "", text, StringComparison.Ordinal))
+            return;
+
+        _programmaticText = text;
+        Input.Text = text;
     }
 
     private static string DisplayOf(object item) => item.ToString() ?? "";

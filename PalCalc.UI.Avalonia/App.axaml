@@ -72,6 +72,25 @@
             <Setter Property="Foreground" Value="White"/>
         </Style>
 
+        <!-- Dashboard reset button: same size as Next, in a neutral slate so it
+             doesn't read as ready (green) or blocked (red). -->
+        <Style Selector="Button.resetSettings">
+            <Setter Property="Background" Value="#455A64"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Padding" Value="14,8"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="BorderThickness" Value="0"/>
+        </Style>
+        <Style Selector="Button.resetSettings:pointerover">
+            <Setter Property="Background" Value="#546E7A"/>
+            <Setter Property="Foreground" Value="White"/>
+        </Style>
+        <Style Selector="Button.resetSettings:pressed">
+            <Setter Property="Background" Value="#37474F"/>
+            <Setter Property="Foreground" Value="White"/>
+        </Style>
+
         <Style Selector="Border.card">
             <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
