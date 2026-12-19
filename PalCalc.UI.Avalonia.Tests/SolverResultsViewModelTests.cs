@@ -59,6 +59,30 @@ public class SolverResultsViewModelTests
     }
 
     [TestMethod]
+    public async Task AFinishedSearchWithPaths_AsksTheSolveTabToScrollToBreedingSteps()
+    {
+        var harness = await LoadedHarness();
+        Choose(harness, "Lamball");
+        var finished = 0;
+        harness.Vm.RunFinishedWithPaths += (_, _) => finished++;
+
+        // Nothing found: no scroll.
+        harness.Engine.Result = new SolverRunResult { Results = [], IsCanceled = false };
+        await harness.Vm.RunCommand.ExecuteAsync(null);
+        Assert.AreEqual(0, finished);
+
+        harness.Engine.Result = new SolverRunResult
+        {
+            Results = [OwnedRef(Instance("Lamball", PalGender.MALE, ivHp: 1, ivAttack: 1, ivDefense: 1))],
+            IsCanceled = false,
+        };
+        await harness.Vm.RunCommand.ExecuteAsync(null);
+
+        Assert.AreEqual(1, finished);
+        Assert.IsTrue(harness.Vm.HasSolutions);
+    }
+
+    [TestMethod]
     public async Task ClearingTheTarget_DropsTheLastSolve()
     {
         var harness = await LoadedHarness();

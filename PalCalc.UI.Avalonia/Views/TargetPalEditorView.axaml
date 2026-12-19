@@ -107,21 +107,26 @@
 
         <Border Classes="card" Padding="10">
             <StackPanel Spacing="8">
-                <TextBlock Text="IVs" FontWeight="SemiBold"/>
+                <TextBlock Text="Minimum IVs" FontWeight="SemiBold"/>
+                <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                           Text="Enter the lowest IV you want for each stat, from 0 to 100. Leave a box blank (or 0) to accept any value."/>
                 <WrapPanel>
                     <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,12,6">
-                        <TextBlock Text="HP" VerticalAlignment="Center"/>
-                        <TextBox Width="64" Text="{Binding MinHpText, Mode=TwoWay}" PlaceholderText="0–100"
+                        <TextBlock Text="Min HP" VerticalAlignment="Center"/>
+                        <TextBox Width="64" Text="{Binding MinHpText, Mode=TwoWay}" PlaceholderText="Any"
+                                 ToolTip.Tip="The lowest HP IV the bred pal should have, from 0 to 100."
                                  AutomationProperties.Name="Minimum HP IV"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,12,6">
-                        <TextBlock Text="ATK" VerticalAlignment="Center"/>
-                        <TextBox Width="64" Text="{Binding MinAttackText, Mode=TwoWay}" PlaceholderText="0–100"
+                        <TextBlock Text="Min ATK" VerticalAlignment="Center"/>
+                        <TextBox Width="64" Text="{Binding MinAttackText, Mode=TwoWay}" PlaceholderText="Any"
+                                 ToolTip.Tip="The lowest Attack IV the bred pal should have, from 0 to 100."
                                  AutomationProperties.Name="Minimum Attack IV"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,0,6">
-                        <TextBlock Text="DEF" VerticalAlignment="Center"/>
-                        <TextBox Width="64" Text="{Binding MinDefenseText, Mode=TwoWay}" PlaceholderText="0–100"
+                        <TextBlock Text="Min DEF" VerticalAlignment="Center"/>
+                        <TextBox Width="64" Text="{Binding MinDefenseText, Mode=TwoWay}" PlaceholderText="Any"
+                                 ToolTip.Tip="The lowest Defense IV the bred pal should have, from 0 to 100."
                                  AutomationProperties.Name="Minimum Defense IV"/>
                     </StackPanel>
                 </WrapPanel>

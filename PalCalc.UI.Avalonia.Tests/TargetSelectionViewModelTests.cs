@@ -268,16 +268,16 @@ public class TargetSelectionViewModelTests
         Assert.IsFalse(vm.IsValid);
         Assert.IsFalse(vm.HpIsValid);
         Assert.IsNull(vm.BuildPalSpecifier());
-        Assert.AreEqual("HP must be from 0 to 100. 0 means any.", vm.ValidationMessage);
+        Assert.AreEqual("Minimum HP must be from 0 to 100. 0 means any.", vm.ValidationMessage);
 
         vm.MinHpText = "-1";
-        Assert.AreEqual("HP must be from 0 to 100. 0 means any.", vm.ValidationMessage);
+        Assert.AreEqual("Minimum HP must be from 0 to 100. 0 means any.", vm.ValidationMessage);
 
         vm.MinHpText = "80.5";
         vm.MinAttackText = "abc";
         Assert.IsFalse(vm.AttackIsValid);
-        StringAssert.Contains(vm.ValidationMessage, "HP must be a whole number from 0 to 100.");
-        StringAssert.Contains(vm.ValidationMessage, "Attack must be a whole number from 0 to 100.");
+        StringAssert.Contains(vm.ValidationMessage, "Minimum HP must be a whole number from 0 to 100.");
+        StringAssert.Contains(vm.ValidationMessage, "Minimum Attack must be a whole number from 0 to 100.");
 
         vm.ClearIvsCommand.Execute(null);
         Assert.AreEqual("", vm.MinHpText);

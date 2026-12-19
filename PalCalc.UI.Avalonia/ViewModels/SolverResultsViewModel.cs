@@ -15,7 +15,7 @@ namespace PalCalc.UI.Avalonia.ViewModels;
 /// Runs <see cref="BreedingSolver"/> against the loaded save, the current target,
 /// the Load save tab's <see cref="GameSettingsViewModel"/>, <see cref="Filters"/>,
 /// <see cref="Settings"/>, and <see cref="Surgery"/>.
-/// The search itself never runs on the UI thread. Open in Breeding tree asks the
+/// The search itself never runs on the UI thread. View in Breeding Dashboard &amp; Tree asks the
 /// window to show the diagram for <see cref="SelectedSolution"/>.
 /// </summary>
 public partial class SolverResultsViewModel : ViewModelBase
@@ -300,6 +300,13 @@ public partial class SolverResultsViewModel : ViewModelBase
     /// list can store those rows on the card that started the search.
     /// </summary>
     public event EventHandler? SessionChanged;
+
+    /// <summary>
+    /// Raised when a search finishes with at least one path, after the list is filled.
+    /// The Solve tab scrolls down to Breeding steps. Not raised for a cancel, an error,
+    /// or a search that found nothing.
+    /// </summary>
+    public event EventHandler? RunFinishedWithPaths;
 
     public bool ShowOutcomeInfo => HasOutcome && !OutcomeIsError;
 
@@ -647,6 +654,8 @@ public partial class SolverResultsViewModel : ViewModelBase
 
         FinishRun();
         SessionChanged?.Invoke(this, EventArgs.Empty);
+        if (HasSolutions)
+            RunFinishedWithPaths?.Invoke(this, EventArgs.Empty);
     }
 
     private void PublishError(Exception ex)

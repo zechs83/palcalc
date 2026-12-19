@@ -24,7 +24,14 @@ public partial class MainWindow : Window
 
         _window = window;
         if (_window is not null)
+        {
             _window.ScrollSolveToRunRequested += OnScrollSolveToRun;
+            _window.ConfirmResetAsync = () => ConfirmDialog.AskAsync(
+                this,
+                MainWindowViewModel.ResetConfirmTitle,
+                MainWindowViewModel.ResetConfirmMessage,
+                "Reset settings");
+        }
     }
 
     private void OnScrollSolveToRun(object? sender, EventArgs e) => SolveView.ScrollToRun();

@@ -48,11 +48,11 @@ public sealed class AvaloniaSaveFilePicker : ISaveFilePicker
     {
         var window = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
         if (window is null)
-            throw new SaveLoadException("The file picker isn't available yet. Paste the save path instead.");
+            throw new SaveLoadException("The file picker isn't available yet. Pick a save from the list instead.");
 
         var storage = window.StorageProvider;
         if (!storage.CanOpen)
-            throw new SaveLoadException("This system doesn't have a file picker PalCalc can use. Paste the save path instead.");
+            throw new SaveLoadException("This system doesn't have a file picker PalCalc can use. Pick a save from the list instead.");
 
         var files = await storage.OpenFilePickerAsync(CreateOpenOptions());
 
@@ -62,7 +62,7 @@ public sealed class AvaloniaSaveFilePicker : ISaveFilePicker
         // Some providers return a virtual item with no disk path. Level.sav has to be a real file.
         var path = files[0].TryGetLocalPath();
         if (string.IsNullOrWhiteSpace(path))
-            throw new SaveLoadException("That location isn't a normal file on disk, so PalCalc can't read it. Pick Level.sav in your files, or paste the path.");
+            throw new SaveLoadException("That location isn't a normal file on disk, so PalCalc can't read it. Pick Level.sav in your files instead.");
 
         return path;
     }

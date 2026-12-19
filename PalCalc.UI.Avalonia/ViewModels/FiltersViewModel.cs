@@ -19,6 +19,11 @@ public partial class FiltersViewModel : ViewModelBase
     private List<PalInstance> _sourcePals = [];
     private bool _ready;
     private bool _rewritingTree;
+    // Checked players per world folder, newest first. A reload clears the tree
+    // before the new read lands, so the boxes come back from here instead.
+    // The settings file keeps this list between runs.
+    private List<WorldPlayerSelection> _playersByWorld = [];
+    public const int MaxRememberedWorlds = 20;
 
     public FiltersViewModel(LoadSaveViewModel loadSave, PalDB db)
     {
@@ -66,6 +71,38 @@ public partial class FiltersViewModel : ViewModelBase
     public event EventHandler? SettingsChanged;
 
     public PalAllowListViewModel WildPals { get; }
+
+    /// <summary>
+    /// Checked players for each world the user has filtered, newest first.
+    /// </summary>
+    public IReadOnlyList<WorldPlayerSelection> PlayersByWorld => _playersByWorld;
+
+    /// <summary>
+    /// Puts back remembered player checks. They apply the next time that world loads,
+    /// or right away if it is already loaded and nothing is checked yet.
+    /// </summary>
+    public void RestorePlayersByWorld(IEnumerable<WorldPlayerSelection>? selections)
+    {
+        _playersByWorld = (selections ?? [])
+            .Where(item => item is not null && !string.IsNullOrWhiteSpace(item.WorldFolder))
+            .GroupBy(item => item.WorldFolder, SaveLocator.PathComparer)
+            .Select(group => new WorldPlayerSelection
+            {
+                WorldFolder = group.Key,
+                PlayerIds = (group.First().PlayerIds ?? []).Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+            })
+            .Take(MaxRememberedWorlds)
+            .ToList();
+
+        if (_loadSave.CurrentSave is not null && !Guilds.SelectMany(guild => guild.Players).Any(player => player.IsChecked))
+        {
+            // Drop the all-unchecked tree so the rebuild reads the remembered boxes.
+            _rewritingTree = true;
+            Guilds.Clear();
+            _rewritingTree = false;
+            ReloadFromSave();
+        }
+    }
 
     public PalAllowListViewModel BredPals { get; }
 
@@ -178,6 +215,13 @@ public partial class FiltersViewModel : ViewModelBase
                 .GroupBy(player => player.PlayerId, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
 
+            if (!hadTree)
+            {
+                // A fresh tree for this world: use the boxes remembered for it.
+                previouslyChecked = RememberedPlayers(save.WorldFolder);
+                hadTree = previouslyChecked.Count > 0;
+            }
+
             var placed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var guild in (save.Guilds ?? [])
                 .Where(guild => guild is not null)
@@ -228,7 +272,7 @@ public partial class FiltersViewModel : ViewModelBase
         {
             var node = new PlayerFilterNode(player, OnTreeEdited);
             // A new save starts with every player unchecked. A rebuild of the same
-            // tree keeps the boxes the user already set.
+            // tree, or a reload of a world checked before, keeps the boxes the user set.
             if (hadTree && previouslyChecked.Contains(player.PlayerId))
                 node.SetCheckedQuietly(true);
             return node;
@@ -241,8 +285,58 @@ public partial class FiltersViewModel : ViewModelBase
         if (!_ready || _rewritingTree)
             return;
 
+        RememberCheckedPlayers();
         RecomputeSources();
         Publish();
+    }
+
+    /// <summary>
+    /// Puts every filter back to a new window's defaults: default containers, the
+    /// default wild and bred allow lists, and every guild and player unchecked,
+    /// including the checks remembered for other saves.
+    /// </summary>
+    public void ResetToDefaults()
+    {
+        foreach (var container in _containers)
+            container.IsIncluded = container.IsDefaultIncluded;
+
+        WildPals.ResetToDefaultsCommand.Execute(null);
+        BredPals.ResetToDefaultsCommand.Execute(null);
+
+        // With nothing remembered and no tree to copy from, the rebuild starts every
+        // guild and player unchecked, the same as a save loaded for the first time.
+        _playersByWorld = [];
+        _rewritingTree = true;
+        Guilds.Clear();
+        _rewritingTree = false;
+        ReloadFromSave();
+    }
+
+    private HashSet<string> RememberedPlayers(string? worldFolder)
+    {
+        var match = string.IsNullOrWhiteSpace(worldFolder)
+            ? null
+            : _playersByWorld.FirstOrDefault(item => SaveLocator.PathComparer.Equals(item.WorldFolder, worldFolder));
+        return (match?.PlayerIds ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private void RememberCheckedPlayers()
+    {
+        var folder = _loadSave.CurrentSave?.WorldFolder;
+        if (string.IsNullOrWhiteSpace(folder))
+            return;
+
+        var ids = Guilds
+            .SelectMany(guild => guild.Players)
+            .Where(player => player.IsChecked && !string.IsNullOrWhiteSpace(player.PlayerId))
+            .Select(player => player.PlayerId)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var rest = _playersByWorld.Where(item => !SaveLocator.PathComparer.Equals(item.WorldFolder, folder));
+        _playersByWorld = new[] { new WorldPlayerSelection { WorldFolder = folder, PlayerIds = ids } }
+            .Concat(rest)
+            .Take(MaxRememberedWorlds)
+            .ToList();
     }
 
     private void OnContainerEdited()
