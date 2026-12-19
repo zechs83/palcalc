@@ -16,7 +16,7 @@ PalCalc runs locally and reads your save files directly. It never changes your s
 
 Download one file from the [latest release](https://github.com/zechs83/palcalc/releases/latest). There's nothing to install, and you don't need .NET.
 
-- **Linux:** `PalCalc-Avalonia-Edition-v…-linux-x64`
+- **Linux:** `PalCalc-Avalonia-Edition-v…-linux-x64` (64-bit, glibc 2.35 or newer: Ubuntu 22.04, Linux Mint 21, Debian 12, Fedora 36, or newer; CachyOS and Arch are fine)
 - **Windows:** `PalCalc-Avalonia-Edition-v…-win-x64.exe`
 
 Put the file in its own folder first, for example `~/Games/PalCalc` or `Documents\PalCalc`. The app keeps its settings in a `data` folder beside the file, so you can move the whole folder to another computer.
