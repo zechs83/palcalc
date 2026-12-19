@@ -2,15 +2,16 @@
 
 A port of the PalCalc breeding solver (`PalCalc.Solver`, originally by Tyler Camp, MIT License) to Rust, loaded by PalCalc Avalonia Edition. Save reading, game data, and the app's screens stay in C#.
 
-**Status:** Phase 1 of 5. The bridge works: C# loads the Rust library, reads its version, and passes JSON both ways. No solver code has been ported yet, and the app doesn't use this folder yet.
+**Status:** Phase 2 of 5. `RustBreedingSolver` runs a search in Rust with live progress, Pause, and Cancel, and its results come back as the same objects the C# solver returns. So far the Rust search only finds Pals the save already has; breeding is ported in Phase 3. The app doesn't use this folder yet.
 
 ## What's here
 
 | Folder | What it is |
 |---|---|
 | `palcalc-solver-rs/` | The Rust library. Builds `libpalcalc_solver.so` (Linux) or `palcalc_solver.dll` (Windows). |
-| `PalCalc.Solver.Rust/` | The C# bridge. Loads the library and turns its replies into C# objects. `dotnet build` runs `cargo build` for you. |
-| `PalCalc.Solver.Rust.Tests/` | Tests for the bridge. |
+| `PalCalc.Solver.Rust/` | The C# bridge. `RustBreedingSolver` is used like the C# `BreedingSolver`. `dotnet build` runs `cargo build` for you. |
+| `PalCalc.Solver.Rust.Tests/` | Tests: Rust's answers against the C# solver's, plus progress, Pause, Cancel, and errors. |
+| `PROTOCOL.md` | The JSON formats and C functions shared by both sides. |
 
 CI: `.github/workflows/rust-solver.yml` builds and tests this folder on Linux and Windows whenever it changes.
 
@@ -30,10 +31,12 @@ dotnet test rust-solver/PalCalc.Solver.Rust.Tests/PalCalc.Solver.Rust.Tests.cspr
 
 ## How C# talks to Rust
 
+See [PROTOCOL.md](PROTOCOL.md). In short:
+
 - Rust exports plain C functions named `pcs_*` (see `palcalc-solver-rs/src/lib.rs`).
-- Requests go in as JSON text. Replies come back as JSON: `{"ok":true,"value":...}` or `{"ok":false,"error":"..."}`.
-- Rust owns each reply string; the bridge copies it and hands it back to `pcs_free_string`.
-- A Rust panic is caught before it reaches C#, so it becomes an error message instead of a crash.
+- Game data (Pals, passives, attacks, breeding table) is sent once and kept in Rust under a handle.
+- Each search is one JSON request. Progress and Pause/Cancel go through two callbacks.
+- Replies are JSON: `{"ok":true,"value":...}` or `{"ok":false,"error":"..."}`. A Rust panic becomes an error message instead of a crash.
 
 ## Removing it
 
@@ -45,5 +48,5 @@ Everything for this experiment lives in this folder, plus a few marked lines els
    ```fish
    grep -rn RUST-SOLVER ~/Documents/Projects/palcalc --exclude-dir=bin --exclude-dir=obj
    ```
-   (Phase 1 has none; later phases mark each one with a `RUST-SOLVER` comment.)
+   (So far there are none; later phases mark each one with a `RUST-SOLVER` comment.)
 4. Build and test the app as usual. It uses the C# solver.

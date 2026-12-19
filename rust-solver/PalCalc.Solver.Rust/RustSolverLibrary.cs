@@ -36,12 +36,50 @@ public static partial class RustSolverLibrary
 
     /// <summary>
     /// Sends <paramref name="json"/> to Rust and gets it back. Proves the bridge
-    /// carries data both ways; the solver call in later phases works the same way.
+    /// carries data both ways, the same way <see cref="RustBreedingSolver"/> sends searches.
     /// </summary>
     public static RustReply EchoJson(string json)
     {
         ArgumentNullException.ThrowIfNull(json);
         return TakeReply(Native.pcs_echo_json(json));
+    }
+
+    /// <summary>
+    /// Sends game data JSON (UTF-8) to Rust. On success the reply's JSON is <c>{"handle":N}</c>.
+    /// Most callers want <see cref="RustGameData.For"/> instead.
+    /// </summary>
+    public static unsafe RustReply LoadGameData(ReadOnlySpan<byte> utf8Json)
+    {
+        var text = WithNul(utf8Json);
+        fixed (byte* ptr = text)
+            return TakeReply(Native.pcs_load_game_data(ptr));
+    }
+
+    /// <summary>Releases game data. Returns false if the handle wasn't loaded.</summary>
+    public static bool UnloadGameData(ulong handle) => Native.pcs_unload_game_data(handle) != 0;
+
+    /// <summary>
+    /// Runs one search and blocks until it ends. <paramref name="onStatus"/> and
+    /// <paramref name="checkControl"/> are called back on this thread with <paramref name="user"/>.
+    /// They must never throw: an exception can't cross back into Rust.
+    /// </summary>
+    internal static unsafe RustReply Solve(
+        ReadOnlySpan<byte> utf8Request,
+        delegate* unmanaged[Cdecl]<IntPtr, NativeStatus*, void> onStatus,
+        delegate* unmanaged[Cdecl]<IntPtr, int> checkControl,
+        IntPtr user)
+    {
+        var text = WithNul(utf8Request);
+        fixed (byte* ptr = text)
+            return TakeReply(Native.pcs_solve(ptr, onStatus, checkControl, user));
+    }
+
+    private static byte[] WithNul(ReadOnlySpan<byte> utf8)
+    {
+        // Rust reads up to the first NUL; JSON from Utf8JsonWriter never contains one.
+        var text = new byte[utf8.Length + 1];
+        utf8.CopyTo(text);
+        return text;
     }
 
     /// <summary>Copies a reply string out of Rust, frees it, and reads the envelope.</summary>
@@ -99,6 +137,21 @@ public static partial class RustSolverLibrary
 
         [LibraryImport(Library)]
         internal static partial void pcs_free_string(IntPtr text);
+
+        // Returns a string the caller must free with pcs_free_string.
+        [LibraryImport(Library)]
+        internal static unsafe partial IntPtr pcs_load_game_data(byte* input);
+
+        [LibraryImport(Library)]
+        internal static partial int pcs_unload_game_data(ulong handle);
+
+        // Blocks until the search ends. Returns a string the caller must free.
+        [LibraryImport(Library)]
+        internal static unsafe partial IntPtr pcs_solve(
+            byte* request,
+            delegate* unmanaged[Cdecl]<IntPtr, NativeStatus*, void> onStatus,
+            delegate* unmanaged[Cdecl]<IntPtr, int> checkControl,
+            IntPtr user);
     }
 }
 
