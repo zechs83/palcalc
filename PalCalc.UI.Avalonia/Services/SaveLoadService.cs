@@ -161,12 +161,11 @@ public sealed class SaveLoadService : ISaveLoadService
     }
 
     /// <summary>
-    /// Shown when a save needs libooz and it won't load. On Windows that's almost always
-    /// the missing Visual C++ runtime libooz.dll depends on.
+    /// Shown when a save needs libooz and it won't load. The downloads include it for
+    /// 64-bit Windows and Linux, and neither build needs anything else installed.
     /// </summary>
-    public static string OozMissingMessage => OperatingSystem.IsWindows()
-        ? "This save is compressed with Oodle, and the libooz library couldn't load. On Windows it needs the Microsoft Visual C++ Redistributable (x64). Install it from https://aka.ms/vc14/vc_redist.x64.exe, then try again."
-        : "This save is compressed with Oodle, and the libooz library isn't available for this system. PalCalc includes it for 64-bit Windows and 64-bit Linux.";
+    public static string OozMissingMessage =>
+        "This save is compressed with Oodle, and the libooz library that reads it couldn't load. PalCalc includes it for 64-bit Windows and 64-bit Linux. On one of those, download PalCalc again; if it still fails, please report it with the log file (data/log.txt).";
 
     private static bool NativeOozMissing()
     {

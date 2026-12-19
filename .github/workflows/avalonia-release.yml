@@ -31,13 +31,14 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then version="$GITHUB_REF_NAME"; else version="$(sed -n 's/^## \(v[^ ]*\).*/\1/p' CHANGELOG.md | head -n 1)"; fi
           bash packaging/release-notes.sh "$version"
 
-      # libooz.so must load on older Linux too (see packaging/build-libooz.sh), so fail
-      # if a rebuilt one ever needs a glibc newer than Ubuntu 22.04's.
-      - name: Check libooz.so needs glibc 2.35 or older
+      # The libooz builds must load on users' machines: the .so on older Linux (glibc 2.35+),
+      # the .dll without the Visual C++ Redistributable. See packaging/check-libooz.sh.
+      # (The Windows self-check below can't prove the second: GitHub's Windows runner has
+      # the redistributable installed.)
+      - name: Check libooz.so and libooz.dll
         run: |
-          need="$(objdump -T PalCalc.SaveReader/runtimes/linux-x64/native/libooz.so | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -n 1)"
-          echo "libooz.so needs glibc $need"
-          [[ "$(printf '%s\n2.35\n' "$need" | sort -V | tail -n 1)" == "2.35" ]] || { echo "libooz.so needs glibc $need, newer than 2.35. Rebuild it with the 'Build libooz (Linux)' workflow."; exit 1; }
+          sudo apt-get update -qq && sudo apt-get install -y -qq binutils-mingw-w64-x86-64 >/dev/null
+          bash packaging/check-libooz.sh
 
       - uses: actions/setup-dotnet@v6
         with:

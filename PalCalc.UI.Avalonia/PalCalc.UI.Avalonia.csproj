@@ -33,15 +33,16 @@
   </PropertyGroup>
 
   <!--
-    PalCalc.SaveReader copies libooz.so as plain content (and, in Release, hides
-    libooz.dll inside the WPF app's Costura bundle). A single file would leave the .so
-    loose beside the app and miss the .dll entirely. This swaps in the right library for
-    the target OS, marked native so it's packed inside the file.
+    PalCalc.SaveReader copies libooz.so and our own libooz.dll as plain content (and, in
+    Release, hides the original app's libooz.dll inside the WPF app's Costura bundle). A
+    single file would leave them loose beside the app. This swaps in the right library for
+    the target OS, marked native so it's packed inside the file. Both come from
+    packaging/build-libooz.sh; the .dll needs no Visual C++ Redistributable.
   -->
   <Target Name="BundleLibOoz" BeforeTargets="_ComputeFilesToBundle" Condition="'$(PublishSingleFile)' == 'true'">
     <PropertyGroup>
       <_LibOozSource Condition="'$(RuntimeIdentifier)' == 'linux-x64'">$(MSBuildThisFileDirectory)..\PalCalc.SaveReader\runtimes\linux-x64\native\libooz.so</_LibOozSource>
-      <_LibOozSource Condition="'$(RuntimeIdentifier)' == 'win-x64'">$(MSBuildThisFileDirectory)..\PalCalc.SaveReader\costura-win-x64\libooz.dll</_LibOozSource>
+      <_LibOozSource Condition="'$(RuntimeIdentifier)' == 'win-x64'">$(MSBuildThisFileDirectory)..\PalCalc.SaveReader\runtimes\win-x64\native\libooz.dll</_LibOozSource>
       <_LibOozName>$([System.IO.Path]::GetFileName('$(_LibOozSource)'))</_LibOozName>
     </PropertyGroup>
     <Error Condition="'$(_LibOozSource)' == ''" Text="Single-file downloads are built for linux-x64 or win-x64 only." />

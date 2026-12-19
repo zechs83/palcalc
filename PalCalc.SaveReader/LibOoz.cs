@@ -20,9 +20,9 @@ namespace PalCalc.SaveReader
         // "libooz.dll" name. Costura embeds that file in Release, and changing the
         // import name would stop it from finding the DLL.
         //
-        // The plain net9.0 build is what PalCalc.UI.Avalonia references on every OS.
-        // On linux-x64 we ship runtimes/linux-x64/native/libooz.so and load it by path.
-        // On Windows that same build still looks for libooz.dll.
+        // The plain net9.0 build is what PalCalc.UI.Avalonia references on every OS. It
+        // loads runtimes/<rid>/native/libooz.so or libooz.dll by path: our own builds from
+        // packaging/build-libooz.sh. On Windows that one needs no VC++ redistributable.
 #if WINDOWS
         private const string NativeLibraryFile = "libooz.dll";
 #else
@@ -59,7 +59,7 @@ namespace PalCalc.SaveReader
                 return IntPtr.Zero;
 
             // DllImport("libooz") asks for "libooz". Pick the real filename for this OS
-            // and load it from next to the app, which is where the csproj copies it.
+            // and load it from the app's folder, which is where the csproj copies it.
             // Returning zero lets the default probe run if we miss.
             var fileName = OperatingSystem.IsWindows() ? "libooz.dll" : "libooz.so";
             foreach (var path in CandidatePaths(fileName))
@@ -82,10 +82,12 @@ namespace PalCalc.SaveReader
                 AppContext.BaseDirectory,
             };
 
+            // runtimes/<rid>/native first: on Windows, a from-source Debug build also gets
+            // the original app's libooz.dll (which needs the VC++ redistributable) beside it.
             foreach (var root in roots.Where(root => !string.IsNullOrEmpty(root)).Distinct(StringComparer.Ordinal))
             {
-                yield return Path.Combine(root, fileName);
                 yield return Path.Combine(root, "runtimes", rid, "native", fileName);
+                yield return Path.Combine(root, fileName);
             }
         }
 #endif
@@ -99,9 +101,11 @@ namespace PalCalc.SaveReader
             return resBuf;
         }
 
-        // On Windows, libooz.dll needs the VC++ redistributable: https://aka.ms/vc14/vc_redist.x64.exe
-        // A missing DLL raises DllNotFoundException: https://github.com/tylercamp/palcalc/issues/241
-        // linux-x64 ships libooz.so, so this is false there. Other systems still report it missing.
+        // The WPF app's libooz.dll (costura-win-x64) needs the VC++ redistributable:
+        // https://aka.ms/vc14/vc_redist.x64.exe. A missing DLL raises DllNotFoundException:
+        // https://github.com/tylercamp/palcalc/issues/241. The Avalonia app ships its own
+        // linux-x64 and win-x64 builds that need neither, so this is false there; other
+        // systems still report it missing.
         public static bool IsMissingDependencies
         {
             get
