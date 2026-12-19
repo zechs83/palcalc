@@ -49,6 +49,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PalCalc.UI.Avalonia", "PalC
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PalCalc.UI.Avalonia.Tests", "PalCalc.UI.Avalonia.Tests\PalCalc.UI.Avalonia.Tests.csproj", "{B4DCB004-7255-42B7-A3C3-4602B595E843}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PalCalc.Solver.Benchmark", "PalCalc.Solver.Benchmark\PalCalc.Solver.Benchmark.csproj", "{DAD6F64A-D81B-4ACB-B5E2-F2C190F2A48C}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -158,6 +160,12 @@ Global
 		{B4DCB004-7255-42B7-A3C3-4602B595E843}.Release_NoBundle|x64.Build.0 = Release|x64
 		{B4DCB004-7255-42B7-A3C3-4602B595E843}.Release|x64.ActiveCfg = Release|x64
 		{B4DCB004-7255-42B7-A3C3-4602B595E843}.Release|x64.Build.0 = Release|x64
+		{DAD6F64A-D81B-4ACB-B5E2-F2C190F2A48C}.Debug|x64.ActiveCfg = Debug|x64
+		{DAD6F64A-D81B-4ACB-B5E2-F2C190F2A48C}.Debug|x64.Build.0 = Debug|x64
+		{DAD6F64A-D81B-4ACB-B5E2-F2C190F2A48C}.Release_NoBundle|x64.ActiveCfg = Release|x64
+		{DAD6F64A-D81B-4ACB-B5E2-F2C190F2A48C}.Release_NoBundle|x64.Build.0 = Release|x64
+		{DAD6F64A-D81B-4ACB-B5E2-F2C190F2A48C}.Release|x64.ActiveCfg = Release|x64
+		{DAD6F64A-D81B-4ACB-B5E2-F2C190F2A48C}.Release|x64.Build.0 = Release|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
