@@ -16,22 +16,55 @@
          1280×720 is the size we lay the tabs out for; 900×600 is as small as the text still fits.
          Filters, Target, Solve, and Breeding tree stay hidden until a save loads. SelectedIndex
          is on the view model so a failed load can put the window back on Load save instead of a
-         tab that vanished. -->
+         tab that vanished. Each stepped tab keeps a Next button in the top-right; Breeding tree
+         is the last step, so it has none. -->
     <TabControl Margin="16,12,16,16" SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}">
         <TabItem Header="Load save">
-            <views:LoadSaveView DataContext="{Binding LoadSave}"/>
+            <Grid>
+                <views:LoadSaveView DataContext="{Binding LoadSave}"/>
+                <Button Classes="nextTab" Content="Next: Filters"
+                        Command="{Binding GoToFiltersCommand}"
+                        IsVisible="{Binding ShowNextFromLoadSave}"
+                        HorizontalAlignment="Right" VerticalAlignment="Top"
+                        Margin="0,4,8,0"
+                        AutomationProperties.Name="Next: Filters"/>
+            </Grid>
         </TabItem>
         <TabItem Header="Filters" IsVisible="{Binding HasLoadedSave}">
-            <views:FiltersView DataContext="{Binding Filters}"/>
+            <Grid>
+                <views:FiltersView DataContext="{Binding Filters}"/>
+                <Button Classes="nextTab" Content="Next: Target"
+                        Command="{Binding GoToTargetCommand}"
+                        IsVisible="{Binding ShowNextFromFilters}"
+                        HorizontalAlignment="Right" VerticalAlignment="Top"
+                        Margin="0,4,8,0"
+                        AutomationProperties.Name="Next: Target"/>
+            </Grid>
         </TabItem>
         <TabItem Header="Target" IsVisible="{Binding HasLoadedSave}">
-            <views:TargetSelectionView DataContext="{Binding Target}"/>
+            <Grid>
+                <views:TargetSelectionView DataContext="{Binding Target}"/>
+                <Button Classes="nextTab" Content="Next: Solve"
+                        Command="{Binding GoToSolveCommand}"
+                        IsVisible="{Binding ShowNextFromTarget}"
+                        HorizontalAlignment="Right" VerticalAlignment="Top"
+                        Margin="0,4,8,0"
+                        AutomationProperties.Name="Next: Solve"/>
+            </Grid>
         </TabItem>
         <TabItem Header="Solve" IsVisible="{Binding HasLoadedSave}">
-            <views:SolverResultsView DataContext="{Binding Solve}"/>
+            <Grid>
+                <views:SolverResultsView DataContext="{Binding Solve}"/>
+                <Button Classes="nextTab" Content="Next: Breeding tree"
+                        Command="{Binding GoToBreedingTreeCommand}"
+                        IsVisible="{Binding ShowNextFromSolve}"
+                        HorizontalAlignment="Right" VerticalAlignment="Top"
+                        Margin="0,4,8,0"
+                        AutomationProperties.Name="Next: Breeding tree"/>
+            </Grid>
         </TabItem>
-        <!-- All-in-one workspace: solver bar, tree canvas, and the Target / Source / Results sidebar.
-             It binds the same BreedingTree object, which exposes the shared Target, Filters, and Solve view models. -->
+        <!-- All-in-one workspace: left Target Pals sidebar, tree canvas, and the Target / Source / Results sidebar.
+             It binds the same BreedingTree object, which exposes the shared Target, Filters, Solve, and Target Pals view models. -->
         <TabItem Header="Breeding tree" IsVisible="{Binding HasLoadedSave}">
             <views:BreedingTreeView DataContext="{Binding BreedingTree}"/>
         </TabItem>

@@ -62,7 +62,7 @@ public class LoadSaveViewModelTests
     }
 
     [TestMethod]
-    public async Task GuildFilter_HidesUncheckedPlayersFromThePalList_AndShowsOwner()
+    public async Task LoadSave_ShowsEveryPalWithOwner_WhileFiltersStillLimitSolverInputs()
     {
         var db = PalDB.LoadEmbedded();
         var saves = new FakeSaveLoadService { Result = OwnedSample() };
@@ -80,8 +80,12 @@ public class LoadSaveViewModelTests
 
         filters.Guilds.Single(guild => guild.Label == "Camp").IsChecked = false;
 
-        Assert.IsEmpty(vm.FilteredPals);
-        Assert.AreEqual("No pals match the guild and player filter.", vm.ListStatus);
+        // Load save keeps the full list. Filters is what drops those pals from the solver.
+        Assert.HasCount(2, vm.FilteredPals);
+        Assert.AreEqual("Alex", vm.FilteredPals.Single(row => row.Species == "Lamball").Owner);
+        Assert.AreEqual("Camp", vm.FilteredPals.Single(row => row.Species == "Cattiva").Owner);
+        Assert.AreEqual("2 pals", vm.ListStatus);
+        Assert.IsEmpty(filters.SourcePals);
         StringAssert.Contains(filters.IncludedSummary, "0 of 2");
     }
 

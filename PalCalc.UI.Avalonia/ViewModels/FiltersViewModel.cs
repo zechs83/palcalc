@@ -7,10 +7,10 @@ using PalCalc.UI.Avalonia.Services;
 namespace PalCalc.UI.Avalonia.ViewModels;
 
 /// <summary>
-/// Guild/player, container, wild-parent, and bred-parent filters. The Load save
-/// tab binds the guild tree, the Filters tab binds the same tree plus containers
-/// and pal lists, Solve reads <see cref="SourcePals"/>, and the Breeding tree
-/// workspace binds this same object so a checkbox there stays in sync.
+/// Guild/player, container, wild-parent, and bred-parent filters. The Filters
+/// tab binds the guild tree, containers, and pal lists. Solve reads
+/// <see cref="SourcePals"/>, and the Breeding tree workspace binds this same
+/// object so a checkbox there stays in sync. Load save shows every pal.
 /// </summary>
 public partial class FiltersViewModel : ViewModelBase
 {
@@ -129,15 +129,6 @@ public partial class FiltersViewModel : ViewModelBase
         };
     }
 
-    /// <summary>
-    /// Whether the Load save pal list should show this pal under the current
-    /// guild/player checks. Container toggles stay on the Filters tab.
-    /// </summary>
-    public bool IncludesInPalList(PalInstance pal)
-    {
-        ArgumentNullException.ThrowIfNull(pal);
-        return SourcePalFilter.MatchesGuildOrPlayer(_loadSave.CurrentSave, pal, CurrentSelection());
-    }
 
     public string Stamp()
     {

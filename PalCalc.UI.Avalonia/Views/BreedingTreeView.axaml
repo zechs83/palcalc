@@ -49,11 +49,12 @@
     </UserControl.Styles>
 
     <!-- Top solver bar wraps so 900×600 still shows every knob. The canvas keeps
-         the leftover height. The right sidebar defaults near 360px and the
-         splitter lets a wide monitor give the tree more room. Zoom is a layout
-         transform from the top-left, so the scrollable size is the scaled tree
-         and the fit math stays honest. A centered RenderTransformOrigin would
-         shove that tree into a corner. -->
+         the leftover height. The left sidebar defaults near 246px for the save
+         name, Game Settings, and Target Pals. The right sidebar defaults near
+         360px. Splitters let a wide monitor give the tree more room. Zoom is a
+         layout transform from the top-left, so the scrollable size is the scaled
+         tree and the fit math stays honest. A centered RenderTransformOrigin
+         would shove that tree into a corner. -->
     <Grid Margin="4,8,4,4" RowDefinitions="Auto,*" RowSpacing="8">
         <WrapPanel Orientation="Horizontal">
             <Border Classes="toolbarGroup" IsEnabled="{Binding Solve.CanEditSettings}">
@@ -279,11 +280,128 @@
 
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="246" MinWidth="180" MaxWidth="360"/>
+                <ColumnDefinition Width="6"/>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="6"/>
                 <ColumnDefinition Width="360" MinWidth="280" MaxWidth="520"/>
             </Grid.ColumnDefinitions>
-            <Panel>
+
+            <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1" CornerRadius="8" Padding="8">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Spacing="8">
+                        <TextBlock Text="{Binding LoadSave.WorldName}"
+                                   FontWeight="SemiBold"
+                                   TextTrimming="CharacterEllipsis"
+                                   ToolTip.Tip="{Binding LoadSave.WorldFolder}"
+                                   AutomationProperties.Name="Loaded save"/>
+                        <TextBlock Classes="muted" FontSize="11"
+                                   Text="{Binding LoadSave.WorldFolder}"
+                                   TextTrimming="CharacterEllipsis"
+                                   ToolTip.Tip="{Binding LoadSave.WorldFolder}"/>
+
+                        <Expander Header="Game Settings"
+                                  IsExpanded="{Binding LeftGameSettingsExpanded, Mode=TwoWay}">
+                            <StackPanel Spacing="6" Margin="0,8,0,0">
+                                <TextBlock Classes="muted" FontSize="11"
+                                           Text="These change the time estimate and how Palbox slots are numbered."/>
+                                <TextBlock Text="Breeding time (seconds)" FontSize="12"/>
+                                <TextBox Text="{Binding GameSettings.BreedingTimeSecondsText, Mode=TwoWay}"
+                                         AutomationProperties.Name="Breeding time (seconds)"/>
+                                <TextBlock Text="Massive egg incubation time (minutes)" FontSize="12" TextWrapping="Wrap"/>
+                                <TextBox Text="{Binding GameSettings.MassiveEggIncubationMinutesText, Mode=TwoWay}"
+                                         AutomationProperties.Name="Massive egg incubation time (minutes)"/>
+                                <CheckBox Content="Multiple breeding farms"
+                                          IsChecked="{Binding GameSettings.MultipleBreedingFarms, Mode=TwoWay}"
+                                          AutomationProperties.Name="Multiple breeding farms"/>
+                                <TextBlock Text="Palbox tab size" FontSize="12"/>
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <TextBox Width="56"
+                                             Text="{Binding GameSettings.PalboxTabWidthText, Mode=TwoWay}"
+                                             AutomationProperties.Name="Palbox tab width"/>
+                                    <TextBlock VerticalAlignment="Center" Text="×"/>
+                                    <TextBox Width="56"
+                                             Text="{Binding GameSettings.PalboxTabHeightText, Mode=TwoWay}"
+                                             AutomationProperties.Name="Palbox tab height"/>
+                                </StackPanel>
+                                <TextBlock Classes="invalid"
+                                           Text="{Binding GameSettings.ValidationMessage}"
+                                           IsVisible="{Binding GameSettings.HasValidationMessage}"/>
+                            </StackPanel>
+                        </Expander>
+
+                        <Grid ColumnDefinitions="*,Auto"
+                              DataContext="{Binding TargetPals}"
+                              x:DataType="vm:TargetPalListViewModel">
+                            <TextBlock Classes="section" Text="Target Pals" VerticalAlignment="Center" FontSize="15"/>
+                            <Button Grid.Column="1" Classes="primary" Content="New"
+                                    Command="{Binding NewCommand}"
+                                    MinWidth="64"
+                                    ToolTip.Tip="Start a fresh Target Pal. The card you were editing stays in the list."
+                                    AutomationProperties.Name="New Target Pal"/>
+                        </Grid>
+                    </StackPanel>
+
+                    <ListBox Margin="0,8,0,0"
+                             ItemsSource="{Binding TargetPals.Targets}"
+                             SelectedItem="{Binding TargetPals.SelectedTarget, Mode=OneWay}"
+                             SelectionChanged="OnTargetCardSelected"
+                             AutomationProperties.Name="Target Pals"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.Styles>
+                            <Style Selector="ListBoxItem">
+                                <Setter Property="Padding" Value="4"/>
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                            </Style>
+                            <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
+                                <Setter Property="Background" Value="#2B4C7E"/>
+                            </Style>
+                        </ListBox.Styles>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:SavedTargetPalViewModel">
+                                <Border Padding="6" CornerRadius="6"
+                                        BorderThickness="1"
+                                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                                    <Grid ColumnDefinitions="40,*,Auto" ColumnSpacing="8">
+                                        <Panel Width="40" Height="40">
+                                            <Border Width="40" Height="40" CornerRadius="20"
+                                                    Background="#2A2D3A">
+                                                <TextBlock Text="{Binding Initials}"
+                                                           HorizontalAlignment="Center"
+                                                           VerticalAlignment="Center"
+                                                           FontWeight="SemiBold"/>
+                                            </Border>
+                                            <Image Width="40" Height="40"
+                                                   Source="{Binding IconUri, Converter={StaticResource PalIcon}}"
+                                                   IsVisible="{Binding HasIcon}"/>
+                                        </Panel>
+                                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding SpeciesName}" FontWeight="Bold"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding PassivesSummary}" Classes="muted"
+                                                       FontSize="11" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <Button Grid.Column="2" Content="×"
+                                                Command="{Binding DeleteCommand}"
+                                                PointerPressed="OnTargetDeletePressed"
+                                                MinWidth="28" Padding="6,2"
+                                                VerticalAlignment="Center"
+                                                ToolTip.Tip="Remove this Target Pal"
+                                                AutomationProperties.Name="Delete Target Pal"/>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+
+            <GridSplitter Grid.Column="1" Width="6" Background="Transparent"
+                          ResizeDirection="Columns"/>
+
+            <Panel Grid.Column="2">
                 <Border x:Name="Viewport"
                         IsVisible="{Binding HasPath}"
                         ClipToBounds="True"
@@ -481,10 +599,10 @@
                 </Border>
             </Panel>
 
-            <GridSplitter Grid.Column="1" Width="6" Background="Transparent"
+            <GridSplitter Grid.Column="3" Width="6" Background="Transparent"
                           ResizeDirection="Columns"/>
 
-            <Border Grid.Column="2" MinWidth="280" MaxWidth="520"
+            <Border Grid.Column="4" MinWidth="280" MaxWidth="520"
                     Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1" CornerRadius="8" Padding="8">

@@ -280,6 +280,12 @@ public partial class SolverResultsViewModel : ViewModelBase
     /// </summary>
     public event EventHandler? OpenBreedingTreeRequested;
 
+    /// <summary>
+    /// Raised after a search finishes, is canceled, or fails, so the Target Pals
+    /// list can store those rows on the card that started the search.
+    /// </summary>
+    public event EventHandler? SessionChanged;
+
     public bool ShowOutcomeInfo => HasOutcome && !OutcomeIsError;
 
     public string SelectedPathText =>
@@ -386,6 +392,54 @@ public partial class SolverResultsViewModel : ViewModelBase
 
     [RelayCommand(CanExecute = nameof(CanOpenInBreedingTree))]
     private void OpenInBreedingTree() => OpenBreedingTreeRequested?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>
+    /// Copies the current results list and the selected path. Switching Target
+    /// Pals stores this on the card that was open.
+    /// </summary>
+    public SolverSessionSnapshot CaptureSession() => new()
+    {
+        Solutions = Solutions.ToList(),
+        Selected = SelectedSolution,
+        OutcomeMessage = OutcomeMessage,
+        HasOutcome = HasOutcome,
+        OutcomeIsError = OutcomeIsError,
+        StatusMessage = StatusMessage,
+        ElapsedLabel = ElapsedLabel,
+        OverallProgress = OverallProgress,
+    };
+
+    /// <summary>
+    /// Puts a saved search back on this screen. Does not raise
+    /// <see cref="SessionChanged"/>, so restoring a card cannot overwrite itself.
+    /// </summary>
+    public void RestoreSession(SolverSessionSnapshot? session)
+    {
+        session ??= SolverSessionSnapshot.Empty;
+        Solutions.Clear();
+        foreach (var row in session.Solutions)
+            Solutions.Add(row);
+
+        SelectedSolution = session.Selected is not null && Solutions.Contains(session.Selected)
+            ? session.Selected
+            : Solutions.FirstOrDefault();
+        OutcomeMessage = session.OutcomeMessage;
+        HasOutcome = session.HasOutcome;
+        OutcomeIsError = session.OutcomeIsError;
+        StatusMessage = session.StatusMessage;
+        ElapsedLabel = session.ElapsedLabel;
+        OverallProgress = session.OverallProgress;
+        StepDetail = "";
+        ShowStepProgress = false;
+        NotifySolutionChrome();
+        OnPropertyChanged(nameof(ShowProgress));
+    }
+
+    /// <summary>
+    /// Drops the visible results. Used when New starts a fresh target or the
+    /// last card is deleted.
+    /// </summary>
+    public void ClearSession() => RestoreSession(SolverSessionSnapshot.Empty);
 
     private bool CanRun() => !IsRunning && _loadSave.HasSave && _target.IsValid && SettingsAreValid;
 
@@ -563,6 +617,7 @@ public partial class SolverResultsViewModel : ViewModelBase
         }
 
         FinishRun();
+        SessionChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private void PublishError(Exception ex)
@@ -577,6 +632,7 @@ public partial class SolverResultsViewModel : ViewModelBase
         StepDetail = "";
         ShowStepProgress = false;
         FinishRun();
+        SessionChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private void FinishRun()

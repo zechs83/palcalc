@@ -7,14 +7,15 @@
              x:Class="PalCalc.UI.Avalonia.Views.LoadSaveView"
              x:DataType="vm:LoadSaveViewModel">
 
-    <!-- Page scroller so Game Settings, the player filter, and the save summary can't
-         push the pal list off the bottom of a 1280×720 window. Game Settings starts
-         collapsed. The list has its own min/max height instead of a "*" row: a star
+    <!-- Page scroller so Game Settings and the save summary can't push the pal
+         list off the bottom of a 1280×720 window. Game Settings starts collapsed.
+         The list shows every pal in the save; guild and player checks live on
+         Filters. The list has its own min/max height instead of a "*" row: a star
          row inside this scroller would be measured with infinite height and would
          either collapse or grow to every pal. -->
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
     <StackPanel Margin="8,12,8,16" Spacing="16">
-        <StackPanel Spacing="4">
+        <StackPanel Spacing="4" Margin="0,0,140,0">
             <TextBlock Text="Load a Palworld save" FontSize="26" FontWeight="SemiBold"/>
             <TextBlock Classes="muted" TextWrapping="Wrap"
                        Text="Choose Level.sav with Browse, or paste a save folder path or a Level.sav path. A path to any other file in that folder works too. PalCalc only reads the save. It doesn't change it."/>
@@ -103,41 +104,6 @@
                 </StackPanel>
             </Border>
 
-            <!-- Guild and player checks sit with the loaded save. Every box starts
-                 checked, so a single-player world needs no extra click. The same
-                 Filters object is on the Filters tab and on Solve. -->
-            <Border Classes="card" IsVisible="{Binding HasSave}" IsEnabled="{Binding Filters.IsEditingEnabled}">
-                <StackPanel Spacing="8">
-                    <TextBlock Classes="section" Text="Guilds and players"/>
-                    <TextBlock Classes="muted" Text="{Binding Filters.PlayerHelp}"/>
-                    <ItemsControl ItemsSource="{Binding Filters.Guilds}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="vm:GuildFilterNode">
-                                <StackPanel Margin="0,4,0,8" Spacing="2">
-                                    <!-- IsThreeState stays false so a click on a checked guild
-                                         writes false, not null. Avalonia still paints the
-                                         indeterminate mark when IsChecked is bound to null. -->
-                                    <CheckBox IsThreeState="False"
-                                              IsChecked="{Binding IsChecked, Mode=TwoWay}"
-                                              Content="{Binding Label}"
-                                              AutomationProperties.Name="{Binding Label}"/>
-                                    <ItemsControl ItemsSource="{Binding Players}" Margin="22,0,0,0">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate x:DataType="vm:PlayerFilterNode">
-                                                <CheckBox Margin="0,2"
-                                                          IsChecked="{Binding IsChecked, Mode=TwoWay}"
-                                                          Content="{Binding Label}"
-                                                          AutomationProperties.Name="{Binding Label}"/>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </StackPanel>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    <TextBlock Text="{Binding Filters.IncludedSummary}" TextWrapping="Wrap"/>
-                </StackPanel>
-            </Border>
         </StackPanel>
 
         <TextBlock Text="No save loaded yet."

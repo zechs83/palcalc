@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using PalCalc.Model;
 
 namespace PalCalc.UI.Avalonia.ViewModels;
@@ -10,7 +11,9 @@ namespace PalCalc.UI.Avalonia.ViewModels;
 /// runs BreedingSolver, and Breeding tree is the all-in-one workspace that
 /// binds those same objects and draws the selected path.
 /// Filters, Target, Solve, and Breeding tree stay hidden until a save loads, so
-/// a new window only offers Load save.
+/// a new window only offers Load save. Each stepped tab can jump forward with
+/// Next once that step is ready. Target Pals is the in-session list the
+/// Breeding tree sidebar shows.
 /// </summary>
 public sealed partial class MainWindowViewModel : ViewModelBase
 {
@@ -41,11 +44,17 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         Filters = filters ?? solve.Filters;
         if (LoadSave.Filters is null)
             LoadSave.AttachFilters(Filters);
-        BreedingTree = new BreedingTreeViewModel(loadSave, target, solve, database);
+        TargetPals = new TargetPalListViewModel(target, solve, database);
+        BreedingTree = new BreedingTreeViewModel(loadSave, target, solve, database, TargetPals);
 
         LoadSave.PropertyChanged += OnLoadSaveChanged;
+        Target.PropertyChanged += OnTargetChanged;
+        Solve.PropertyChanged += OnSolveChanged;
+        Filters.SettingsChanged += (_, _) => RefreshNextButtons();
+        Solve.Settings.SettingsChanged += (_, _) => RefreshNextButtons();
         Solve.OpenBreedingTreeRequested += (_, _) => ShowBreedingTree();
         _showOtherTabs = LoadSave.HasSave;
+        RefreshNextButtons();
     }
 
     public LoadSaveViewModel LoadSave { get; }
@@ -57,6 +66,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     public SolverResultsViewModel Solve { get; }
 
     public BreedingTreeViewModel BreedingTree { get; }
+
+    /// <summary>
+    /// Saved-in-session Target Pals. The Breeding tree left sidebar binds this
+    /// list; Target and Solve stay the shared editors those cards load into.
+    /// </summary>
+    public TargetPalListViewModel TargetPals { get; }
 
     /// <summary>
     /// Whether Filters, Target, Solve, and Breeding tree are on screen. False until
@@ -71,6 +86,25 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty]
     public partial int SelectedTabIndex { get; set; }
 
+    /// <summary>Load save shows Next: Filters once a save has loaded cleanly.</summary>
+    [ObservableProperty]
+    public partial bool ShowNextFromLoadSave { get; private set; }
+
+    /// <summary>
+    /// Filters shows Next: Target while the solver still has owned pals, or wild
+    /// catches it is allowed to add.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool ShowNextFromFilters { get; private set; }
+
+    /// <summary>Target shows Next: Solve once the specifier is valid.</summary>
+    [ObservableProperty]
+    public partial bool ShowNextFromTarget { get; private set; }
+
+    /// <summary>Solve shows Next: Breeding tree once at least one path exists.</summary>
+    [ObservableProperty]
+    public partial bool ShowNextFromSolve { get; private set; }
+
     /// <summary>
     /// Selects the Breeding tree tab. Does nothing before a save has loaded,
     /// because that tab is not on screen yet.
@@ -81,6 +115,34 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             return;
 
         SelectedTabIndex = BreedingTreeTab;
+    }
+
+    [RelayCommand]
+    private void GoToFilters()
+    {
+        if (ShowNextFromLoadSave)
+            SelectedTabIndex = FiltersTab;
+    }
+
+    [RelayCommand]
+    private void GoToTarget()
+    {
+        if (ShowNextFromFilters)
+            SelectedTabIndex = TargetTab;
+    }
+
+    [RelayCommand]
+    private void GoToSolve()
+    {
+        if (ShowNextFromTarget)
+            SelectedTabIndex = SolveTab;
+    }
+
+    [RelayCommand]
+    private void GoToBreedingTree()
+    {
+        if (ShowNextFromSolve)
+            SelectedTabIndex = BreedingTreeTab;
     }
 
     private void OnLoadSaveChanged(object? sender, PropertyChangedEventArgs args)
@@ -101,11 +163,49 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         // leave the window sitting on a tab that just disappeared.
         if (!_showOtherTabs && SelectedTabIndex != 0)
             SelectedTabIndex = 0;
+
+        RefreshNextButtons();
+    }
+
+    private void OnTargetChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName is nameof(TargetSelectionViewModel.IsValid))
+            RefreshNextButtons();
+    }
+
+    private void OnSolveChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName is nameof(SolverResultsViewModel.HasSolutions))
+            RefreshNextButtons();
     }
 
     partial void OnSelectedTabIndexChanged(int value)
     {
         if (!HasLoadedSave && value != 0)
             SelectedTabIndex = 0;
+    }
+
+    private void RefreshNextButtons()
+    {
+        ShowNextFromLoadSave = HasLoadedSave;
+        ShowNextFromFilters = HasLoadedSave && HasUsableSources();
+        ShowNextFromTarget = HasLoadedSave && Target.IsValid;
+        ShowNextFromSolve = HasLoadedSave && Solve.HasSolutions;
+    }
+
+    /// <summary>
+    /// Owned pals that survived the guild, player, and container filters, or
+    /// wild catches the solver may still add. Zero of both means the search
+    /// has nothing to start from.
+    /// </summary>
+    private bool HasUsableSources()
+    {
+        if (Filters.SourcePals.Count > 0)
+            return true;
+
+        if (!Solve.Settings.TryReadLimits(out var limits, out _))
+            return false;
+
+        return limits.MaxWildPals > 0 && Filters.WildPals.AllowedPals.Count > 0;
     }
 }

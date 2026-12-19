@@ -14,7 +14,7 @@
          while the page scrollbar reaches the surgery section above it. -->
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
     <StackPanel Margin="8,12,8,16" Spacing="12">
-        <StackPanel Spacing="2">
+        <StackPanel Spacing="2" Margin="0,0,180,0">
             <TextBlock Text="Find a breeding path" FontSize="26" FontWeight="SemiBold"/>
             <TextBlock Classes="muted"
                        Text="Uses the save from Load save, the source pals from Filters, and the target from Target. The search runs in the background, so this window stays movable."/>

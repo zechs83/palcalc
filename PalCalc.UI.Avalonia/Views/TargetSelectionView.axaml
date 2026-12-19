@@ -14,7 +14,7 @@
          scrolls if the notes run long. ClipToBounds keeps a too-small window from painting
          past the tab instead of letting the columns spill off the screen. -->
     <Grid Margin="8,12,8,4" RowDefinitions="Auto,*" ClipToBounds="True">
-        <StackPanel Spacing="2">
+        <StackPanel Spacing="2" Margin="0,0,140,0">
             <TextBlock Text="Choose a breeding target" FontSize="26" FontWeight="SemiBold"/>
             <TextBlock Classes="muted"
                        Text="Pick a species, up to four passives, a gender, and minimum IVs. This becomes the PalSpecifier the solver will use."/>
