@@ -1,13 +1,14 @@
 # Checks the Rust solver experiment in rust-solver/ (see rust-solver/README.md).
-# Runs only when something in that folder (or this file) changes, and can't publish
-# anything: it builds and tests, nothing more. Delete this file if rust-solver/ is removed.
+# Runs when that folder, this file, or the C# engine it's compared against (PalCalc.Model,
+# PalCalc.Solver) changes. It can't publish anything: it builds and tests, nothing more.
+# Delete this file if rust-solver/ is removed.
 name: Rust solver
 
 on:
   push:
-    paths: ['rust-solver/**', '.github/workflows/rust-solver.yml']
+    paths: ['rust-solver/**', 'PalCalc.Model/**', 'PalCalc.Solver/**', '.github/workflows/rust-solver.yml']
   pull_request:
-    paths: ['rust-solver/**', '.github/workflows/rust-solver.yml']
+    paths: ['rust-solver/**', 'PalCalc.Model/**', 'PalCalc.Solver/**', '.github/workflows/rust-solver.yml']
   workflow_dispatch:
 
 permissions:
