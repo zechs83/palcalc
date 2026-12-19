@@ -1,15 +1,17 @@
-# Builds libooz.so (linux-x64) on Ubuntu 22.04 with packaging/build-libooz.sh, so it runs
-# on Linux systems with glibc 2.35 or newer. It only uploads the file as a workflow
-# artifact: download it, check it, and commit it to PalCalc.SaveReader/runtimes/linux-x64/native/
+# Builds libooz.so (linux-x64) and libooz.dll (win-x64) on Ubuntu 22.04 with
+# packaging/build-libooz.sh: the .so runs on Linux systems with glibc 2.35 or newer, and the
+# .dll needs no Visual C++ Redistributable. It only uploads the files as a workflow
+# artifact: download them, check them, and commit them to PalCalc.SaveReader/runtimes/
 # yourself. It never changes the repository.
 #
 # Runs on pull requests that change the script or this file, or by hand from the Actions tab.
-name: Build libooz (Linux)
+name: Build libooz
 
 on:
   pull_request:
     paths:
       - packaging/build-libooz.sh
+      - packaging/check-libooz.sh
       - .github/workflows/build-libooz.yml
   workflow_dispatch:
     inputs:
@@ -29,21 +31,23 @@ jobs:
       - name: Install build tools
         run: |
           apt-get update -qq
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq g++ git ca-certificates binutils
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq g++ g++-mingw-w64-x86-64 git ca-certificates binutils
 
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - name: Build libooz.so
+      - name: Build libooz.so and libooz.dll
         env:
           COMMIT: ${{ inputs.commit }}
         run: bash packaging/build-libooz.sh $COMMIT
 
       - uses: actions/upload-artifact@v7
         with:
-          name: libooz-linux-x64
+          name: libooz
           path: |
             PalCalc.SaveReader/runtimes/linux-x64/native/libooz.so
             PalCalc.SaveReader/runtimes/linux-x64/native/libooz.source.txt
+            PalCalc.SaveReader/runtimes/win-x64/native/libooz.dll
+            PalCalc.SaveReader/runtimes/win-x64/native/libooz.source.txt
           if-no-files-found: error
