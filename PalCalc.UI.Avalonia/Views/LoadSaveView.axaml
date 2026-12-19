@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:PalCalc.UI.Avalonia.ViewModels"
+             xmlns:svc="using:PalCalc.UI.Avalonia.Services"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              mc:Ignorable="d" d:DesignWidth="1240" d:DesignHeight="680"
@@ -18,23 +19,39 @@
         <StackPanel Spacing="4">
             <TextBlock Text="Load a Palworld save" FontSize="26" FontWeight="SemiBold"/>
             <TextBlock Classes="muted" TextWrapping="Wrap"
-                       Text="Choose Level.sav with Browse, or paste a save folder path or a Level.sav path. A path to any other file in that folder works too. PalCalc only reads the save. It doesn't change it."/>
+                       Text="Pick a save from the list, or use Browse to choose its Level.sav file. The save is only read, never changed."/>
         </StackPanel>
 
+        <!-- The dropdown lists recent saves and Steam saves found on this computer.
+             Picking one, or picking Level.sav with Browse, loads it right away.
+             The button says Reload once that save is on screen. -->
         <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-            <TextBox Text="{Binding SavePath, Mode=TwoWay}"
-                     PlaceholderText="Level.sav or save folder path"
-                     IsEnabled="{Binding CanEditPath}"
-                     ToolTip.Tip="Pick Level.sav, or paste a save folder path or a path that ends in Level.sav. Quotes and extra spaces are fine."
-                     AutomationProperties.Name="Level.sav or save folder path">
-                <TextBox.KeyBindings>
-                    <KeyBinding Gesture="Enter" Command="{Binding LoadCommand}"/>
-                </TextBox.KeyBindings>
-            </TextBox>
+            <ComboBox ItemsSource="{Binding SaveChoices}"
+                      SelectedItem="{Binding SelectedSaveChoice, Mode=TwoWay}"
+                      IsEnabled="{Binding CanEditPath}"
+                      HorizontalAlignment="Stretch"
+                      PlaceholderText="No saves found yet. Use Browse to pick Level.sav."
+                      ToolTip.Tip="Recent saves and Steam saves found on this computer. Picking one loads it."
+                      AutomationProperties.Name="Save">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:SaveChoice">
+                        <StackPanel Spacing="0">
+                            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Classes="muted" FontSize="11" Text="{Binding Detail}" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
             <Button Grid.Column="1" Content="Browse…" Command="{Binding BrowseCommand}" MinWidth="96"
                     ToolTip.Tip="Choose the Level.sav file inside your Palworld save folder."/>
-            <Button Grid.Column="2" Classes="primary" Content="Load" Command="{Binding LoadCommand}" MinWidth="96"/>
+            <Button Grid.Column="2" Classes="primary" Content="{Binding LoadButtonLabel}" Command="{Binding LoadCommand}" MinWidth="96"
+                    ToolTip.Tip="{Binding LoadButtonTip}"
+                    AutomationProperties.Name="{Binding LoadButtonLabel}"/>
         </Grid>
+
+        <TextBlock Classes="invalid" TextWrapping="Wrap"
+                   Text="{Binding SettingsNotice}"
+                   IsVisible="{Binding HasSettingsNotice}"/>
 
         <!-- Same spot as the WPF Game Settings expander: next to the save, not on the Solve tab.
              Starts collapsed so the save path and pal list stay on screen. -->
@@ -45,33 +62,38 @@
                                Text="These change the time estimate and how Palbox slots are numbered. PalCalc still only reads the save."/>
                     <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="8">
                         <TextBlock VerticalAlignment="Center" Text="Breeding time (seconds)"
-                                   ToolTip.Tip="How long the farm takes to lay one egg. PalCalc doubles this because pals rest overnight."/>
+                                   ToolTip.Tip="{x:Static svc:HelpText.BreedingTime}"/>
                         <TextBox Grid.Column="1" Width="120"
                                  Text="{Binding GameSettings.BreedingTimeSecondsText, Mode=TwoWay}"
-                                 AutomationProperties.Name="Breeding time (seconds)"/>
+                                 AutomationProperties.Name="Breeding time (seconds)"
+                                 ToolTip.Tip="{x:Static svc:HelpText.BreedingTime}"/>
 
                         <TextBlock Grid.Row="1" VerticalAlignment="Center" Text="Massive egg incubation time (minutes)"
-                                   ToolTip.Tip="How long a massive egg takes with no temperature bonus. Smaller eggs are faster."/>
+                                   ToolTip.Tip="{x:Static svc:HelpText.MassiveEggIncubation}"/>
                         <TextBox Grid.Row="1" Grid.Column="1" Width="120"
                                  Text="{Binding GameSettings.MassiveEggIncubationMinutesText, Mode=TwoWay}"
-                                 AutomationProperties.Name="Massive egg incubation time (minutes)"/>
+                                 AutomationProperties.Name="Massive egg incubation time (minutes)"
+                                 ToolTip.Tip="{x:Static svc:HelpText.MassiveEggIncubation}"/>
 
                         <TextBlock Grid.Row="2" VerticalAlignment="Center" Text="Multiple breeding farms"
-                                   ToolTip.Tip="When this is on, two bred parents can be raised at the same time. When it is off, their times add up."/>
+                                   ToolTip.Tip="{x:Static svc:HelpText.MultipleBreedingFarms}"/>
                         <CheckBox Grid.Row="2" Grid.Column="1"
                                   IsChecked="{Binding GameSettings.MultipleBreedingFarms, Mode=TwoWay}"
-                                  AutomationProperties.Name="Multiple breeding farms"/>
+                                  AutomationProperties.Name="Multiple breeding farms"
+                                  ToolTip.Tip="{x:Static svc:HelpText.MultipleBreedingFarms}"/>
 
                         <TextBlock Grid.Row="3" VerticalAlignment="Center" Text="Palbox tab size"
-                                   ToolTip.Tip="Width and height of one Palbox tab, from 1 to 100. The usual size is 6 by 5. Change this only if a mod changes the tab."/>
+                                   ToolTip.Tip="{x:Static svc:HelpText.PalboxTabSize}"/>
                         <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Spacing="6">
                             <TextBox Width="56"
                                      Text="{Binding GameSettings.PalboxTabWidthText, Mode=TwoWay}"
-                                     AutomationProperties.Name="Palbox tab width"/>
+                                     AutomationProperties.Name="Palbox tab width"
+                                     ToolTip.Tip="{x:Static svc:HelpText.PalboxTabSize}"/>
                             <TextBlock VerticalAlignment="Center" Text="×"/>
                             <TextBox Width="56"
                                      Text="{Binding GameSettings.PalboxTabHeightText, Mode=TwoWay}"
-                                     AutomationProperties.Name="Palbox tab height"/>
+                                     AutomationProperties.Name="Palbox tab height"
+                                     ToolTip.Tip="{x:Static svc:HelpText.PalboxTabSize}"/>
                         </StackPanel>
                     </Grid>
                     <TextBlock Classes="invalid"

@@ -761,9 +761,9 @@ public partial class TargetSelectionViewModel : ViewModelBase
         if (SelectedGender is null || !Genders.Contains(SelectedGender))
             errors.Add("Choose Any, Male, or Female.");
 
-        var hp = ReadIv(MinHpText, "HP");
-        var attack = ReadIv(MinAttackText, "Attack");
-        var defense = ReadIv(MinDefenseText, "Defense");
+        var hp = ReadIv(MinHpText, "Minimum HP");
+        var attack = ReadIv(MinAttackText, "Minimum Attack");
+        var defense = ReadIv(MinDefenseText, "Minimum Defense");
         if (!hp.IsValid)
             errors.Add(hp.Hint);
         if (!attack.IsValid)

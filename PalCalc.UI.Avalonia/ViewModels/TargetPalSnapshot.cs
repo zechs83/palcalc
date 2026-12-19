@@ -3,9 +3,10 @@ using PalCalc.Model;
 namespace PalCalc.UI.Avalonia.ViewModels;
 
 /// <summary>
-/// One saved target's specifier, stored as game objects plus the InternalName
-/// keys a later JSON file can write. Species, gender, passives, and min IVs
-/// are enough to rebuild the Target form.
+/// One Target Pals card's specifier, stored as game objects plus their
+/// InternalName keys. Species, gender, passives, and min IVs are enough to
+/// rebuild the Target form. The InternalName keys are what
+/// <c>data/targets.json</c> stores.
 /// </summary>
 public sealed class TargetPalSnapshot
 {

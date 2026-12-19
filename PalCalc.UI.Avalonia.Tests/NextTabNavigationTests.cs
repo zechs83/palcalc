@@ -124,7 +124,7 @@ public class NextTabNavigationTests
     }
 
     [TestMethod]
-    public async Task Solve_ShowsNextBreedingTree_OnceAResultExists()
+    public async Task Solve_ShowsRedRunSolverFirst_ThenHidesOnceAResultExists()
     {
         var engine = new ScriptedEngine
         {
@@ -140,6 +140,7 @@ public class NextTabNavigationTests
         window.SelectedTabIndex = MainWindowViewModel.SolveTab;
         Assert.IsFalse(window.ShowNextFromSolve);
         Assert.IsTrue(window.ShowNextButton);
+        Assert.IsFalse(window.NextButtonReady);
         Assert.AreEqual("Run Solver First", window.NextButtonLabel);
         var scrolled = 0;
         window.ScrollSolveToRunRequested += (_, _) => scrolled++;
@@ -147,6 +148,7 @@ public class NextTabNavigationTests
         Assert.AreEqual(MainWindowViewModel.SolveTab, window.SelectedTabIndex);
         Assert.AreEqual(1, scrolled);
 
+        // Another tab's red button doesn't scroll Solve.
         window.SelectedTabIndex = MainWindowViewModel.FiltersTab;
         Assert.AreEqual("Select a Source", window.NextButtonLabel);
         window.GoNextCommand.Execute(null);
@@ -157,8 +159,12 @@ public class NextTabNavigationTests
 
         Assert.IsTrue(window.Solve.HasSolutions);
         Assert.IsTrue(window.ShowNextFromSolve);
-        Assert.AreEqual("Next: Breeding tree", window.NextButtonLabel);
+        Assert.IsFalse(window.ShowNextButton);
         window.GoNextCommand.Execute(null);
+        Assert.AreEqual(MainWindowViewModel.SolveTab, window.SelectedTabIndex);
+
+        // The green button under Breeding steps is the way forward.
+        window.Solve.OpenInBreedingTreeCommand.Execute(null);
         Assert.AreEqual(MainWindowViewModel.BreedingTreeTab, window.SelectedTabIndex);
         Assert.IsFalse(window.ShowNextButton);
         Assert.IsTrue(window.BreedingTree.HasPath);
