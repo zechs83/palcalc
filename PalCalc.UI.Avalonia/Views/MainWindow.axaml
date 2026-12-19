@@ -7,7 +7,7 @@
         mc:Ignorable="d" d:DesignWidth="1600" d:DesignHeight="900"
         x:Class="PalCalc.UI.Avalonia.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
-        Title="PalCalc"
+        Title="PalCalc Avalonia Edition"
         Width="1600" Height="900"
         MinWidth="900" MinHeight="600"
         WindowStartupLocation="CenterScreen">
@@ -53,11 +53,18 @@
             </TabItem>
         </TabControl>
 
-        <!-- Right end of the tab bar: Reset (dashboard only) or Next. They never
-             show together. -->
+        <!-- Right end of the tab bar: About on every tab, then Reset (dashboard only)
+             or Next. Reset and Next never show together. -->
         <StackPanel Orientation="Horizontal" Spacing="10"
                     HorizontalAlignment="Right" VerticalAlignment="Top"
                     Margin="0,14,20,0">
+            <Button Content="About"
+                    Padding="12,8"
+                    VerticalAlignment="Center"
+                    Click="OnAbout"
+                    ToolTip.Tip="Credits, licenses, and links."
+                    AutomationProperties.Name="About PalCalc Avalonia Edition"/>
+
             <Button Classes="resetSettings"
                     Content="Reset All Settings to Default"
                     Command="{Binding ResetAllSettingsCommand}"

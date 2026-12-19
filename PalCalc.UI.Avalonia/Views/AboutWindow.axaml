@@ -1,0 +1,117 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:PalCalc.UI.Avalonia.ViewModels"
+        x:Class="PalCalc.UI.Avalonia.Views.AboutWindow"
+        x:DataType="vm:AboutViewModel"
+        Width="620" Height="820"
+        MinWidth="480" MinHeight="400"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Title="About PalCalc Avalonia Edition">
+
+    <!-- Laid out like the original About window: title, who wrote this edition and
+         the original it is based on, links, the
+         disclaimer, then References, Libraries, and Translations. Each credit line
+         is a row of text and links; HyperlinkButton opens its link in the browser. -->
+    <Window.Resources>
+        <DataTemplate x:Key="CreditLine" x:DataType="vm:AboutLine">
+            <ItemsControl ItemsSource="{Binding Parts}" HorizontalAlignment="Center">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel HorizontalAlignment="Center"/>
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:AboutPart">
+                        <Panel>
+                            <TextBlock Text="{Binding Text}" IsVisible="{Binding IsText}" VerticalAlignment="Center"/>
+                            <HyperlinkButton Content="{Binding Text}" NavigateUri="{Binding Uri}"
+                                             IsVisible="{Binding IsLink}" Padding="0" VerticalAlignment="Center"
+                                             ToolTip.Tip="{Binding Url}"/>
+                        </Panel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </DataTemplate>
+    </Window.Resources>
+
+    <Window.Styles>
+        <Style Selector="TextBlock.heading">
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="0,4,0,2"/>
+        </Style>
+        <Style Selector="Separator">
+            <Setter Property="Margin" Value="0,10"/>
+        </Style>
+    </Window.Styles>
+
+    <DockPanel>
+        <Button DockPanel.Dock="Bottom" Content="Close" MinWidth="96"
+                HorizontalAlignment="Right" Margin="16"
+                IsDefault="True" IsCancel="True" Click="OnClose"/>
+        <ScrollViewer>
+            <StackPanel Margin="20,16" Spacing="4">
+                <TextBlock Text="{Binding Title}" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center"/>
+                <TextBlock Text="{Binding EditionAuthor}" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                <TextBlock Text="{Binding Author}" HorizontalAlignment="Center"/>
+                <ItemsControl ItemsSource="{Binding Links}" ItemTemplate="{StaticResource CreditLine}"/>
+                <ItemsControl ItemsSource="{Binding Disclaimer}" Margin="0,6,0,0">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                            <TextBlock Text="{Binding}" FontStyle="Italic" FontSize="11"
+                                       TextWrapping="Wrap" TextAlignment="Center"/>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <Separator/>
+                <TextBlock Classes="heading" Text="References"/>
+                <ItemsControl ItemsSource="{Binding References}" ItemTemplate="{StaticResource CreditLine}"/>
+
+                <Separator/>
+                <TextBlock Classes="heading" Text="Libraries"/>
+                <ItemsControl ItemsSource="{Binding Libraries}" ItemTemplate="{StaticResource CreditLine}"/>
+
+                <Separator/>
+                <TextBlock Classes="heading" Text="Translations"/>
+                <TextBlock Text="{Binding TranslationsNote}" Classes="muted" FontSize="11"
+                           TextWrapping="Wrap" TextAlignment="Center"/>
+                <ItemsControl ItemsSource="{Binding Translations}" Margin="0,6,0,0">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:AboutTranslation">
+                            <Grid ColumnDefinitions="*,12,*" Margin="0,0,0,8">
+                                <TextBlock Text="{Binding Language}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                <Border Grid.Column="1" Width="1" Background="Gray" HorizontalAlignment="Center"/>
+                                <ItemsControl Grid.Column="2" ItemsSource="{Binding Translators}" HorizontalAlignment="Left">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:AboutLine">
+                                            <ItemsControl ItemsSource="{Binding Parts}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <WrapPanel/>
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate x:DataType="vm:AboutPart">
+                                                        <Panel>
+                                                            <TextBlock Text="{Binding Text}" IsVisible="{Binding IsText}" VerticalAlignment="Center"/>
+                                                            <HyperlinkButton Content="{Binding Text}" NavigateUri="{Binding Uri}"
+                                                                             IsVisible="{Binding IsLink}" Padding="0" VerticalAlignment="Center"
+                                                                             ToolTip.Tip="{Binding Url}"/>
+                                                        </Panel>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>
