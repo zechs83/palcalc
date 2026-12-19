@@ -30,6 +30,9 @@ public sealed class AboutViewModel : ViewModelBase
     /// <summary>The program's name, also the main window title.</summary>
     public string Title => "PalCalc Avalonia Edition";
 
+    /// <summary>"Version 1.0.0": the release this download is.</summary>
+    public string VersionLabel => "Version " + Services.SelfCheck.AppVersion;
+
     /// <summary>Who wrote this edition.</summary>
     public string EditionAuthor => "by zechs83";
 
@@ -81,8 +84,9 @@ public sealed class AboutViewModel : ViewModelBase
             "SIL Open Font License 1.1", "https://github.com/rsms/inter/blob/master/LICENSE.txt"),
         Line(
             Link("ooz/libooz by zao/rarten", "https://github.com/zao/ooz"),
-            Text(" (the bundled Linux build is "),
+            Text(" ("),
             Link("GPL-3.0-or-later", "https://www.gnu.org/licenses/gpl-3.0.html"), Text(")")),
+        Line(Text("ooz was originally written by "), Link("Powzix", "https://github.com/powzix/ooz")),
     ];
 
     public IReadOnlyList<AboutTranslation> Translations { get; } =

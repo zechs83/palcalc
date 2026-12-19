@@ -11,8 +11,13 @@ sealed class Program
     // SynchronizationContext-reliant code before AppMain is called: things aren't initialized
     // yet and stuff might break.
     [STAThread]
-    public static void Main(string[] args)
+    public static int Main(string[] args)
     {
+        // `--self-check [save folder]` tests a download without a window. Checked first,
+        // so it never creates data/ or log.txt.
+        if (SelfCheck.IsRequested(args))
+            return SelfCheck.Run(args, Console.Out);
+
         // SaveReader reports parse problems through Serilog. This only configures
         // the logger (terminal plus data/log.txt); it doesn't touch Avalonia, so it's
         // safe before the app starts.
@@ -34,7 +39,7 @@ sealed class Program
 
         try
         {
-            BuildAvaloniaApp()
+            return BuildAvaloniaApp()
                 .StartWithClassicDesktopLifetime(args);
         }
         catch (Exception ex)

@@ -1,8 +1,8 @@
 # PalCalc Avalonia Edition
 
-**An automatic Palworld breeding tree calculator, rebuilt for Linux.**
+**An automatic Palworld breeding tree calculator for Linux and Windows.**
 
-PalCalc Avalonia Edition was written by [zechs83](https://github.com/zechs83), based on the original [PalCalc by Tyler Camp](https://github.com/tylercamp/palcalc). It is a new interface built with [Avalonia UI](https://avaloniaui.net/). It uses the same breeding engine, game data, and save reader as the original, so the answers are the same. It runs on Linux today, with a Windows download planned.
+PalCalc Avalonia Edition was written by [zechs83](https://github.com/zechs83), based on the original [PalCalc by Tyler Camp](https://github.com/tylercamp/palcalc). It is a new interface built with [Avalonia UI](https://avaloniaui.net/). It uses the same breeding engine, game data, and save reader as the original, so the answers are the same. It runs on 64-bit Linux (including CachyOS and other Arch-based systems) and 64-bit Windows 10 and 11.
 
 Load your save, choose exactly what you want, and PalCalc builds complete breeding trees from the Pals you already own. It compares paths by breeding and inheritance odds, not just the number of steps, and accounts for passive skills, attack skills, and IVs.
 
@@ -14,7 +14,37 @@ PalCalc runs locally and reads your save files directly. It never changes your s
 
 ## Get it
 
-Ready-to-run downloads are coming soon on the [Releases](https://github.com/zechs83/palcalc/releases) page. Until then, run it from source.
+Download one file from the [latest release](https://github.com/zechs83/palcalc/releases/latest). There's nothing to install, and you don't need .NET.
+
+- **Linux:** `PalCalc-Avalonia-Edition-v…-linux-x64`
+- **Windows:** `PalCalc-Avalonia-Edition-v…-win-x64.exe`
+
+Put the file in its own folder first, for example `~/Games/PalCalc` or `Documents\PalCalc`. The app keeps its settings in a `data` folder beside the file, so you can move the whole folder to another computer.
+
+### Linux: allow the file to run (once)
+
+Browsers save downloads without permission to run.
+
+- **In Dolphin (the CachyOS and KDE file manager):** right-click the file, choose **Properties**, open **Permissions**, tick **Allow executing file as program**, and click **OK**. Then double-click the file.
+- **Or in a terminal** (fish or bash):
+
+```fish
+cd ~/Games/PalCalc
+chmod +x PalCalc-Avalonia-Edition-*-linux-x64
+./PalCalc-Avalonia-Edition-*-linux-x64
+```
+
+### Windows: "Windows protected your PC"
+
+The `.exe` isn't signed with a paid certificate, so the first time you open it Windows shows **"Windows protected your PC"**. Click **More info**, then **Run anyway**. Windows remembers that choice for this file.
+
+If a save won't load with a message about libooz, install the [Microsoft Visual C++ Redistributable (x64)](https://aka.ms/vc14/vc_redist.x64.exe) and try again.
+
+### Updating
+
+Download the new file from the latest release and put it in the same folder, replacing the old one. Your `data` folder stays, so your settings and Target Pals carry over.
+
+### Run from source (optional)
 
 1. Install the [.NET 11 SDK](https://dotnet.microsoft.com/download). On Arch-based distributions: `sudo pacman -S dotnet-sdk`
 2. Download the code and start the app:
@@ -74,6 +104,14 @@ dotnet test PalCalc.UI.Avalonia.Tests/PalCalc.UI.Avalonia.Tests.csproj -warnaser
 dotnet run --project PalCalc.UI.Avalonia
 ```
 
+To build the two downloads into `dist/` (the Windows file is cross-built, so this works on Linux):
+
+```fish
+bash packaging/build-local.sh 1.0.0
+```
+
+A downloaded file can test itself without opening a window: `--self-check` checks that the save decompressor loads, and with a save folder after it, reads that save. Pushing a version tag such as `v1.0.0` runs [the release workflow](./.github/workflows/avalonia-release.yml), which builds both files, checks the Windows one on Windows, and creates the GitHub Release.
+
 The main projects:
 
 - [`PalCalc.Model`](./PalCalc.Model/) contains game data and shared domain models
@@ -97,6 +135,6 @@ Bug reports and pull requests for this edition are welcome in [GitHub Issues](ht
 
 PalCalc is available under the [MIT License](./LICENSE.txt), Copyright (c) 2024 Tyler Camp.
 
-The Linux build includes `libooz.so`, built from [ooz by zao](https://github.com/zao/ooz), which is licensed under the GNU General Public License, version 3 or later. Its source commit is listed in [`libooz.source.txt`](./PalCalc.SaveReader/runtimes/linux-x64/native/libooz.source.txt).
+The downloads include libooz (`libooz.so` on Linux, `libooz.dll` on Windows), built from [zao's version of ooz](https://github.com/zao/ooz) (originally written by [Powzix](https://github.com/powzix/ooz); a copy of the exact source is kept at [zechs83/ooz](https://github.com/zechs83/ooz)), which is licensed under the GNU General Public License, version 3 or later ([full text](./PalCalc.UI.Avalonia/Licenses/GPL-3.0.txt)). Where its source is, and the licenses of the other libraries, are in [`THIRD-PARTY-NOTICES.txt`](./PalCalc.UI.Avalonia/Licenses/THIRD-PARTY-NOTICES.txt). The app shows the same texts under **About → Licenses**.
 
 PalCalc is an independent project and is not affiliated with Palworld or Pocket Pair, Inc. All Palworld assets are owned by Pocket Pair, Inc.
