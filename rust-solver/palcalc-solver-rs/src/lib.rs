@@ -15,9 +15,14 @@
 //!   `{"ok":false,"error":"..."}`, so a bad request never crashes the app.
 //!   A Rust panic is caught at the boundary and reported the same way.
 
+pub mod effort;
 pub mod game_data;
+pub mod math_check;
+pub mod mechanics;
+pub mod probabilities;
 pub mod protocol;
 pub mod solve;
+pub mod ticks;
 
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::panic::{self, AssertUnwindSafe};
@@ -182,6 +187,30 @@ impl Host for CallbackHost {
             _ => Control::Cancel,
         }
     }
+}
+
+/// Test-only: evaluates formulas one at a time so C# tests can compare each against the
+/// C# solver (see `math_check.rs`). Replies `{"ok":true,"value":[...]}`; free the reply
+/// with [`pcs_free_string`].
+///
+/// # Safety
+/// `input` must be null or point to a NUL-terminated string that stays valid
+/// for the length of this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pcs_check_math(input: *const c_char) -> *mut c_char {
+    // SAFETY: the caller promises `input` is null or a valid NUL-terminated string.
+    let reply = unsafe {
+        with_utf8(input, |json| {
+            match serde_json::from_str::<math_check::CheckRequest>(json) {
+                Ok(request) => match math_check::run(&request) {
+                    Ok(results) => Reply::ok(json!(results)),
+                    Err(e) => Reply::err(e),
+                },
+                Err(e) => Reply::err(format!("The math check request isn't valid: {e}")),
+            }
+        })
+    };
+    into_c_string(reply.to_json())
 }
 
 /// Frees a string this library returned. Null is ignored.

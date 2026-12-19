@@ -343,7 +343,7 @@ mod tests {
               "gameData": {handle},
               "target": {target},
               "settings": {{
-                "gameSettings": {{"breedingTimeSeconds":300,"multipleBreedingFarms":false,"massiveEggIncubationTimeSeconds":7200,"multipleIncubators":true}},
+                "gameSettings": {{"breedingTimeTicks":3000000000,"multipleBreedingFarms":false,"massiveEggIncubationTimeTicks":72000000000,"multipleIncubators":true}},
                 "maxBreedingSteps": 6, "maxSolverIterations": 20, "maxWildPals": 0,
                 "allowedWildPals": [], "bannedBredPals": [],
                 "maxInputIrrelevantPassives": 2, "maxBredIrrelevantPassives": 1,

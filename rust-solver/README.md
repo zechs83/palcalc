@@ -2,7 +2,7 @@
 
 A port of the PalCalc breeding solver (`PalCalc.Solver`, originally by Tyler Camp, MIT License) to Rust, loaded by PalCalc Avalonia Edition. Save reading, game data, and the app's screens stay in C#.
 
-**Status:** Phase 2 of 5. `RustBreedingSolver` runs a search in Rust with live progress, Pause, and Cancel, and its results come back as the same objects the C# solver returns. So far the Rust search only finds Pals the save already has; breeding is ported in Phase 3. The app doesn't use this folder yet.
+**Status:** Phase 3.1 of 5. `RustBreedingSolver` runs a search in Rust with live progress, Pause, and Cancel, and its results come back as the same objects the C# solver returns. So far the Rust search only finds Pals the save already has. The breeding math (passive, IV, and attack odds; breeding, hatching, and catch times; extra eggs for a gender) is ported and matches C# bit for bit; the search that uses it comes in Phase 3.2–3.5. The app doesn't use this folder yet.
 
 ## What's here
 
@@ -10,7 +10,7 @@ A port of the PalCalc breeding solver (`PalCalc.Solver`, originally by Tyler Cam
 |---|---|
 | `palcalc-solver-rs/` | The Rust library. Builds `libpalcalc_solver.so` (Linux) or `palcalc_solver.dll` (Windows). |
 | `PalCalc.Solver.Rust/` | The C# bridge. `RustBreedingSolver` is used like the C# `BreedingSolver`. `dotnet build` runs `cargo build` for you. |
-| `PalCalc.Solver.Rust.Tests/` | Tests: Rust's answers against the C# solver's, plus progress, Pause, Cancel, and errors. |
+| `PalCalc.Solver.Rust.Tests/` | Tests: Rust's answers against the C# solver's (whole searches and single formulas), plus progress, Pause, Cancel, and errors. |
 | `PROTOCOL.md` | The JSON formats and C functions shared by both sides. |
 
 CI: `.github/workflows/rust-solver.yml` builds and tests this folder on Linux and Windows whenever it changes.
@@ -48,5 +48,5 @@ Everything for this experiment lives in this folder, plus a few marked lines els
    ```fish
    grep -rn RUST-SOLVER ~/Documents/Projects/palcalc --exclude-dir=bin --exclude-dir=obj
    ```
-   (So far there are none; later phases mark each one with a `RUST-SOLVER` comment.)
+   So far that's one line in `PalCalc.Solver/PalCalc.Solver.csproj` that lets these tests reach the C# solver's internal formulas.
 4. Build and test the app as usual. It uses the C# solver.

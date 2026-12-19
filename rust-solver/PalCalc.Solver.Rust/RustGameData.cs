@@ -90,6 +90,16 @@ public sealed class RustGameData : IDisposable
         {
             json.WriteStartObject();
 
+            var mechanics = db.BreedingMechanics;
+            json.WriteStartObject("mechanics");
+            json.WriteStartArray("ivInheritanceWeights");
+            foreach (var weight in mechanics.IVInheritanceWeights)
+                json.WriteNumberValue(weight);
+            json.WriteEndArray();
+            WriteWeights(json, "passiveInheritanceWeights", mechanics.PassiveInheritanceWeights);
+            WriteWeights(json, "passiveRandomWeights", mechanics.PassiveRandomWeights);
+            json.WriteEndObject();
+
             json.WriteStartArray("pals");
             foreach (var pal in pals)
             {
@@ -120,6 +130,13 @@ public sealed class RustGameData : IDisposable
                     json.WriteNumber("minWildLevel", minWild);
                 else
                     json.WriteNull("minWildLevel");
+                json.WriteNumber("price", pal.Price);
+                json.WriteBoolean("isVariant", pal.Id?.IsVariant ?? false);
+                json.WriteString("eggSize", ProtocolNames.EggSize(pal.EggSize));
+                // Floats are written shortest-round-trip, so Rust reads back the same f32.
+                var genderOdds = db.BreedingGenderProbability.GetValueOrDefault(pal);
+                json.WriteNumber("maleProbability", genderOdds?.GetValueOrDefault(PalGender.MALE, 0.5f) ?? 0.5f);
+                json.WriteNumber("femaleProbability", genderOdds?.GetValueOrDefault(PalGender.FEMALE, 0.5f) ?? 0.5f);
                 json.WriteEndObject();
             }
             json.WriteEndArray();
@@ -132,6 +149,13 @@ public sealed class RustGameData : IDisposable
                 json.WriteString("name", passive.Name);
                 json.WriteBoolean("supportsSurgery", passive.SupportsSurgery);
                 json.WriteNumber("surgeryCost", passive.SurgeryCost);
+                json.WriteStartArray("effects");
+                foreach (var effect in passive.TrackedEffects ?? [])
+                {
+                    if (effect?.InternalName is { } effectName)
+                        json.WriteStringValue(effectName);
+                }
+                json.WriteEndArray();
                 json.WriteEndObject();
             }
             json.WriteEndArray();
@@ -170,6 +194,20 @@ public sealed class RustGameData : IDisposable
         using var doc = JsonDocument.Parse(reply.Json!);
         var handle = doc.RootElement.GetProperty("handle").GetUInt64();
         return new RustGameData(db, (long)handle, palIndex, passiveIndex, attackIndex);
+    }
+
+    private static void WriteWeights(Utf8JsonWriter json, string name, Dictionary<int, int> weights)
+    {
+        // [count, weight] pairs; Rust's MechanicsData reads them as tuples.
+        json.WriteStartArray(name);
+        foreach (var (count, weight) in weights.OrderBy(kv => kv.Key))
+        {
+            json.WriteStartArray();
+            json.WriteNumberValue(count);
+            json.WriteNumberValue(weight);
+            json.WriteEndArray();
+        }
+        json.WriteEndArray();
     }
 
     internal int IndexOf(Pal pal) =>
@@ -211,6 +249,15 @@ internal static class ProtocolNames
         PalGender.WILDCARD => "wildcard",
         PalGender.OPPOSITE_WILDCARD => "oppositeWildcard",
         _ => throw new ArgumentOutOfRangeException(nameof(gender), gender, null),
+    };
+
+    public static string EggSize(EggSize size) => size switch
+    {
+        Model.EggSize.None => "none",
+        Model.EggSize.Normal => "normal",
+        Model.EggSize.Large => "large",
+        Model.EggSize.Huge => "huge",
+        _ => throw new ArgumentOutOfRangeException(nameof(size), size, null),
     };
 
     public static string CakePolicy(SpecialCakePolicy policy) => policy switch
