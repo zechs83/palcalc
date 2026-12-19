@@ -41,5 +41,8 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OnAbout(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e) =>
+        _ = new AboutWindow { DataContext = new AboutViewModel() }.ShowDialog(this);
+
     private void OnScrollSolveToRun(object? sender, EventArgs e) => SolveView.ScrollToRun();
 }

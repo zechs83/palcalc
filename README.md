@@ -1,80 +1,64 @@
-# PalCalc
+# PalCalc Avalonia Edition
 
-## Automatic Palworld Breeding Tree Calculator
+**An automatic Palworld breeding tree calculator, rebuilt for Linux.**
 
-**The definitive breeding solver for Palworld.** Spend less time planning and more time playing!
+PalCalc Avalonia Edition was written by [zechs83](https://github.com/zechs83), based on the original [PalCalc by Tyler Camp](https://github.com/tylercamp/palcalc). It is a new interface built with [Avalonia UI](https://avaloniaui.net/). It uses the same breeding engine, game data, and save reader as the original, so the answers are the same. It runs on Linux today, with a Windows download planned.
 
-Load your save, choose exactly what you want, and PalCalc automatically builds complete breeding trees from the Pals you already own. It compares paths using breeding and inheritance probabilities - not just the number of steps - while accurately accounting for passive skills, attack skills, and IVs.
+Load your save, choose exactly what you want, and PalCalc builds complete breeding trees from the Pals you already own. It compares paths by breeding and inheritance odds, not just the number of steps, and accounts for passive skills, attack skills, and IVs.
 
-PalCalc is free and open source for Windows. It runs locally and reads your save files directly.
+PalCalc runs locally and reads your save files directly. It never changes your save.
 
-- **[Download the standalone EXE (recommended)](https://github.com/tylercamp/palcalc/releases/latest/download/PalCalc.UI.exe)**
-- **[Download the ZIP package](https://github.com/tylercamp/palcalc/releases/latest/download/PalCalc-NoBundle.zip)** - try this if antivirus software interferes with the standalone EXE
+> **Xbox / Game Pass saves are not supported.** Reading Xbox saves needs Windows-only code. If you play on Xbox or Game Pass, use the original [tylercamp/palcalc](https://github.com/tylercamp/palcalc) on Windows.
 
-[Latest release notes and all downloads](https://github.com/tylercamp/palcalc/releases/latest) · [Wiki](https://github.com/tylercamp/palcalc/wiki)
+[Releases](https://github.com/zechs83/palcalc/releases) · [Report a problem](https://github.com/zechs83/palcalc/issues) · [Original PalCalc](https://github.com/tylercamp/palcalc)
+
+## Get it
+
+Ready-to-run downloads are coming soon on the [Releases](https://github.com/zechs83/palcalc/releases) page. Until then, run it from source.
+
+1. Install the [.NET 11 SDK](https://dotnet.microsoft.com/download). On Arch-based distributions: `sudo pacman -S dotnet-sdk`
+2. Download the code and start the app:
+
+```fish
+git clone https://github.com/zechs83/palcalc.git
+cd palcalc
+dotnet run --project PalCalc.UI.Avalonia
+```
+
+To update later, run `git pull` in the `palcalc` folder, then start the app the same way.
 
 ## How it works
 
-1. Load an auto-detected Steam or Xbox save, add a downloaded server save, or enter your Pals manually
-2. Choose a target Pal, passive skills, attack skills, and IVs
-3. Let PalCalc calculate and compare complete multi-generation breeding trees
+The first four tabs walk you through a search. The last tab puts almost every option next to the breeding tree.
 
-Every breeding step shows where to find the required Pals and estimates how long the step will take.
+1. **Load save:** pick your world from the list. Steam saves are found automatically, including Proton and Flatpak Steam on Linux. You can also browse to any `Level.sav`, such as a copy of a server save.
+2. **Filters:** choose which guilds, players, and containers (Palbox, bases, party) to use, and which wild or bred Pals are allowed.
+3. **Target:** choose the Pal, gender, required and optional passive skills, attack skills, and minimum IVs.
+4. **Solve:** set the search limits and run the solver. Results are ranked, and each one comes with step-by-step breeding instructions.
+5. **Breeding Dashboard & Tree:** a three-pane workspace with your saved Target Pals, the solver settings, the breeding tree, and the results table.
 
-Xbox saves must first sync to your PC by installing Palworld through the [Xbox app](https://apps.microsoft.com/detail/9mv0b5hzvk9z) and running the game at least once.
+Every breeding step says where to find the Pals it needs, what to equip, and about how long the step takes.
 
-https://github.com/user-attachments/assets/2ededad9-4f0a-47b1-a460-b553be46bdd4
-
-_v1.12.1 recording_
-
-## Download and run
-
-### Standalone EXE - recommended
-
-Download `PalCalc.UI.exe`, place it in its own folder, and run it. When run for the first time, Windows may ask you to install [.NET 9 from Microsoft](https://dotnet.microsoft.com/download/dotnet/9.0).
-
-### ZIP package - antivirus fallback
-
-If antivirus software interferes with the standalone EXE, download `PalCalc-NoBundle.zip` instead. Extract the full contents into their own folder and run the included `PalCalc.UI.exe`. When updating, close PalCalc and replace the app files in that folder.
-
-PalCalc does not require administrator access. If it unexpectedly asks for elevated permissions, do not continue and [report the problem](https://github.com/tylercamp/palcalc/issues).
-
-### Return to an older release after a data migration
-
-When a PalCalc update needs to migrate your data, PalCalc first copies the entire `data` folder into `data-backups` beside the original `data` folder. Backup folders are named `backup-pre-{App.Version}`, for example `backup-pre-v1.23.0__1` for a backup made by PalCalc v1.23.0, just before migrating the data. Backups are never deleted by PalCalc. You may delete them manually.
-
-To restore one of these backups and run an older PalCalc version:
-
-1. Close all running PalCalc windows.
-2. Delete, rename, or move the existing `data` folder next to the PalCalc EXE.
-3. In the `data-backups` folder, find the backup from before the update. Copy that folder next to the PalCalc EXE and rename it to `data`.
-4. Replace the PalCalc program files with the older version, using the standard installation steps.
-5. Run the PalCalc EXE. This restores the settings, targets, and other PalCalc data from the time of the backup.
-
-_The auto-backup feature was added in PalCalc v1.23.0 and is not available in earlier versions._
+Settings, filters, your Target Pals list, and passive presets are saved in a `data` folder beside the app. Nothing is written to your home folder's config directories, so you can copy the whole folder to another computer.
 
 ## Features
 
 - **Start with the Pals you actually have**
-  - Load a local Steam or Xbox save, add a downloaded server save, or build a virtual collection by hand
-  - Find routes from your owned Pals, with wild Pals included only when you allow them
-  - Focus the search on a specific guild or player
+  - Steam save detection on Linux, plus any `Level.sav` you browse to
+  - Routes use your owned Pals, and wild Pals only when you allow them
+  - Focus the search on specific guilds or players
 - **Ask for exactly the Pal you want**
-  - Choose the species, passive skills, attack skills, and IVs you care about
-  - Combine those requirements in a single search instead of solving each one separately
-  - Save presets for passive combinations you use often
+  - Species, gender, up to 4 required and 4 optional passive skills, up to 6 attack skills, and minimum IVs in one search
+  - Passive Skill Presets for combinations you use often
+  - Keep several Target Pals on the dashboard and switch between them
 - **Get a complete plan with realistic estimates**
-  - PalCalc compares multi-generation trees by their chances of success, not just their number of steps
-  - Time estimates account for gender odds and the chances of inheriting desired passives, attacks, and IVs
-  - Gender Reversers, Surgery Table options, and Special Cakes are included when enabled
+  - Paths are compared by their chances of success, not just their number of steps
+  - Time estimates account for gender odds and the chances of inheriting passives, attacks, and IVs
+  - Gender Reversers, Surgery Table options, and Special Cakes are included when you enable them
   - You control the limits for breeding steps, wild Pals, and unwanted passives
-- **Easily find your Pals**
-  - Pals used in the breeding tree are linked back to their Palbox, base, viewing cage, or other source
-  - Use the minimap and coordinates to find Pals at bases and viewing cages
-  - Search your collection by Pal, skill, or IV with the Save Inspector
-- **Available in multiple languages**
-  - Pal and skill names come directly from Palworld's localized game data
-  - Community translations cover the rest of the interface, and the [translation guide](./PalCalc.UI/Localization/README.md) walks through adding or improving one
+- **Easy to come back to**
+  - "Start here next time" opens your last save on the dashboard when the app starts
+  - Reset All Settings to Default puts the settings back without touching your Target Pals or presets
 
 Curious how PalCalc reaches its answers? Start with the [Palworld breeding mechanics and probabilities](./PALWORLD-BREEDING-MECHANICS.md). For more detail, read about the [full solver process](./PalCalc.Solver/README.md) or follow the example [step-by-step passive inheritance calculation](./PalCalc.Solver/README-BREED-ESTIMATE.md).
 
@@ -82,20 +66,21 @@ PalCalc's save support is based on [palworld-save-tools by cheahjs](https://gith
 
 ## For contributors
 
-PalCalc targets .NET 9 and Windows x64. Visual Studio Community 2022 or a compatible .NET SDK can build the solution.
+The Avalonia app targets .NET 11 on x64. The engine libraries target .NET 9 and build on Linux.
 
-```powershell
-dotnet build PalCalc.sln
-dotnet test PalCalc.Solver.Tests
-dotnet run --project PalCalc.UI
+```fish
+dotnet build PalCalc.UI.Avalonia/PalCalc.UI.Avalonia.csproj -warnaserror
+dotnet test PalCalc.UI.Avalonia.Tests/PalCalc.UI.Avalonia.Tests.csproj -warnaserror
+dotnet run --project PalCalc.UI.Avalonia
 ```
 
-The solution is divided into four main projects:
+The main projects:
 
 - [`PalCalc.Model`](./PalCalc.Model/) contains game data and shared domain models
 - [`PalCalc.SaveReader`](./PalCalc.SaveReader/) reads Palworld save files
 - [`PalCalc.Solver`](./PalCalc.Solver/) calculates and compares breeding paths
-- [`PalCalc.UI`](./PalCalc.UI/) is the Windows WPF application
+- [`PalCalc.UI.Avalonia`](./PalCalc.UI.Avalonia/) is this app
+- [`PalCalc.UI`](./PalCalc.UI/) is the original Windows WPF app. It is kept unchanged so game-data updates from the original project stay easy to bring in.
 
 To update Palworld game data, use [`PalCalc.GenDB`](./PalCalc.GenDB/). It rebuilds `PalCalc.Model/db.json` from locally installed game files; do not edit that file manually. See the [database-generation guide](./PalCalc.GenDB/README.md) for setup instructions.
 
@@ -106,8 +91,12 @@ to choose a starting point:
 - [Investigate another mechanic](docres/research/palworld-breeding/README.md#run-an-assessment-yourself)
 - [Check a new game version](docres/research/palworld-breeding/README.md#check-a-game-update)
 
-Bug reports, research contributions, and pull requests are welcome in [GitHub Issues](https://github.com/tylercamp/palcalc/issues).
+Bug reports and pull requests for this edition are welcome in [GitHub Issues](https://github.com/zechs83/palcalc/issues). Problems with the original Windows app belong in the [original project's issues](https://github.com/tylercamp/palcalc/issues).
 
 ## License
 
-PalCalc is available under the [MIT License](./LICENSE.txt).
+PalCalc is available under the [MIT License](./LICENSE.txt), Copyright (c) 2024 Tyler Camp.
+
+The Linux build includes `libooz.so`, built from [ooz by zao](https://github.com/zao/ooz), which is licensed under the GNU General Public License, version 3 or later. Its source commit is listed in [`libooz.source.txt`](./PalCalc.SaveReader/runtimes/linux-x64/native/libooz.source.txt).
+
+PalCalc is an independent project and is not affiliated with Palworld or Pocket Pair, Inc. All Palworld assets are owned by Pocket Pair, Inc.
