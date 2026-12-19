@@ -1,0 +1,5 @@
+# Pins the Rust compiler so every machine and CI run builds the same way.
+# To move to a newer Rust: change the version here, then run `cargo clippy` and `cargo test`.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]

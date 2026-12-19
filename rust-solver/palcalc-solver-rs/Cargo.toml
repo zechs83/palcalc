@@ -1,0 +1,22 @@
+[package]
+name = "palcalc-solver"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Rust port of the PalCalc breeding solver (original by Tyler Camp), loaded by PalCalc Avalonia Edition."
+publish = false
+
+[lib]
+name = "palcalc_solver"
+# cdylib: a plain native library (.so / .dll) the C# bridge loads.
+# rlib: lets `cargo test` link the same code into Rust tests.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+# Smaller, faster library; the solver is the hot path.
+lto = true
+codegen-units = 1

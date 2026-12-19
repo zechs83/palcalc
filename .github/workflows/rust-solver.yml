@@ -1,0 +1,42 @@
+# Checks the Rust solver experiment in rust-solver/ (see rust-solver/README.md).
+# Runs only when something in that folder (or this file) changes, and can't publish
+# anything: it builds and tests, nothing more. Delete this file if rust-solver/ is removed.
+name: Rust solver
+
+on:
+  push:
+    paths: ['rust-solver/**', '.github/workflows/rust-solver.yml']
+  pull_request:
+    paths: ['rust-solver/**', '.github/workflows/rust-solver.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Linux and Windows are the two platforms the app ships for.
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # rustup is preinstalled on GitHub's runners; it reads rust-toolchain.toml and
+      # installs the pinned Rust version on the first cargo command.
+      - name: Rust format, lint, and tests
+        working-directory: rust-solver/palcalc-solver-rs
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.x
+
+      # dotnet build runs cargo build itself and copies the library beside the tests.
+      - name: C# bridge tests
+        run: dotnet test rust-solver/PalCalc.Solver.Rust.Tests/PalCalc.Solver.Rust.Tests.csproj -warnaserror
