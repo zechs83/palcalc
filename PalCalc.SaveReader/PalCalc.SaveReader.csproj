@@ -89,6 +89,20 @@
 	  Copied next to the assembly as libooz.so. The Windows DLL above is unchanged:
 	  Release still embeds costura-win-x64/libooz.dll, and other configs still copy it.
 	-->
+	<!--
+	  win-x64 libooz.dll built by packaging/build-libooz.sh (see its libooz.source.txt): all
+	  static, so it needs no VC++ redistributable. Only the plain net9.0 asset (the Avalonia
+	  app) gets it; the WPF app keeps costura-win-x64/libooz.dll above. LibOoz.cs looks in
+	  runtimes/win-x64/native first.
+	-->
+	<ItemGroup Condition="'$(TargetFramework)' == 'net9.0'">
+		<Content Include="runtimes\win-x64\native\libooz.dll">
+			<Link>runtimes\win-x64\native\libooz.dll</Link>
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+			<CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+		</Content>
+	</ItemGroup>
+
 	<ItemGroup>
 		<Content Include="runtimes\linux-x64\native\libooz.so">
 			<Link>libooz.so</Link>
