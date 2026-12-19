@@ -59,10 +59,10 @@ namespace PalCalc.SaveReader
                 return IntPtr.Zero;
 
             // DllImport("libooz") asks for "libooz". Pick the real filename for this OS
-            // and load it from next to the app or the SaveReader assembly, which is where
-            // the csproj copies it. Returning zero lets the default probe run if we miss.
+            // and load it from next to the app, which is where the csproj copies it.
+            // Returning zero lets the default probe run if we miss.
             var fileName = OperatingSystem.IsWindows() ? "libooz.dll" : "libooz.so";
-            foreach (var path in CandidatePaths(assembly, fileName))
+            foreach (var path in CandidatePaths(fileName))
             {
                 if (NativeLibrary.TryLoad(path, out var handle))
                     return handle;
@@ -71,13 +71,15 @@ namespace PalCalc.SaveReader
             return IntPtr.Zero;
         }
 
-        private static IEnumerable<string> CandidatePaths(Assembly assembly, string fileName)
+        private static IEnumerable<string> CandidatePaths(string fileName)
         {
             var rid = OperatingSystem.IsWindows() ? "win-x64" : "linux-x64";
+            // AppContext.BaseDirectory, not assembly.Location: inside a single-file app
+            // Location is empty. A single file unpacks libooz into .NET's own cache, which
+            // the default probe (what runs when ResolveNativeLibrary returns zero) searches.
             var roots = new[]
             {
                 AppContext.BaseDirectory,
-                Path.GetDirectoryName(assembly.Location),
             };
 
             foreach (var root in roots.Where(root => !string.IsNullOrEmpty(root)).Distinct(StringComparer.Ordinal))

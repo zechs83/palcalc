@@ -5,7 +5,10 @@ using PalCalc.UI.Avalonia.Views;
 
 namespace PalCalc.UI.Avalonia.Tests;
 
+// These build real Avalonia controls. Avalonia's property cache isn't thread-safe, so
+// running them alongside each other could crash at random; they run one at a time.
 [TestClass]
+[DoNotParallelize]
 public class SearchableDropDownTests
 {
     [TestMethod]

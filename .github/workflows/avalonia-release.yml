@@ -1,0 +1,85 @@
+# Builds the PalCalc Avalonia Edition downloads and, for a version tag, publishes them.
+#
+#   - Push a tag like v1.0.0  -> build, test, check both files, create the GitHub Release.
+#   - Run it by hand (Actions tab, "Run workflow") -> same build and checks, no release;
+#     the files are kept as a workflow artifact you can download to try.
+#
+# packaging/build-local.sh does the building, so a local build matches the release.
+name: Release (Avalonia Edition)
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          # The app targets net11.0; the engine projects target net9.0 and build with
+          # the same SDK. Tests run on the .NET 11 runtime.
+          dotnet-version: 11.0.x
+
+      - name: Build and test
+        run: |
+          dotnet build PalCalc.UI.Avalonia/PalCalc.UI.Avalonia.csproj -warnaserror
+          dotnet test PalCalc.UI.Avalonia.Tests/PalCalc.UI.Avalonia.Tests.csproj -warnaserror
+
+      - name: Build the downloads
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then version="$GITHUB_REF_NAME"; else version="0.0.0-test.$GITHUB_RUN_NUMBER"; fi
+          bash packaging/build-local.sh "$version"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: downloads
+          path: dist/
+          if-no-files-found: error
+
+  # The Windows file is cross-built on Linux. This runs it on real Windows to make sure
+  # it starts and can load libooz before anyone downloads it.
+  check-windows:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: downloads
+          path: dist
+
+      - name: Self-check the Windows file
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem dist -Filter '*-win-x64.exe' | Select-Object -First 1
+          # It's a windowed app, so wait for it and read its output from a file.
+          $run = Start-Process -FilePath $exe.FullName -ArgumentList '--self-check' -Wait -PassThru -NoNewWindow -RedirectStandardOutput check.txt
+          Get-Content check.txt
+          if ($run.ExitCode -ne 0) { throw "Self-check failed with exit code $($run.ExitCode)" }
+
+  release:
+    needs: [build, check-windows]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: downloads
+          path: dist
+
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sed "s/VERSION/$GITHUB_REF_NAME/g" packaging/release-notes.md > notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "PalCalc Avalonia Edition $GITHUB_REF_NAME" \
+            --notes-file notes.md

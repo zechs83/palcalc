@@ -17,6 +17,13 @@
 		<!-- https://github.com/tylercamp/palcalc/issues/85 -->
 		<NoWarn>0067,9107</NoWarn>
 		<DisableFody Condition="'$(Configuration)' != 'Release'">true</DisableFody>
+		<!--
+		  Costura's libooz.dll loader only runs on Windows, and only the WPF app (the
+		  net9.0-windows asset) uses it. The plain net9.0 asset is what PalCalc.UI.Avalonia
+		  loads on Linux and Windows; it finds libooz itself (see LibOoz.cs), so it skips
+		  Costura. Weaving it in crashes a Linux Release build at startup.
+		-->
+		<DisableFody Condition="'$(TargetFramework)' == 'net9.0'">true</DisableFody>
 		<Configurations>Debug;Release;Release_NoBundle</Configurations>
 		<Platforms>x64</Platforms>
 	</PropertyGroup>
