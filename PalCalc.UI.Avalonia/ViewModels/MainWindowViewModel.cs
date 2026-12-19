@@ -8,12 +8,12 @@ namespace PalCalc.UI.Avalonia.ViewModels;
 /// <summary>
 /// Owns the five screens. Load save keeps the pals and the game timers, Filters
 /// chooses source pals and allowed parents, Target builds a PalSpecifier, Solve
-/// runs BreedingSolver, and Breeding tree is the all-in-one workspace that
+/// runs BreedingSolver, and Breeding Dashboard &amp; Tree is the all-in-one workspace that
 /// binds those same objects and draws the selected path.
-/// Filters, Target, Solve, and Breeding tree stay hidden until a save loads, so
+/// Filters, Target, Solve, and Breeding Dashboard &amp; Tree stay hidden until a save loads, so
 /// a new window only offers Load save. Each stepped tab can jump forward with
 /// Next once that step is ready. Target Pals is the saved list the
-/// Breeding tree sidebar shows.
+/// Breeding Dashboard &amp; Tree sidebar shows.
 /// </summary>
 public sealed partial class MainWindowViewModel : ViewModelBase
 {
@@ -78,13 +78,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     public TargetPalListViewModel TargetPals { get; }
 
     /// <summary>
-    /// Whether Filters, Target, Solve, and Breeding tree are on screen. False until
+    /// Whether Filters, Target, Solve, and Breeding Dashboard &amp; Tree are on screen. False until
     /// a save loads, and false again when a load fails and nothing is left loaded.
     /// </summary>
     public bool HasLoadedSave => _showOtherTabs;
 
     /// <summary>
-    /// 0 is Load save, 1 is Filters, 2 is Target, 3 is Solve, 4 is Breeding tree.
+    /// 0 is Load save, 1 is Filters, 2 is Target, 3 is Solve, 4 is Breeding Dashboard &amp; Tree.
     /// A hidden tab is never left selected.
     /// </summary>
     [ObservableProperty]
@@ -105,7 +105,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty]
     public partial bool ShowNextFromTarget { get; private set; }
 
-    /// <summary>Solve shows Next: Breeding tree once at least one path exists.</summary>
+    /// <summary>Solve shows Next: Breeding Dashboard &amp; Tree once at least one path exists.</summary>
     [ObservableProperty]
     public partial bool ShowNextFromSolve { get; private set; }
 
@@ -131,7 +131,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     public partial string NextButtonLabel { get; private set; } = "";
 
     /// <summary>
-    /// Selects the Breeding tree tab. Does nothing before a save has loaded,
+    /// Selects the Breeding Dashboard &amp; Tree tab. Does nothing before a save has loaded,
     /// because that tab is not on screen yet.
     /// </summary>
     public void ShowBreedingTree()

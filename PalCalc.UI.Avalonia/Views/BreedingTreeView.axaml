@@ -458,7 +458,7 @@
                         BorderThickness="1"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                         Background="{DynamicResource TreeCanvasBrush}"
-                        AutomationProperties.Name="Breeding tree">
+                        AutomationProperties.Name="Breeding tree diagram">
                     <Panel>
                         <!-- Wheel zoom is registered in code on the tunnel route. A bubble
                              handler never runs once the ScrollViewer has overflow, because

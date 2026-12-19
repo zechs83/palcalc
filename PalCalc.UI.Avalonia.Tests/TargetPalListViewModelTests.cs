@@ -133,6 +133,83 @@ public class TargetPalListViewModelTests
         Assert.IsEmpty(harness.Solve.Solutions);
     }
 
+    [TestMethod]
+    public async Task DeletingTheCardBeingSolved_StopsItsSearch_AndLeavesOtherCardsAlone()
+    {
+        var harness = await LoadedHarness();
+        harness.Target.SelectedSpecies = Species(harness.Target, "Lamball");
+        var lamball = harness.List.SelectedTarget!;
+        harness.List.New();
+        harness.Target.SelectedSpecies = Species(harness.Target, "Cattiva");
+        var cattiva = harness.List.SelectedTarget!;
+        harness.List.Select(lamball);
+
+        harness.Engine.Result = new SolverRunResult
+        {
+            Results = [BreedingTreeSamples.Owned("Lamball", PalGender.MALE)],
+            IsCanceled = false,
+        };
+        harness.Engine.Hold();
+        var run = harness.Solve.RunCommand.ExecuteAsync(null);
+        Assert.IsTrue(harness.Solve.IsRunning);
+
+        harness.List.Delete(lamball);
+        Assert.IsFalse(harness.Solve.IsRunning);
+        harness.Engine.Release();
+        await run;
+
+        Assert.AreSame(cattiva, harness.List.SelectedTarget);
+        Assert.IsEmpty(cattiva.Session.Solutions);
+        Assert.IsEmpty(harness.Solve.Solutions);
+        Assert.AreEqual("Search stopped because its Target Pal was deleted.", harness.Solve.StatusMessage);
+    }
+
+    [TestMethod]
+    public async Task NewDuringASearch_KeepsItRunning_AndItsPathsLandOnTheirCard()
+    {
+        var harness = await LoadedHarness();
+        harness.Target.SelectedSpecies = Species(harness.Target, "Lamball");
+        var lamball = harness.List.SelectedTarget!;
+        harness.Engine.Result = new SolverRunResult
+        {
+            Results = [BreedingTreeSamples.Owned("Lamball", PalGender.MALE)],
+            IsCanceled = false,
+        };
+        harness.Engine.Hold();
+        var run = harness.Solve.RunCommand.ExecuteAsync(null);
+
+        harness.List.New();
+        Assert.IsTrue(harness.Solve.IsRunning);
+        Assert.IsNull(harness.List.SelectedTarget);
+
+        harness.Engine.Release();
+        await run;
+
+        Assert.HasCount(1, lamball.Session.Solutions);
+        Assert.AreEqual("Lamball", lamball.Session.Solutions[0].Reference.Pal?.Name);
+        // The editor is on a new, empty target, so Solve shows nothing.
+        Assert.IsEmpty(harness.Solve.Solutions);
+
+        harness.List.Select(lamball);
+        Assert.HasCount(1, harness.Solve.Solutions);
+    }
+
+    [TestMethod]
+    public async Task ClearingTheSpeciesOfTheCardBeingSolved_StillStopsTheSearch()
+    {
+        var harness = await LoadedHarness();
+        harness.Target.SelectedSpecies = Species(harness.Target, "Lamball");
+        harness.Engine.Hold();
+        var run = harness.Solve.RunCommand.ExecuteAsync(null);
+
+        harness.Target.SelectedSpecies = null;
+        Assert.IsFalse(harness.Solve.IsRunning);
+
+        harness.Engine.Release();
+        await run;
+        Assert.IsEmpty(harness.Solve.Solutions);
+    }
+
     private static PalSpeciesOption Species(TargetSelectionViewModel target, string name) =>
         target.FilteredSpecies.Single(option => option.Name == name);
 
@@ -198,12 +275,23 @@ public class TargetPalListViewModelTests
 
     private sealed class ScriptedEngine : IBreedingSolverEngine
     {
+        // Hold makes Solve wait until Release, so a test can act mid-search.
+        private TaskCompletionSource? _gate;
+
         public SolverRunResult Result { get; set; } = new() { Results = [], IsCanceled = false };
+
+        public void Hold() => _gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Release() => _gate?.TrySetResult();
 
         public SolverRunResult Solve(
             BreedingSolverRequest request,
             SolverStateController controller,
-            Action<SolverStatus> onStatus) => Result;
+            Action<SolverStatus> onStatus)
+        {
+            _gate?.Task.Wait(TimeSpan.FromSeconds(30));
+            return Result;
+        }
     }
 
     private sealed class FakeSaves : ISaveLoadService

@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using PalCalc.Model;
 using PalCalc.Solver;
+using PalCalc.UI.Avalonia.Services;
 
 namespace PalCalc.UI.Avalonia.ViewModels;
 
@@ -241,8 +242,15 @@ public partial class TargetSelectionViewModel : ViewModelBase
 
     public int PassiveSlotCount => GameConstants.MaxTotalPassives;
 
+    /// <summary>
+    /// Every Required and Optional slot together. A pal holds 4 passives, but the
+    /// target can list 4 required plus 4 optional, the same as the original window:
+    /// the solver only tries optionals in the slots the required ones leave free.
+    /// </summary>
+    public int MaxSelectedPassives => GameConstants.MaxTotalPassives * 2;
+
     public string PassiveHelp =>
-        $"Up to {GameConstants.MaxTotalPassives}. Required skills must land on the result. Optional skills are used when they fit.";
+        $"Up to {GameConstants.MaxTotalPassives} required and {GameConstants.MaxTotalPassives} optional. Required skills must land on the result. Optional skills are used when they fit.";
 
     [ObservableProperty]
     public partial string SpeciesQuery { get; set; } = "";
@@ -474,9 +482,9 @@ public partial class TargetSelectionViewModel : ViewModelBase
             return false;
         }
 
-        if (SelectedPassives.Count >= GameConstants.MaxTotalPassives)
+        if (SelectedPassives.Count >= MaxSelectedPassives)
         {
-            PassiveMessage = $"A pal can only have {GameConstants.MaxTotalPassives} passive skills. Remove one to add another.";
+            PassiveMessage = $"All {GameConstants.MaxTotalPassives} Required and {GameConstants.MaxTotalPassives} Optional slots are full. Remove one to add another.";
             return false;
         }
 
@@ -774,7 +782,7 @@ public partial class TargetSelectionViewModel : ViewModelBase
             return;
 
         // The old Target list toggles Required/Optional. Move that skill into the
-        // matching slot group so the Breeding tree editor stays in sync.
+        // matching slot group so the Breeding Dashboard & Tree editor stays in sync.
         ClearSlotsQuietly();
         FillSlots(RequiredSlots, SelectedPassives.Where(row => row.IsRequired).Select(row => row.Skill));
         FillSlots(OptionalSlots, SelectedPassives.Where(row => !row.IsRequired).Select(row => row.Skill));
@@ -909,7 +917,7 @@ public partial class TargetSelectionViewModel : ViewModelBase
         if (_passives is null)
             return;
 
-        var full = SelectedPassives.Count >= GameConstants.MaxTotalPassives;
+        var full = SelectedPassives.Count >= MaxSelectedPassives;
         var taken = SelectedPassives
             .Select(row => row.Skill.InternalName ?? "")
             .ToHashSet(StringComparer.Ordinal);
@@ -936,8 +944,13 @@ public partial class TargetSelectionViewModel : ViewModelBase
         if (!defense.IsValid)
             errors.Add(defense.Hint);
 
-        if (SelectedPassives.Count > GameConstants.MaxTotalPassives)
-            errors.Add($"Pick at most {GameConstants.MaxTotalPassives} passive skills.");
+        // Each list holds at most 4. Required and Optional together can go past 4.
+        var requiredCount = SelectedPassives.Count(row => row.IsRequired);
+        var optionalCount = SelectedPassives.Count - requiredCount;
+        if (requiredCount > GameConstants.MaxTotalPassives)
+            errors.Add($"Pick at most {GameConstants.MaxTotalPassives} required passive skills.");
+        if (optionalCount > GameConstants.MaxTotalPassives)
+            errors.Add($"Pick at most {GameConstants.MaxTotalPassives} optional passive skills.");
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var row in SelectedPassives)
@@ -961,7 +974,7 @@ public partial class TargetSelectionViewModel : ViewModelBase
         SelectedSpeciesDisplay = SelectedSpecies?.Display ?? "";
         ShowOffListSelection = HasSpecies && ListedSpecies is null;
         HasSelectedPassives = SelectedPassives.Count > 0;
-        SelectedPassiveLabel = $"{SelectedPassives.Count} of {GameConstants.MaxTotalPassives} selected";
+        SelectedPassiveLabel = $"{SelectedPassives.Count} of {MaxSelectedPassives} selected";
         HasPassiveMessage = !string.IsNullOrEmpty(PassiveMessage);
 
         // Missing species is the empty state, not a field error. The summary says what to do.
@@ -971,7 +984,7 @@ public partial class TargetSelectionViewModel : ViewModelBase
         HasValidationMessage = ValidationMessage.Length > 0;
         ReadinessLabel = IsValid ? "Ready for the solver." : "Not ready yet.";
         Summary = DescribeSummary(ivsReady);
-        SpecifierDetails = IsValid ? DescribeSpecifier() : "Not built yet.";
+        SpecifierDetails = IsValid ? DescribeSpecifier() : "Choose a Pal to see what the solver will search for.";
         OnPropertyChanged(nameof(PalSpecifier));
     }
 
@@ -984,7 +997,7 @@ public partial class TargetSelectionViewModel : ViewModelBase
         {
             PalGender.MALE => $"a male {SpeciesLabel(SelectedSpecies)}",
             PalGender.FEMALE => $"a female {SpeciesLabel(SelectedSpecies)}",
-            _ => $"a {SpeciesLabel(SelectedSpecies)} of any gender",
+            _ => $"{EnglishText.WithArticle(SpeciesLabel(SelectedSpecies))} of any gender",
         };
 
         var required = SelectedPassives.Where(row => row.IsRequired).Select(row => row.Name).ToList();
