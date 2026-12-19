@@ -144,6 +144,9 @@ public sealed class TargetPalRecord
 
     public List<string> OptionalPassives { get; set; } = [];
 
+    /// <summary>Required attack skills by InternalName. Missing in files from before attacks existed.</summary>
+    public List<string> RequiredAttacks { get; set; } = [];
+
     public int IvHp { get; set; }
 
     public int IvAttack { get; set; }
@@ -154,6 +157,26 @@ public sealed class TargetPalRecord
 /// <summary>
 /// Source-generated JSON metadata, so reading and writing settings needs no reflection.
 /// </summary>
+/// <summary>
+/// <c>data/presets.json</c>: the Passive Skill Presets. Each one is a name plus up to
+/// four required and four optional passives, stored by InternalName.
+/// </summary>
+public sealed class PassivePresetsFile
+{
+    public int Version { get; set; } = 1;
+
+    public List<PassivePresetRecord> Presets { get; set; } = [];
+}
+
+public sealed class PassivePresetRecord
+{
+    public string Name { get; set; } = "";
+
+    public List<string> RequiredPassives { get; set; } = [];
+
+    public List<string> OptionalPassives { get; set; } = [];
+}
+
 [JsonSourceGenerationOptions(
     WriteIndented = true,
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
@@ -162,6 +185,7 @@ public sealed class TargetPalRecord
     AllowTrailingCommas = true)]
 [JsonSerializable(typeof(PortableSettings))]
 [JsonSerializable(typeof(TargetPalsFile))]
+[JsonSerializable(typeof(PassivePresetsFile))]
 internal sealed partial class PortableSettingsJsonContext : JsonSerializerContext
 {
 }

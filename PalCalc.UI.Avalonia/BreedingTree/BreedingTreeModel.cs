@@ -97,6 +97,14 @@ public sealed record BreedingTreeNode
 
     public required IReadOnlyList<BreedingTreePassive> Passives { get; init; }
 
+    /// <summary>
+    /// "Equip: …" on a parent, or "Attacks: …" on the target, when the search required
+    /// attacks. Empty otherwise.
+    /// </summary>
+    public string AttacksText { get; init; } = "";
+
+    public bool HasAttacks => AttacksText.Length > 0;
+
     public required string Initials { get; init; }
 
     public required bool HasIcon { get; init; }

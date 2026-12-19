@@ -31,6 +31,13 @@ public partial class MainWindow : Window
                 MainWindowViewModel.ResetConfirmTitle,
                 MainWindowViewModel.ResetConfirmMessage,
                 "Reset settings");
+
+            // The Presets menu is in the shared Target editor, so one hookup covers
+            // the Target tab and the dashboard.
+            _window.Target.Presets.ConfirmAsync = (title, message, confirm) =>
+                ConfirmDialog.AskAsync(this, title, message, confirm);
+            _window.Target.Presets.AskNameAsync = (title, label, initial, validate) =>
+                NameDialog.AskAsync(this, title, label, initial, validate);
         }
     }
 
