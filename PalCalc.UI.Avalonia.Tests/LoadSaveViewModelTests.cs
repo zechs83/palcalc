@@ -223,15 +223,26 @@ public class LoadSaveViewModelTests
     }
 
     [TestMethod]
-    public async Task Browse_LevelSav_StoresTheParentFolder()
+    public async Task Browse_LevelSav_StoresTheParentFolderAndLoadsIt()
     {
         var picker = new FakeSaveFilePicker { NextPath = "/saves/user/world/Level.sav" };
-        var vm = new LoadSaveViewModel(new FakeSaveLoadService(), picker);
+        string? seen = null;
+        var saves = new FakeSaveLoadService
+        {
+            Handler = path =>
+            {
+                seen = path;
+                return Sample();
+            },
+        };
+        var vm = new LoadSaveViewModel(saves, picker);
 
         await vm.BrowseCommand.ExecuteAsync(null);
 
         Assert.AreEqual("/saves/user/world", vm.SavePath);
+        Assert.AreEqual("/saves/user/world", seen);
         Assert.IsFalse(vm.HasError);
+        Assert.IsTrue(vm.HasSave);
     }
 
     [TestMethod]

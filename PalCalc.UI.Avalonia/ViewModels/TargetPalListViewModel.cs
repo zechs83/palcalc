@@ -9,8 +9,10 @@ namespace PalCalc.UI.Avalonia.ViewModels;
 /// <summary>
 /// In-memory Target Pals list for this session. New starts a fresh editor
 /// without dropping the card that was already configured. Clicking a card
-/// reloads that specifier and its last solve. Disk persistence is a later step;
-/// each card already keeps a <see cref="TargetPalSnapshot"/> that JSON can write.
+/// reloads that specifier and its last solve. The cards (not their solves)
+/// are saved to <c>data/targets.json</c> through <see cref="CardsChanged"/> and
+/// come back with <see cref="Restore"/>. No card is selected at launch, so the
+/// shared Target editor, and the Target tab, still start empty.
 /// </summary>
 public sealed partial class TargetPalListViewModel : ViewModelBase
 {
@@ -39,6 +41,44 @@ public sealed partial class TargetPalListViewModel : ViewModelBase
     }
 
     public ObservableCollection<SavedTargetPalViewModel> Targets { get; } = [];
+
+    /// <summary>
+    /// Raised when a card is added, removed, or edited, so the list can be saved.
+    /// </summary>
+    public event EventHandler? CardsChanged;
+
+    /// <summary>
+    /// Puts saved cards back at startup. Nothing is selected and the editor is not
+    /// touched; clicking a card loads it, the same as any other card.
+    /// </summary>
+    public void Restore(IEnumerable<TargetPalSnapshot> snapshots)
+    {
+        ArgumentNullException.ThrowIfNull(snapshots);
+
+        _syncing = true;
+        try
+        {
+            SetSelected(null);
+            Targets.Clear();
+            foreach (var snapshot in snapshots)
+            {
+                if (snapshot is null || !snapshot.HasSpecies || Targets.Any(card => card.Id == snapshot.Id))
+                    continue;
+
+                var card = new SavedTargetPalViewModel(snapshot.Id, Delete);
+                card.ApplySnapshot(snapshot);
+                Targets.Add(card);
+            }
+        }
+        finally
+        {
+            _syncing = false;
+        }
+
+        OnPropertyChanged(nameof(HasTargets));
+    }
+
+    private void NotifyCards() => CardsChanged?.Invoke(this, EventArgs.Empty);
 
     [ObservableProperty]
     public partial SavedTargetPalViewModel? SelectedTarget { get; set; }
@@ -100,6 +140,7 @@ public sealed partial class TargetPalListViewModel : ViewModelBase
         var wasSelected = ReferenceEquals(SelectedTarget, card);
         Targets.RemoveAt(index);
         OnPropertyChanged(nameof(HasTargets));
+        NotifyCards();
 
         if (!wasSelected)
             return;
@@ -138,7 +179,10 @@ public sealed partial class TargetPalListViewModel : ViewModelBase
         if (SelectedTarget is null)
             AddFromEditor();
         else
+        {
             SelectedTarget.ApplySnapshot(_target.CaptureSnapshot(SelectedTarget.Id));
+            NotifyCards();
+        }
     }
 
     partial void OnSelectedTargetChanged(SavedTargetPalViewModel? value)
@@ -169,6 +213,7 @@ public sealed partial class TargetPalListViewModel : ViewModelBase
         if (SelectedTarget is not null)
         {
             SelectedTarget.ApplySnapshot(_target.CaptureSnapshot(SelectedTarget.Id));
+            NotifyCards();
             return;
         }
 
@@ -211,6 +256,7 @@ public sealed partial class TargetPalListViewModel : ViewModelBase
         Targets.Add(card);
         OnPropertyChanged(nameof(HasTargets));
         SetSelected(card);
+        NotifyCards();
     }
 
     private void LoadCard(SavedTargetPalViewModel card)
@@ -235,6 +281,7 @@ public sealed partial class TargetPalListViewModel : ViewModelBase
 
         SelectedTarget.ApplySnapshot(_target.CaptureSnapshot(SelectedTarget.Id));
         SelectedTarget.Session = _solve.CaptureSession();
+        NotifyCards();
     }
 
     private void SetSelected(SavedTargetPalViewModel? card)

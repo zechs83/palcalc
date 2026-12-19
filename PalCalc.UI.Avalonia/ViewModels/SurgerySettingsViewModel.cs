@@ -38,7 +38,7 @@ public partial class SurgerySettingsViewModel : ViewModelBase
         Help =
             "Gender Reversers let a pal count as the other gender. " +
             $"Max gold is the most a path may spend at the surgery table ({SurgeryPassiveDefaults.MinGoldCost.ToString(CultureInfo.InvariantCulture)} to {SurgeryPassiveDefaults.MaxGoldCost.ToString("N0", CultureInfo.InvariantCulture)}). " +
-            "0 blocks paid surgery. Skip Surgery Search applies those passives only after the search, which is faster and can miss a parent that already has one. " +
+            "0 blocks paid surgery. Simplify Surgery Search applies those passives only after the search, which is faster and can miss a parent that already has one. " +
             "Disposable implants start turned off.";
 
         MaxGoldCostText = "0";

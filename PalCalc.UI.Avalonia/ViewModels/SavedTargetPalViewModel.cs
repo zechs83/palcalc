@@ -32,8 +32,8 @@ public sealed partial class SavedTargetPalViewModel : ViewModelBase
     public IRelayCommand DeleteCommand { get; }
 
     /// <summary>
-    /// Last specifier captured from the Target form. PR #10 can write the
-    /// InternalName fields without walking the live editor.
+    /// Last specifier captured from the Target form. RememberedSettings saves
+    /// its InternalName fields to <c>data/targets.json</c>.
     /// </summary>
     public TargetPalSnapshot Snapshot { get; private set; }
 

@@ -12,7 +12,7 @@ namespace PalCalc.UI.Avalonia.ViewModels;
 /// binds those same objects and draws the selected path.
 /// Filters, Target, Solve, and Breeding tree stay hidden until a save loads, so
 /// a new window only offers Load save. Each stepped tab can jump forward with
-/// Next once that step is ready. Target Pals is the in-session list the
+/// Next once that step is ready. Target Pals is the saved list the
 /// Breeding tree sidebar shows.
 /// </summary>
 public sealed partial class MainWindowViewModel : ViewModelBase
@@ -70,8 +70,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     public BreedingTreeViewModel BreedingTree { get; }
 
     /// <summary>
-    /// Saved-in-session Target Pals. The Breeding tree left sidebar binds this
-    /// list; Target and Solve stay the shared editors those cards load into.
+    /// The dashboard's Target Pals list, saved between sessions. The editor
+    /// itself (what the Target tab shows) is never saved, so each launch starts
+    /// with an empty target and no card selected. Target and Solve stay the
+    /// shared editors those cards load into.
     /// </summary>
     public TargetPalListViewModel TargetPals { get; }
 
@@ -108,7 +110,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     public partial bool ShowNextFromSolve { get; private set; }
 
     /// <summary>
-    /// One Next button sits on the tab bar. Hidden only on Breeding tree.
+    /// One Next button sits on the tab bar. On Solve it is only a red status
+    /// until paths exist, then it hides. Hidden on Breeding Dashboard &amp; Tree.
     /// </summary>
     [ObservableProperty]
     public partial bool ShowNextButton { get; private set; }
@@ -137,6 +140,91 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             return;
 
         SelectedTabIndex = BreedingTreeTab;
+    }
+
+    /// <summary>
+    /// Runs once at launch, after remembered settings are restored. With "Start here
+    /// next time" checked and a remembered save, it loads that save and opens the
+    /// dashboard. A failed load stays on Load save, which shows the error.
+    /// </summary>
+    public async Task StartAsync()
+    {
+        if (!LoadSave.StartOnDashboard || string.IsNullOrWhiteSpace(LoadSave.SavePath))
+            return;
+        if (!LoadSave.LoadCommand.CanExecute(null))
+            return;
+
+        await LoadSave.LoadCommand.ExecuteAsync(null);
+        if (LoadSave.HasSave)
+            ShowBreedingTree();
+    }
+
+    /// <summary>
+    /// Asks the user to confirm a reset. The window sets this to show a dialog; it
+    /// returns true only when the user chose to reset. Left null, nothing resets.
+    /// </summary>
+    public Func<Task<bool>>? ConfirmResetAsync { get; set; }
+
+    public const string ResetConfirmTitle = "Reset all settings?";
+
+    public const string ResetConfirmMessage =
+        "This puts Game Settings, the solver and surgery settings, Filters (containers, allowed Pals, and guild and player checks), and Start here next time back to their defaults.\n\n" +
+        "Your Target Pals, their breeding paths, and your recent saves are kept.";
+
+    /// <summary>The reset button shows on Breeding Dashboard &amp; Tree, where Next would be.</summary>
+    [ObservableProperty]
+    public partial bool ShowResetSettings { get; private set; }
+
+    /// <summary>
+    /// Top-right button on the dashboard. Asks first; does nothing unless the user confirms.
+    /// Unavailable while a search runs, because the settings are locked then.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanResetAllSettings))]
+    private async Task ResetAllSettingsAsync()
+    {
+        if (ConfirmResetAsync is null || !await ConfirmResetAsync())
+            return;
+
+        ResetSettingsToDefaults();
+    }
+
+    private bool CanResetAllSettings() => !Solve.IsRunning;
+
+    /// <summary>
+    /// Puts every setting back to a new window's defaults. Target Pals, their solves,
+    /// the Target editor, the loaded save, and the recent-saves list are not touched.
+    /// The settings file is rewritten through the usual change events.
+    /// </summary>
+    public void ResetSettingsToDefaults()
+    {
+        var gameDefaults = new GameSettingsViewModel();
+        var game = LoadSave.GameSettings;
+        game.BreedingTimeSecondsText = gameDefaults.BreedingTimeSecondsText;
+        game.MassiveEggIncubationMinutesText = gameDefaults.MassiveEggIncubationMinutesText;
+        game.MultipleBreedingFarms = gameDefaults.MultipleBreedingFarms;
+        game.PalboxTabWidthText = gameDefaults.PalboxTabWidthText;
+        game.PalboxTabHeightText = gameDefaults.PalboxTabHeightText;
+
+        var solverDefaults = new SolverSettingsViewModel();
+        var solver = Solve.Settings;
+        // Solver steps first: lowering breeding steps never bumps it, so the default sticks.
+        solver.MaxSolverIterationsText = solverDefaults.MaxSolverIterationsText;
+        solver.MaxBreedingStepsText = solverDefaults.MaxBreedingStepsText;
+        solver.MaxWildPalsText = solverDefaults.MaxWildPalsText;
+        solver.MaxThreadsText = solverDefaults.MaxThreadsText;
+        solver.MaxEffortDaysText = solverDefaults.MaxEffortDaysText;
+        solver.MaxInputIrrelevantPassivesText = solverDefaults.MaxInputIrrelevantPassivesText;
+        solver.MaxBredIrrelevantPassivesText = solverDefaults.MaxBredIrrelevantPassivesText;
+        solver.AllowSpecialCakesForPassives = solverDefaults.AllowSpecialCakesForPassives;
+
+        var surgery = Solve.Surgery;
+        surgery.UseGenderReversers = false;
+        surgery.SkipSurgerySearch = false;
+        surgery.MaxGoldCostText = "0";
+        surgery.ResetToDefaultsCommand.Execute(null);
+
+        Filters.ResetToDefaults();
+        LoadSave.StartOnDashboard = false;
     }
 
     [RelayCommand]
@@ -195,7 +283,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             LoadSaveTab => FiltersTab,
             FiltersTab => TargetTab,
             TargetTab => SolveTab,
-            SolveTab => BreedingTreeTab,
             _ => SelectedTabIndex,
         };
     }
@@ -239,6 +326,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         {
             RefreshNextButtons();
         }
+
+        if (args.PropertyName is nameof(SolverResultsViewModel.IsRunning))
+            ResetAllSettingsCommand.NotifyCanExecuteChanged();
     }
 
     partial void OnSelectedTabIndexChanged(int value)
@@ -260,7 +350,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     private void RefreshNextChrome()
     {
-        if (SelectedTabIndex == BreedingTreeTab)
+        // Solve only shows the red status until paths exist. After that its own green
+        // View in Breeding Dashboard & Tree button under the steps is the way forward,
+        // so there is no green Next there. The dashboard is the last tab.
+        ShowResetSettings = HasLoadedSave && SelectedTabIndex == BreedingTreeTab;
+        if (SelectedTabIndex == BreedingTreeTab || (SelectedTabIndex == SolveTab && ShowNextFromSolve))
         {
             ShowNextButton = false;
             NextButtonReady = false;
@@ -278,7 +372,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             TargetTab when ShowNextFromTarget => (true, "Next: Solve"),
             TargetTab when Target.HasSpecies && Target.HasValidationMessage => (false, "Fix Target Settings"),
             TargetTab => (false, "Choose a Target Pal"),
-            SolveTab when ShowNextFromSolve => (true, "Next: Breeding tree"),
             SolveTab when Solve.IsRunning => (false, "Solver Running"),
             SolveTab => (false, "Run Solver First"),
             _ => (false, ""),

@@ -24,11 +24,14 @@
 
     <!-- Tabs keep each screen full width. 1600×900 is the size we lay the window
          out for; 900×600 is as small as the text still fits. Filters, Target, Solve,
-         and Breeding tree stay hidden until a save loads. SelectedIndex is on the
+         and Breeding Dashboard & Tree stay hidden until a save loads. SelectedIndex is on the
          view model so a failed load can put the window back on Load save instead of
          a tab that vanished. One Next button sits on the tab bar and does not shift
          the tabs. It is green when the step is ready and red with a status label
-         when it is not. Breeding tree is the last step, so Next hides there. -->
+         when it is not. On Solve it is only a red status (Run Solver First or
+         Solver Running) and hides once paths exist, because the green button under
+         Breeding steps opens the dashboard. It hides on Breeding Dashboard & Tree,
+         where Reset All Settings to Default takes the same spot. -->
     <Grid>
         <TabControl Margin="16,12,16,16" SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}">
             <TabItem Header="Load save">
@@ -45,10 +48,21 @@
             </TabItem>
             <!-- All-in-one workspace: full-height Target Pals sidebar, compact solver bar
                  over the tree, and the Target / Source / Results sidebar. -->
-            <TabItem Header="Breeding tree" IsVisible="{Binding HasLoadedSave}">
+            <TabItem Header="Breeding Dashboard &amp; Tree" IsVisible="{Binding HasLoadedSave}">
                 <views:BreedingTreeView DataContext="{Binding BreedingTree}"/>
             </TabItem>
         </TabControl>
+
+        <!-- Same spot and size as Next, which is hidden on the dashboard. -->
+        <Button Classes="resetSettings"
+                Content="Reset All Settings to Default"
+                Command="{Binding ResetAllSettingsCommand}"
+                IsVisible="{Binding ShowResetSettings}"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Top"
+                Margin="0,14,20,0"
+                ToolTip.Tip="Put every setting back to its default after you confirm. Target Pals and their breeding paths are kept."
+                AutomationProperties.Name="Reset All Settings to Default"/>
 
         <Button Classes.nextTabReady="{Binding NextButtonReady}"
                 Classes.nextTabBlocked="{Binding !NextButtonReady}"
