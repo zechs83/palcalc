@@ -16,6 +16,7 @@ public partial class TargetSelectionViewModel : ViewModelBase
     private readonly PalDB _db;
     private readonly List<PalSpeciesOption> _species;
     private readonly List<PassiveSkillOption> _passives;
+    private readonly List<AttackSkillOption> _attacks;
     private FiltersViewModel? _filters;
     private SurgerySettingsViewModel? _surgery;
     private SolverSettingsViewModel? _settings;
@@ -59,6 +60,19 @@ public partial class TargetSelectionViewModel : ViewModelBase
             OptionalSlots.Add(new PassiveSlotViewModel(_passives, required: false, OnSlotChanged));
         }
 
+        // Only attacks that breeding can pass down, as in the original app.
+        IEnumerable<ActiveSkill> attacks = db.ActiveSkills == null ? [] : db.ActiveSkills;
+        _attacks = attacks
+            .Where(skill => skill is { CanInherit: true })
+            .Select(skill => new AttackSkillOption(skill))
+            .OrderBy(skill => skill.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(skill => skill.Skill.InternalName, StringComparer.Ordinal)
+            .ToList();
+        for (var i = 0; i < PalSpecifier.MaxRequiredAttacks; i++)
+            AttackSlots.Add(new AttackSlotViewModel(_attacks, OnAttackSlotChanged));
+
+        Presets = new PassivePresetListViewModel(this);
+
         SelectedGender = GenderChoice.Any;
         RefreshSpecies();
         RefreshPassives();
@@ -81,6 +95,48 @@ public partial class TargetSelectionViewModel : ViewModelBase
     public ObservableCollection<PassiveSlotViewModel> RequiredSlots { get; } = [];
 
     public ObservableCollection<PassiveSlotViewModel> OptionalSlots { get; } = [];
+
+    /// <summary>The Presets menu beside the passive tabs. The list itself is saved; the editor is not.</summary>
+    public PassivePresetListViewModel Presets { get; }
+
+    /// <summary>The Required slots' passives, in slot order, without blanks.</summary>
+    public IReadOnlyList<PassiveSkill> CurrentRequiredPassives =>
+        RequiredSlots.Select(slot => slot.Skill).OfType<PassiveSkill>().ToList();
+
+    /// <summary>The Optional slots' passives, in slot order, without blanks.</summary>
+    public IReadOnlyList<PassiveSkill> CurrentOptionalPassives =>
+        OptionalSlots.Select(slot => slot.Skill).OfType<PassiveSkill>().ToList();
+
+    /// <summary>
+    /// Replaces the Required and Optional passives, as applying a preset does.
+    /// Species, gender, IVs, and attacks are left alone. A passive in both lists
+    /// stays required only.
+    /// </summary>
+    public void ApplyPassives(IEnumerable<PassiveSkill> required, IEnumerable<PassiveSkill> optional)
+    {
+        var requiredList = required.Where(skill => skill is not null).Distinct().ToList();
+        var optionalList = optional.Where(skill => skill is not null && !requiredList.Contains(skill)).Distinct().ToList();
+
+        ClearSlotsQuietly();
+        FillSlots(RequiredSlots, requiredList);
+        FillSlots(OptionalSlots, optionalList);
+        RebuildSelectedFromSlots();
+        PassiveMessage = "";
+        RefreshPassiveFlags();
+        Recompute();
+    }
+
+    public IReadOnlyList<AttackSkillOption> AllAttacks => _attacks;
+
+    /// <summary>Six Attack Skills pickers. Every attack chosen must be on the result.</summary>
+    public ObservableCollection<AttackSlotViewModel> AttackSlots { get; } = [];
+
+    /// <summary>The attacks in the slots, in slot order, without blanks.</summary>
+    public IReadOnlyList<ActiveSkill> SelectedAttacks =>
+        AttackSlots.Select(slot => slot.Skill).OfType<ActiveSkill>().ToList();
+
+    public string AttackHelp =>
+        $"Up to {PalSpecifier.MaxRequiredAttacks}. Every attack chosen here must be on the bred pal. Only attacks that can be passed down by breeding are listed.";
 
     /// <summary>
     /// Lets the form warn when a chosen passive is not on an included source pal,
@@ -116,6 +172,8 @@ public partial class TargetSelectionViewModel : ViewModelBase
         if (_passives is null)
             return;
 
+        RefreshAttackAvailability();
+
         var available = CollectAvailablePassives();
         foreach (var option in _passives)
         {
@@ -124,6 +182,61 @@ public partial class TargetSelectionViewModel : ViewModelBase
                 ok,
                 ok ? "" : "This passive is not on any included source pal, allowed wild pal, or surgery option.");
         }
+    }
+
+    private void RefreshAttackAvailability()
+    {
+        if (_attacks is null)
+            return;
+
+        var available = CollectAvailableAttacks();
+        foreach (var option in _attacks)
+        {
+            var ok = available is null || available.Contains(option.Skill.InternalName ?? "");
+            option.RefreshAvailability(
+                ok,
+                ok ? "" : "No included source pal or allowed wild pal knows or can learn this attack.");
+        }
+    }
+
+    /// <summary>
+    /// Attacks an included source pal has or can learn by leveling, plus the attacks
+    /// allowed wild pals learn, when wild pals are allowed. Null before a save loads,
+    /// so the Target tab does not paint warnings on an empty window.
+    /// </summary>
+    private HashSet<string>? CollectAvailableAttacks()
+    {
+        if (_filters is null || !_filters.HasSave)
+            return null;
+
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void Add(ActiveSkill? skill)
+        {
+            if (!string.IsNullOrWhiteSpace(skill?.InternalName))
+                names.Add(skill.InternalName);
+        }
+
+        foreach (var pal in _filters.SourcePals)
+        {
+            foreach (var skill in pal.ActiveSkills ?? [])
+                Add(skill);
+            foreach (var (skill, _) in pal.Pal?.AttackLeveling(_db) ?? [])
+                Add(skill);
+        }
+
+        var wildAllowed = _settings is not null
+            && _settings.TryReadLimits(out var limits, out _)
+            && limits.MaxWildPals > 0;
+        if (wildAllowed)
+        {
+            foreach (var pal in _filters.WildPals.AllowedPals)
+            {
+                foreach (var (skill, _) in pal.AttackLeveling(_db))
+                    Add(skill);
+            }
+        }
+
+        return names;
     }
 
     public int PassiveSlotCount => GameConstants.MaxTotalPassives;
@@ -170,6 +283,12 @@ public partial class TargetSelectionViewModel : ViewModelBase
 
     [ObservableProperty]
     public partial string PassiveMessage { get; private set; } = "";
+
+    /// <summary>Shown under the Attack Skills slots, for example when an attack is picked twice.</summary>
+    [ObservableProperty]
+    public partial string AttackMessage { get; private set; } = "";
+
+    public bool HasAttackMessage => AttackMessage.Length > 0;
 
     [ObservableProperty]
     public partial string SelectedPassiveLabel { get; private set; } = "";
@@ -254,6 +373,8 @@ public partial class TargetSelectionViewModel : ViewModelBase
             OptionalPassives = optional,
             RequiredPassiveInternalNames = required.Select(skill => skill.InternalName ?? "").ToList(),
             OptionalPassiveInternalNames = optional.Select(skill => skill.InternalName ?? "").ToList(),
+            RequiredAttacks = SelectedAttacks,
+            RequiredAttackInternalNames = SelectedAttacks.Select(skill => skill.InternalName ?? "").ToList(),
             IvHp = _hp,
             IvAttack = _attack,
             IvDefense = _defense,
@@ -283,6 +404,8 @@ public partial class TargetSelectionViewModel : ViewModelBase
             ClearSlotsQuietly();
             FillSlots(RequiredSlots, snapshot.RequiredPassives);
             FillSlots(OptionalSlots, snapshot.OptionalPassives);
+            AttackMessage = "";
+            FillAttackSlots(snapshot.RequiredAttacks);
             RebuildSelectedFromSlots();
             RefreshPassiveFlags();
             SelectedSpecies = FindSpecies(snapshot);
@@ -313,8 +436,8 @@ public partial class TargetSelectionViewModel : ViewModelBase
             RequiredGender = SelectedGender.Value,
             RequiredPassives = SelectedPassives.Where(row => row.IsRequired).Select(row => row.Skill).ToList(),
             OptionalPassives = SelectedPassives.Where(row => !row.IsRequired).Select(row => row.Skill).ToList(),
-            // Attacks aren't chosen here. An empty list means the solver won't require any.
-            RequiredAttacks = [],
+            // Empty means the solver won't require any attacks.
+            RequiredAttacks = SelectedAttacks.ToList(),
             // PalSpecifier treats 0 as "no minimum", which is our empty box and an entered 0.
             IV_HP = _hp,
             IV_Attack = _attack,
@@ -428,6 +551,8 @@ public partial class TargetSelectionViewModel : ViewModelBase
         ClearSlotsQuietly();
         RebuildSelectedFromSlots();
         PassiveMessage = "";
+        AttackMessage = "";
+        FillAttackSlots([]);
         RefreshPassiveFlags();
         SelectedSpecies = null;
         Recompute();
@@ -537,6 +662,46 @@ public partial class TargetSelectionViewModel : ViewModelBase
 
     partial void OnPassiveMessageChanged(string value) =>
         HasPassiveMessage = !string.IsNullOrEmpty(value);
+
+    partial void OnAttackMessageChanged(string value) => OnPropertyChanged(nameof(HasAttackMessage));
+
+    [RelayCommand]
+    private void ClearAttacks()
+    {
+        if (SelectedAttacks.Count == 0)
+            return;
+
+        AttackMessage = "";
+        FillAttackSlots([]);
+        Recompute();
+    }
+
+    private void OnAttackSlotChanged(AttackSlotViewModel slot)
+    {
+        if (_applying)
+            return;
+
+        if (slot.Selected is not null
+            && AttackSlots.Any(other =>
+                !ReferenceEquals(other, slot)
+                && other.Skill is not null
+                && other.Skill.Equals(slot.Selected.Skill)))
+        {
+            AttackMessage = $"{slot.Selected.Name} is already on this target.";
+            slot.SetSkillQuietly(null);
+            return;
+        }
+
+        AttackMessage = "";
+        Recompute();
+    }
+
+    private void FillAttackSlots(IEnumerable<ActiveSkill> skills)
+    {
+        var list = skills.Take(AttackSlots.Count).ToList();
+        for (var i = 0; i < AttackSlots.Count; i++)
+            AttackSlots[i].SetSkillQuietly(i < list.Count ? list[i] : null);
+    }
 
     private void AddFromList(PassiveSkillOption option) => TryAddPassive(option.Skill);
 
@@ -836,7 +1001,10 @@ public partial class TargetSelectionViewModel : ViewModelBase
             ? DescribeIvs(_hp, _attack, _defense)
             : "Minimum IVs need a whole number from 0 to 100.";
 
-        return $"Looking for {who} {passives}. {ivs}";
+        var attacks = SelectedAttacks.Select(AttackName).ToList();
+        var attackText = attacks.Count == 0 ? "" : $" It must know {JoinNames(attacks)}.";
+
+        return $"Looking for {who} {passives}. {ivs}{attackText}";
     }
 
     private string DescribeSpecifier()
@@ -853,9 +1021,12 @@ public partial class TargetSelectionViewModel : ViewModelBase
             $"Minimum HP: {IvDetail(_hp)}",
             $"Minimum Attack: {IvDetail(_attack)}",
             $"Minimum Defense: {IvDetail(_defense)}",
-            "Attacks: none",
+            $"Attacks: {(SelectedAttacks.Count == 0 ? "none" : string.Join(", ", SelectedAttacks.Select(AttackName)))}",
         ]);
     }
+
+    private static string AttackName(ActiveSkill skill) =>
+        string.IsNullOrWhiteSpace(skill.Name) ? skill.InternalName ?? "" : skill.Name;
 
     private static string SpeciesLabel(PalSpeciesOption species) =>
         species.Dex.Length == 0 ? species.Name : $"{species.Name} (#{species.Dex})";

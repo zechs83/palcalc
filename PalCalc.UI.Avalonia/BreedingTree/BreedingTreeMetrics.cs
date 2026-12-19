@@ -27,7 +27,8 @@ public static class BreedingTreeMetrics
         string locationText,
         string detailText,
         int passiveCount,
-        bool showIvs)
+        bool showIvs,
+        string attacksText = "")
     {
         // Portrait row is 52. The text beside it can be taller once the owner,
         // location, and attempt lines are all present.
@@ -47,6 +48,9 @@ public static class BreedingTreeMetrics
             var rows = (passiveCount + 1) / 2;
             height += 8 + rows * 24;
         }
+
+        if (attacksText.Length > 0)
+            height += 6 + WrappedLines(attacksText, 44) * 16;
 
         // Padding and the 2px border, plus slack so a wrapped line cannot clip.
         return height + 18;

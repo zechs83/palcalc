@@ -321,7 +321,8 @@ public partial class BreedingTreeViewModel : ViewModelBase
             _database,
             spec?.RequiredPassives,
             spec?.OptionalPassives,
-            ownerNames: _loadSave.OwnerNames);
+            ownerNames: _loadSave.OwnerNames,
+            requiredAttacks: spec?.RequiredAttacks);
 
         Nodes = layout.Nodes;
         Edges = layout.Edges;

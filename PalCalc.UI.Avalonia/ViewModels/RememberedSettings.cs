@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Avalonia.Threading;
 using PalCalc.Model;
+using PalCalc.Solver;
 using PalCalc.UI.Avalonia.Services;
 
 namespace PalCalc.UI.Avalonia.ViewModels;
@@ -8,7 +9,8 @@ namespace PalCalc.UI.Avalonia.ViewModels;
 /// <summary>
 /// Copies settings between the shared view models and the files in <c>data/</c>:
 /// <c>settings.json</c> for settings, filters, recent saves, and Start here next
-/// time, and <c>targets.json</c> for the dashboard's Target Pals list. The Target
+/// time, <c>targets.json</c> for the dashboard's Target Pals list, and
+/// <c>presets.json</c> for the Passive Skill Presets. The Target
 /// editor itself is never saved and no card is selected at launch, so the Target
 /// tab starts empty every time.
 /// </summary>
@@ -57,6 +59,7 @@ public sealed class RememberedSettings
         {
             Apply(_store.LoadSettings());
             Apply(_store.LoadTargets());
+            Apply(_store.LoadPresets());
         }
         finally
         {
@@ -153,6 +156,10 @@ public sealed class RememberedSettings
                 Gender = snapshot.Gender.ToString(),
                 RequiredPassives = NamesOf(snapshot.RequiredPassiveInternalNames, snapshot.RequiredPassives),
                 OptionalPassives = NamesOf(snapshot.OptionalPassiveInternalNames, snapshot.OptionalPassives),
+                RequiredAttacks = snapshot.RequiredAttacks
+                    .Select(skill => skill.InternalName ?? "")
+                    .Where(name => name.Length > 0)
+                    .ToList(),
                 IvHp = snapshot.IvHp,
                 IvAttack = snapshot.IvAttack,
                 IvDefense = snapshot.IvDefense,
@@ -246,6 +253,7 @@ public sealed class RememberedSettings
 
         var required = Passives(record.RequiredPassives);
         var optional = Passives(record.OptionalPassives).Where(skill => !required.Contains(skill)).ToList();
+        var attacks = Attacks(record.RequiredAttacks);
         var gender = Enum.TryParse<PalGender>(record.Gender, ignoreCase: true, out var parsed)
             && parsed is PalGender.MALE or PalGender.FEMALE or PalGender.WILDCARD
             ? parsed
@@ -261,6 +269,8 @@ public sealed class RememberedSettings
             OptionalPassives = optional,
             RequiredPassiveInternalNames = required.Select(skill => skill.InternalName ?? "").ToList(),
             OptionalPassiveInternalNames = optional.Select(skill => skill.InternalName ?? "").ToList(),
+            RequiredAttacks = attacks,
+            RequiredAttackInternalNames = attacks.Select(skill => skill.InternalName ?? "").ToList(),
             IvHp = Math.Clamp(record.IvHp, 0, 100),
             IvAttack = Math.Clamp(record.IvAttack, 0, 100),
             IvDefense = Math.Clamp(record.IvDefense, 0, 100),
@@ -275,6 +285,17 @@ public sealed class RememberedSettings
             .Select(skill => skill!)
             .Distinct()
             .Take(4)
+            .ToList();
+
+    // Unknown or non-inheritable attacks are skipped, like unknown passives.
+    private List<ActiveSkill> Attacks(IEnumerable<string>? names) =>
+        (names ?? [])
+            .Select(name => (_db.ActiveSkills ?? []).FirstOrDefault(skill =>
+                skill.CanInherit && string.Equals(skill.InternalName, name, StringComparison.OrdinalIgnoreCase)))
+            .Where(skill => skill is not null)
+            .Select(skill => skill!)
+            .Distinct()
+            .Take(PalSpecifier.MaxRequiredAttacks)
             .ToList();
 
     private static List<string> NamesOf(IReadOnlyList<string> names, IReadOnlyList<PassiveSkill> skills)
@@ -298,7 +319,31 @@ public sealed class RememberedSettings
         _window.Filters.SettingsChanged += (_, _) => MarkSettings();
         _window.LoadSave.PropertyChanged += OnLoadSaveChanged;
         _window.TargetPals.CardsChanged += (_, _) => MarkTargets();
+        // Presets change only on an explicit menu action, so they're written right away.
+        _window.Target.Presets.PresetsChanged += (_, _) => _store.SavePresets(CapturePresets());
     }
+
+    /// <summary>The Passive Skill Presets as they stand now, in file form.</summary>
+    public PassivePresetsFile CapturePresets() => new()
+    {
+        Presets = _window.Target.Presets.Presets
+            .Select(preset => new PassivePresetRecord
+            {
+                Name = preset.Name,
+                RequiredPassives = preset.Required.Select(skill => skill.InternalName ?? "").Where(name => name.Length > 0).ToList(),
+                OptionalPassives = preset.Optional.Select(skill => skill.InternalName ?? "").Where(name => name.Length > 0).ToList(),
+            })
+            .ToList(),
+    };
+
+    // Unknown passives are skipped and the rest of the preset is kept.
+    private void Apply(PassivePresetsFile file) =>
+        _window.Target.Presets.Restore((file.Presets ?? [])
+            .Where(record => record is not null)
+            .Select(record => (
+                record.Name ?? "",
+                (IReadOnlyList<PassiveSkill>)Passives(record.RequiredPassives),
+                (IReadOnlyList<PassiveSkill>)Passives(record.OptionalPassives))));
 
     private void MarkSettings()
     {
