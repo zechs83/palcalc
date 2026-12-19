@@ -9,7 +9,7 @@ namespace PalCalc.Solver.Rust;
 /// <summary>
 /// Runs a search in the Rust solver. Used like the C# <see cref="BreedingSolver"/>: same
 /// request, same <see cref="SolverStateController"/> for Pause/Cancel, same progress events.
-/// Phase 2: finds only Pals the save already has (0-step paths); breeding comes in Phase 3.
+/// So far it finds only Pals the save already has (0-step paths); breeding comes later in Phase 3.
 /// </summary>
 public sealed class RustBreedingSolver
 {
@@ -50,7 +50,7 @@ public sealed class RustBreedingSolver
         if (!reply.IsSuccess)
             throw new RustSolverException(reply.Error!);
 
-        return RustResultReader.Read(reply.Json!, request);
+        return RustResultReader.Read(reply.Json!, request, data);
     }
 
     private sealed class CallState(RustBreedingSolver solver, SolverStateController controller)
