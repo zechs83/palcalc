@@ -41,10 +41,7 @@ internal static class SolveRequestWriter
 
             json.WriteStartObject("settings");
             json.WriteStartObject("gameSettings");
-            json.WriteNumber("breedingTimeSeconds", settings.GameSettings.BreedingTime.TotalSeconds);
-            json.WriteBoolean("multipleBreedingFarms", settings.GameSettings.MultipleBreedingFarms);
-            json.WriteNumber("massiveEggIncubationTimeSeconds", settings.GameSettings.MassiveEggIncubationTime.TotalSeconds);
-            json.WriteBoolean("multipleIncubators", settings.GameSettings.MultipleIncubators);
+            WriteGameSettings(json, settings.GameSettings);
             json.WriteEndObject();
             json.WriteNumber("maxBreedingSteps", settings.MaxBreedingSteps);
             json.WriteNumber("maxSolverIterations", settings.MaxSolverIterations);
@@ -99,6 +96,15 @@ internal static class SolveRequestWriter
         }
 
         return buffer.WrittenSpan.ToArray();
+    }
+
+    /// <summary>Times as ticks, so Rust gets them exactly. Also used by the math checks.</summary>
+    internal static void WriteGameSettings(Utf8JsonWriter json, GameSettings settings)
+    {
+        json.WriteNumber("breedingTimeTicks", settings.BreedingTime.Ticks);
+        json.WriteBoolean("multipleBreedingFarms", settings.MultipleBreedingFarms);
+        json.WriteNumber("massiveEggIncubationTimeTicks", settings.MassiveEggIncubationTime.Ticks);
+        json.WriteBoolean("multipleIncubators", settings.MultipleIncubators);
     }
 
     private static void WritePals(Utf8JsonWriter json, string name, IEnumerable<Pal> pals, RustGameData data)

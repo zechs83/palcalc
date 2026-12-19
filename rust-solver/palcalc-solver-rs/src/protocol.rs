@@ -5,6 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::ticks::Ticks;
+
 /// Same meaning as C# `PalGender`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -68,14 +70,25 @@ pub struct Settings {
     pub train_pals: bool,
 }
 
-/// C# `GameSettings`: the timers that turn a path into hours.
-#[derive(Debug, Deserialize)]
+/// C# `GameSettings`: the timers that turn a path into hours. Times are .NET ticks
+/// (100 ns) so they arrive exactly as C# holds them.
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GameSettings {
-    pub breeding_time_seconds: f64,
+    pub breeding_time_ticks: i64,
     pub multiple_breeding_farms: bool,
-    pub massive_egg_incubation_time_seconds: f64,
+    pub massive_egg_incubation_time_ticks: i64,
     pub multiple_incubators: bool,
+}
+
+impl GameSettings {
+    pub fn breeding_time(&self) -> Ticks {
+        Ticks(self.breeding_time_ticks)
+    }
+
+    pub fn massive_egg_incubation_time(&self) -> Ticks {
+        Ticks(self.massive_egg_incubation_time_ticks)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

@@ -305,7 +305,7 @@ public sealed class RustBreedingSolverTests
     [TestMethod]
     public void BadGameDataIsAReadableError()
     {
-        var reply = RustSolverLibrary.LoadGameData("""{"pals":[],"passives":[],"attacks":[],"breeding":[]}"""u8);
+        var reply = RustSolverLibrary.LoadGameData("""{"mechanics":{"ivInheritanceWeights":[1,1,1],"passiveInheritanceWeights":[],"passiveRandomWeights":[]},"pals":[],"passives":[],"attacks":[],"breeding":[]}"""u8);
         Assert.IsFalse(reply.IsSuccess);
         StringAssert.Contains(reply.Error, "no Pals");
     }
