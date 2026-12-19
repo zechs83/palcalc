@@ -5,10 +5,11 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::candidates::{AttackProfile, Candidate, IvValue, OwnedCandidate, Training};
 use crate::ticks::Ticks;
 
 /// Same meaning as C# `PalGender`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Gender {
     Male,
@@ -46,8 +47,8 @@ pub struct Target {
     pub iv_defense: i32,
 }
 
-/// C# `BreedingSolverSettings`. Phase 2 reads only what owned-Pal matching needs;
-/// the breeding search ported in Phase 3 reads the rest.
+/// C# `BreedingSolverSettings`. Owned-Pal matching and the starting list read some of
+/// it; the breeding search (Phase 3.3–3.5) reads the rest.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Settings {
@@ -59,7 +60,8 @@ pub struct Settings {
     pub banned_bred_pals: Vec<u32>,
     pub max_input_irrelevant_passives: i32,
     pub max_bred_irrelevant_passives: i32,
-    pub max_effort_seconds: f64,
+    /// Paths slower than this are dropped (.NET ticks).
+    pub max_effort_ticks: i64,
     /// 0 means every core.
     pub max_threads: i32,
     pub max_surgery_cost: i32,
@@ -110,10 +112,28 @@ pub struct OwnedPal {
     pub passives: Vec<Option<u32>>,
     /// Attacks it has learned beyond leveling (fruit, etc.). Unknown ones are left out.
     pub active_skills: Vec<u32>,
+    /// It has an attack the game data doesn't list. Like C#, that counts as a
+    /// non-inheritable ("no-op") attack.
+    pub has_unlisted_attack: bool,
+    /// Where it is; used to prefer the handiest of several look-alike Pals.
+    pub location: Location,
     pub level: u32,
     pub iv_hp: i32,
     pub iv_attack: i32,
     pub iv_defense: i32,
+}
+
+/// C# `LocationType`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Location {
+    PlayerParty,
+    Palbox,
+    Base,
+    ViewingCage,
+    Custom,
+    DimensionalPalStorage,
+    GlobalPalStorage,
 }
 
 #[derive(Debug, Serialize)]
@@ -123,12 +143,131 @@ pub struct SolveResponse {
     pub is_canceled: bool,
 }
 
-/// One node of a breeding path. A result is a tree of these.
-/// Phase 2 produces only `Owned`; the other kinds are documented in PROTOCOL.md and
-/// added with the breeding search.
-#[derive(Debug, Serialize)]
+/// One node of a breeding path. A result is a tree of these. `bred` and `surgery`
+/// (see PROTOCOL.md) come with the breeding search.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ResultNode {
-    /// A Pal already in the save, by index into `SolveRequest::owned_pals`.
-    Owned { owned: usize },
+    /// A Pal already in the save.
+    Owned(OwnedNode),
+    /// A male and a female copy usable as either gender.
+    #[serde(rename_all = "camelCase")]
+    CompositeOwned { male: OwnedNode, female: OwnedNode },
+    /// A wild Pal to catch.
+    #[serde(rename_all = "camelCase")]
+    Wild {
+        pal: u32,
+        random_passives: usize,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        attacks: Option<AttacksJson>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        training: Option<TrainingJson>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnedNode {
+    /// Index into `SolveRequest::owned_pals`.
+    pub owned: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attacks: Option<AttacksJson>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub training: Option<TrainingJson>,
+}
+
+/// C# `AttackProfile`; left out when attacks aren't part of the search.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AttacksJson {
+    pub noop: bool,
+    pub masks: Vec<u8>,
+}
+
+/// C# `LevelRequirements`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TrainingJson {
+    pub from: u32,
+    pub to: u32,
+}
+
+fn attacks_json(profile: AttackProfile) -> Option<AttacksJson> {
+    (profile != AttackProfile::INACTIVE).then(|| AttacksJson {
+        noop: profile.noop,
+        masks: profile.mask_list(),
+    })
+}
+
+fn training_json(training: Option<Training>) -> Option<TrainingJson> {
+    training.map(|t| TrainingJson {
+        from: t.from,
+        to: t.to,
+    })
+}
+
+pub fn owned_node(c: &OwnedCandidate) -> OwnedNode {
+    OwnedNode {
+        owned: c.owned,
+        attacks: attacks_json(c.attacks),
+        training: training_json(c.training),
+    }
+}
+
+impl From<&Candidate> for ResultNode {
+    fn from(candidate: &Candidate) -> Self {
+        match candidate {
+            Candidate::Owned(c) => ResultNode::Owned(owned_node(c)),
+            Candidate::Composite { male, female } => ResultNode::CompositeOwned {
+                male: owned_node(male),
+                female: owned_node(female),
+            },
+            Candidate::Wild(w) => ResultNode::Wild {
+                pal: w.pal,
+                random_passives: w.num_random,
+                attacks: attacks_json(w.attacks),
+                training: training_json(w.training),
+            },
+        }
+    }
+}
+
+/// Test-only view of a starting Pal (`pcs_start_candidates`): the node plus the values
+/// Rust worked out, so tests can check them against C#.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CandidateDebug {
+    pub node: ResultNode,
+    /// Catch effort in ticks (0 for owned Pals).
+    pub effort_ticks: i64,
+    /// Effective passives; `null` is a random/unwanted slot.
+    pub passives: Vec<Option<u32>>,
+    /// HP, ATK, DEF as [relevant (0/1), min, max]; for a pair, merged like C#.
+    pub ivs: [[i32; 3]; 3],
+}
+
+fn iv_json(v: IvValue) -> [i32; 3] {
+    [i32::from(v.relevant), v.min, v.max]
+}
+
+impl From<&Candidate> for CandidateDebug {
+    fn from(candidate: &Candidate) -> Self {
+        let (effort_ticks, passives, ivs) = match candidate {
+            Candidate::Owned(c) => (0, c.effective_passives.clone(), c.ivs),
+            Candidate::Composite { male, female } => (
+                0,
+                crate::candidates::composite_passives(male, female),
+                crate::candidates::composite_ivs(male, female),
+            ),
+            Candidate::Wild(w) => (
+                w.effort.0,
+                w.effective_passives(),
+                crate::candidates::IvSet::RANDOM,
+            ),
+        };
+        CandidateDebug {
+            node: candidate.into(),
+            effort_ticks,
+            passives,
+            ivs: [iv_json(ivs.hp), iv_json(ivs.attack), iv_json(ivs.defense)],
+        }
+    }
 }

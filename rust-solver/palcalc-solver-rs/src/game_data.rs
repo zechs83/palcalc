@@ -27,6 +27,9 @@ pub struct GameData {
     pub attacks: Vec<AttackData>,
     /// One row per breeding combination the game allows.
     pub breeding: Vec<BreedingRow>,
+    /// `min_breeding_steps[a][b]`: fewest breedings from Pal `a` to Pal `b`
+    /// (C# `PalBreedingDB.MinBreedingSteps`; 10000 when unreachable).
+    pub min_breeding_steps: Vec<Vec<i32>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -136,6 +139,13 @@ impl GameData {
                 check("passive", passive, passives)?;
             }
         }
+        if self.min_breeding_steps.len() != pals
+            || self.min_breeding_steps.iter().any(|row| row.len() != pals)
+        {
+            return Err(format!(
+                "The breeding-steps table must be {pals} by {pals}."
+            ));
+        }
         for row in &self.breeding {
             check("Pal", row.parent1, pals)?;
             check("Pal", row.parent2, pals)?;
@@ -200,7 +210,8 @@ pub(crate) mod tests {
           ],
           "breeding": [
             {"parent1":1,"parent1Gender":"wildcard","parent2":2,"parent2Gender":"wildcard","child":0}
-          ]
+          ],
+          "minBreedingSteps": [[0,10000,10000],[1,0,10000],[1,10000,0]]
         }"#
         .to_owned()
     }

@@ -7,22 +7,21 @@ using PalCalc.Solver.Utils;
 namespace PalCalc.Solver.Rust;
 
 /// <summary>
-/// Rebuilds the Rust solver's result tree (<c>SolveResponse</c> in protocol.rs) into the
-/// C# solver's <see cref="IPalReference"/> types, so screens can show them unchanged.
-/// Phase 2 has only "owned" nodes.
+/// Rebuilds Rust result nodes (<c>ResultNode</c> in protocol.rs, see PROTOCOL.md) into the
+/// C# solver's <see cref="IPalReference"/> types, built the same way the C# solver builds them,
+/// so screens can show them unchanged.
 /// </summary>
 internal static class RustResultReader
 {
-    public static RustSolverResult Read(string json, BreedingSolverRequest request)
+    public static RustSolverResult Read(string json, BreedingSolverRequest request, RustGameData data)
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
         var target = request.Target;
-        var owned = request.Settings.OwnedPals;
 
         var results = new List<IPalReference>();
         foreach (var node in root.GetProperty("results").EnumerateArray())
-            results.Add(ReadNode(node, target, owned, request.Settings.DB));
+            results.Add(ReadNode(node, target, request.Settings, data));
 
         return new RustSolverResult
         {
@@ -31,31 +30,34 @@ internal static class RustResultReader
         };
     }
 
-    private static IPalReference ReadNode(JsonElement node, PalSpecifier target, IReadOnlyList<PalInstance> owned, PalDB db)
+    internal static IPalReference ReadNode(JsonElement node, PalSpecifier target, BreedingSolverSettings settings, RustGameData data)
     {
         var kind = node.GetProperty("kind").GetString();
         return kind switch
         {
-            "owned" => Owned(owned[node.GetProperty("owned").GetInt32()], target, db),
+            "owned" => ReadOwned(node, target, settings),
+            "compositeOwned" => new CompositeOwnedPalReference(
+                ReadOwned(node.GetProperty("male"), target, settings),
+                ReadOwned(node.GetProperty("female"), target, settings)),
+            "wild" => ReadWild(node, settings, data),
             _ => throw new RustSolverException($"The Rust solver sent a result of an unknown kind '{kind}'."),
         };
     }
 
+    private static OwnedPalReference ReadOwned(JsonElement node, PalSpecifier target, BreedingSolverSettings settings)
+    {
+        var pal = settings.OwnedPals[node.GetProperty("owned").GetInt32()];
+        return Owned(pal, target, ReadAttacks(node), ReadTraining(node));
+    }
+
     /// <summary>
-    /// The same <see cref="OwnedPalReference"/> the C# solver builds for an owned Pal
-    /// (InitialPalBuilder.Build), minus level-up training, which Phase 3 adds.
+    /// The <see cref="OwnedPalReference"/> the C# solver builds for an owned Pal
+    /// (InitialPalBuilder.Build): wanted passives kept, others "random"; exact IVs.
     /// </summary>
-    internal static OwnedPalReference Owned(PalInstance pal, PalSpecifier target, PalDB db)
+    internal static OwnedPalReference Owned(PalInstance pal, PalSpecifier target, AttackProfile attacks, LevelRequirements? training)
     {
         static IV_Value MakeIV(int minValue, int value) =>
             new(IsRelevant: minValue != 0 && value >= minValue, Min: value, Max: value);
-
-        AttackProfile profile = AttackProfile.Inactive;
-        if (target.RequiredAttacks.Count > 0)
-        {
-            var learned = pal.AvailableActiveSkills(db).ToArray();
-            profile = new AttackProfile(learned.Any(attack => !attack.CanInherit), AttackMask(target, learned));
-        }
 
         return new OwnedPalReference(
             instance: pal,
@@ -66,19 +68,33 @@ internal static class RustResultReader
                 Attack = MakeIV(target.IV_Attack, pal.IV_Attack),
                 Defense = MakeIV(target.IV_Defense, pal.IV_Defense),
             },
-            attackProfile: profile);
+            attackProfile: attacks,
+            levelRequirements: training);
     }
 
-    /// <summary>Bit i is set when the Pal knows required attack i (C# AttackTargetContext.MaskOf).</summary>
-    private static byte AttackMask(PalSpecifier target, IEnumerable<ActiveSkill> attacks)
+    private static WildPalReference ReadWild(JsonElement node, BreedingSolverSettings settings, RustGameData data)
     {
-        byte mask = 0;
-        foreach (var attack in attacks)
-        {
-            var index = target.RequiredAttacks.IndexOf(attack);
-            if (index >= 0)
-                mask |= (byte)(1 << index);
-        }
-        return mask;
+        var pal = data.PalAt(node.GetProperty("pal").GetInt32());
+        return new WildPalReference(
+            pal,
+            pal.GuaranteedPassiveSkills(settings.DB),
+            node.GetProperty("randomPassives").GetInt32(),
+            settings.DB.BreedingMechanics,
+            ReadAttacks(node),
+            ReadTraining(node));
     }
+
+    /// <summary>Absent means attacks aren't part of the search (<see cref="AttackProfile.Inactive"/>).</summary>
+    private static AttackProfile ReadAttacks(JsonElement node)
+    {
+        if (!node.TryGetProperty("attacks", out var attacks))
+            return AttackProfile.Inactive;
+        var masks = attacks.GetProperty("masks").EnumerateArray().Select(m => m.GetByte()).ToArray();
+        return new AttackProfile(attacks.GetProperty("noop").GetBoolean(), masks);
+    }
+
+    private static LevelRequirements? ReadTraining(JsonElement node) =>
+        node.TryGetProperty("training", out var t)
+            ? new LevelRequirements(t.GetProperty("from").GetInt32(), t.GetProperty("to").GetInt32())
+            : null;
 }

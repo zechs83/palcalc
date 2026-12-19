@@ -1,14 +1,16 @@
 using System.Collections.Concurrent;
 using PalCalc.Model;
 using PalCalc.Solver.PalReference;
+using PalCalc.Solver.PalReference.Properties;
 using PalCalc.Solver.Processing;
+using PalCalc.Solver.Processing.Attacks;
 using PalCalc.Solver.ResultPruning;
 using PalCalc.Solver.Utils;
 
 namespace PalCalc.Solver.Rust.Tests;
 
 /// <summary>
-/// Phase 2: the Rust solver finds Pals the save already has. These tests check it agrees
+/// Phase 2 and later: the Rust solver finds Pals the save already has. These tests check it agrees
 /// with the C# solver's rules, and that progress, Pause, Cancel, and errors work end to end.
 /// Uses the real embedded game data and made-up owned Pals, so no save file is needed.
 /// </summary>
@@ -107,8 +109,17 @@ public sealed class RustBreedingSolverTests
         var target = request.Target;
         return request.Settings.OwnedPals
             .Where(p => p.PassiveSkills.Except(target.DesiredPassives).Count() <= request.Settings.MaxInputIrrelevantPassives)
-            .Where(p => target.IsSatisfiedBy(RustResultReader.Owned(p, target, DB)))
+            .Where(p => target.IsSatisfiedBy(RustResultReader.Owned(p, target, CSharpAttackProfile(p, target), null)))
             .ToHashSet();
+    }
+
+    /// <summary>The attack profile the C# solver gives an owned Pal (InitialPalBuilder).</summary>
+    private static AttackProfile CSharpAttackProfile(PalInstance pal, PalSpecifier target)
+    {
+        if (target.RequiredAttacks.Count == 0)
+            return AttackProfile.Inactive;
+        var learned = pal.AvailableActiveSkills(DB).ToArray();
+        return new AttackProfile(learned.Any(a => !a.CanInherit), new AttackTargetContext(target, DB).MaskOf(learned));
     }
 
     private static HashSet<PalInstance> Instances(IEnumerable<IPalReference> results) =>
@@ -305,7 +316,7 @@ public sealed class RustBreedingSolverTests
     [TestMethod]
     public void BadGameDataIsAReadableError()
     {
-        var reply = RustSolverLibrary.LoadGameData("""{"mechanics":{"ivInheritanceWeights":[1,1,1],"passiveInheritanceWeights":[],"passiveRandomWeights":[]},"pals":[],"passives":[],"attacks":[],"breeding":[]}"""u8);
+        var reply = RustSolverLibrary.LoadGameData("""{"mechanics":{"ivInheritanceWeights":[1,1,1],"passiveInheritanceWeights":[],"passiveRandomWeights":[]},"pals":[],"passives":[],"attacks":[],"breeding":[],"minBreedingSteps":[]}"""u8);
         Assert.IsFalse(reply.IsSuccess);
         StringAssert.Contains(reply.Error, "no Pals");
     }

@@ -67,6 +67,26 @@ public static partial class RustSolverLibrary
             return TakeReply(Native.pcs_check_math(ptr));
     }
 
+    /// <summary>
+    /// Test-only: the Pals Rust would start a search from (C# InitialPalBuilder), with the
+    /// values Rust worked out for each. On success the reply's JSON is <c>{"candidates":[...]}</c>.
+    /// </summary>
+    public static RustReply StartCandidates(BreedingSolverRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var data = RustGameData.For(request.Settings.DB, request.Settings.BreedingDB);
+        var text = WithNul(SolveRequestWriter.Write(request, data, TimeSpan.Zero));
+        unsafe
+        {
+            fixed (byte* ptr = text)
+            {
+                var reply = TakeReply(Native.pcs_start_candidates(ptr));
+                GC.KeepAlive(data);
+                return reply;
+            }
+        }
+    }
+
     /// <summary>Releases game data. Returns false if the handle wasn't loaded.</summary>
     public static bool UnloadGameData(ulong handle) => Native.pcs_unload_game_data(handle) != 0;
 
@@ -160,6 +180,10 @@ public static partial class RustSolverLibrary
         // Test-only. Returns a string the caller must free.
         [LibraryImport(Library)]
         internal static unsafe partial IntPtr pcs_check_math(byte* input);
+
+        // Test-only. Returns a string the caller must free.
+        [LibraryImport(Library)]
+        internal static unsafe partial IntPtr pcs_start_candidates(byte* input);
 
         // Blocks until the search ends. Returns a string the caller must free.
         [LibraryImport(Library)]

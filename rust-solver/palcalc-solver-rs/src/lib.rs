@@ -1,10 +1,10 @@
 //! Rust port of the PalCalc breeding solver, loaded by PalCalc Avalonia Edition.
 //!
 //! The original solver (C#, `PalCalc.Solver`) is by Tyler Camp, MIT License.
-//! Phase 2: game data is loaded once and kept under a handle, and `pcs_solve` runs a
-//! search with live progress and Pause/Cancel. The search itself only finds Pals the
-//! save already has; breeding is ported in Phase 3. `rust-solver/PROTOCOL.md`
-//! describes the JSON formats.
+//! Game data is loaded once and kept under a handle, and `pcs_solve` runs a search with
+//! live progress and Pause/Cancel. The search itself only finds Pals the save already
+//! has; the breeding math and starting list are ported, the breeding search comes next
+//! (Phase 3.3). `rust-solver/PROTOCOL.md` describes the JSON formats.
 //!
 //! # How C# talks to this library
 //! - Every function is `extern "C"` and named `pcs_*` (PalCalc solver).
@@ -15,6 +15,7 @@
 //!   `{"ok":false,"error":"..."}`, so a bad request never crashes the app.
 //!   A Rust panic is caught at the boundary and reported the same way.
 
+pub mod candidates;
 pub mod effort;
 pub mod game_data;
 pub mod math_check;
@@ -207,6 +208,40 @@ pub unsafe extern "C" fn pcs_check_math(input: *const c_char) -> *mut c_char {
                     Err(e) => Reply::err(e),
                 },
                 Err(e) => Reply::err(format!("The math check request isn't valid: {e}")),
+            }
+        })
+    };
+    into_c_string(reply.to_json())
+}
+
+/// Test-only: builds the Pals a search would start from (C# `InitialPalBuilder`) and
+/// returns them with the values Rust worked out (`protocol::CandidateDebug`), so tests can
+/// compare against C#. Replies `{"ok":true,"value":{"candidates":[...]}}`; free the reply
+/// with [`pcs_free_string`].
+///
+/// # Safety
+/// `input` must be null or point to a NUL-terminated string that stays valid
+/// for the length of this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pcs_start_candidates(input: *const c_char) -> *mut c_char {
+    // SAFETY: the caller promises `input` is null or a valid NUL-terminated string.
+    let reply = unsafe {
+        with_utf8(input, |json| {
+            let request: SolveRequest = match serde_json::from_str(json) {
+                Ok(request) => request,
+                Err(e) => return Reply::err(format!("The search request isn't valid: {e}")),
+            };
+            let Some(data) = game_data::get(request.game_data) else {
+                return Reply::err("The game data for this search isn't loaded.");
+            };
+            let built =
+                solve::validate(&request, &data).and_then(|()| candidates::build(&request, &data));
+            match built {
+                Ok(list) => {
+                    let list: Vec<protocol::CandidateDebug> = list.iter().map(Into::into).collect();
+                    Reply::ok(json!({ "candidates": list }))
+                }
+                Err(e) => Reply::err(e),
             }
         })
     };

@@ -50,7 +50,7 @@ internal static class SolveRequestWriter
             WritePals(json, "bannedBredPals", settings.BannedBredPals, data);
             json.WriteNumber("maxInputIrrelevantPassives", settings.MaxInputIrrelevantPassives);
             json.WriteNumber("maxBredIrrelevantPassives", settings.MaxBredIrrelevantPassives);
-            json.WriteNumber("maxEffortSeconds", settings.MaxEffort.TotalSeconds);
+            json.WriteNumber("maxEffortTicks", settings.MaxEffort.Ticks);
             json.WriteNumber("maxThreads", settings.MaxThreads);
             json.WriteNumber("maxSurgeryCost", settings.MaxSurgeryCost);
             WriteKnownPassives(json, "surgeryPassives", settings.SurgeryPassives, data, mustBeKnown: false);
@@ -77,12 +77,17 @@ internal static class SolveRequestWriter
                 }
                 json.WriteEndArray();
                 json.WriteStartArray("activeSkills");
+                var hasUnlistedAttack = false;
                 foreach (var attack in pal.ActiveSkills ?? [])
                 {
                     if (data.IndexOf(attack) is int a)
                         json.WriteNumberValue(a);
+                    else if (attack is not null && !attack.CanInherit)
+                        hasUnlistedAttack = true;
                 }
                 json.WriteEndArray();
+                json.WriteBoolean("hasUnlistedAttack", hasUnlistedAttack);
+                json.WriteString("location", ProtocolNames.Location(pal.Location?.Type ?? LocationType.Custom));
                 json.WriteNumber("level", Math.Max(0, pal.Level));
                 json.WriteNumber("ivHp", pal.IV_HP);
                 json.WriteNumber("ivAttack", pal.IV_Attack);
