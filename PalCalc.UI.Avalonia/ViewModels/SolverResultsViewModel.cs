@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -48,6 +49,8 @@ public partial class SolverResultsViewModel : ViewModelBase
     private string _capturedSave = "";
     private string _capturedTarget = "";
     private string _capturedSettings = "";
+    private Stopwatch? _runClock;
+    private Timer? _elapsedTimer;
 
     public SolverResultsViewModel(
         LoadSaveViewModel loadSave,
@@ -129,7 +132,7 @@ public partial class SolverResultsViewModel : ViewModelBase
 
     /// <summary>
     /// Breeding-step, wild-pal, thread, cake, and irrelevant-passive knobs.
-    /// The Solve tab binds these; PR #8 can bind the same object.
+    /// The Solve tab and the Breeding tree workspace bind this same object.
     /// </summary>
     public SolverSettingsViewModel Settings { get; }
 
@@ -225,6 +228,13 @@ public partial class SolverResultsViewModel : ViewModelBase
     [ObservableProperty]
     public partial string StatusMessage { get; private set; } = "";
 
+    /// <summary>
+    /// Clock time since this search started, as <c>hh:mm:ss</c>. Empty until
+    /// the first Run, then it keeps the last duration after the search ends.
+    /// </summary>
+    [ObservableProperty]
+    public partial string ElapsedLabel { get; private set; } = "";
+
     [ObservableProperty]
     public partial string StepDetail { get; private set; } = "";
 
@@ -254,6 +264,15 @@ public partial class SolverResultsViewModel : ViewModelBase
     public bool HasSolutions => Solutions.Count > 0;
 
     public bool HasSelection => SelectedSolution is not null;
+
+    /// <summary>Run stays on the toolbar; Pause replaces it only while a search is moving.</summary>
+    public bool ShowPause => IsRunning && !IsPaused;
+
+    public bool ShowResume => IsRunning && IsPaused;
+
+    public bool ShowCancel => IsRunning;
+
+    public bool ShowProgress => IsRunning || ElapsedLabel.Length > 0;
 
     /// <summary>
     /// The main window switches to the Breeding tree tab. The button stays on this
@@ -297,6 +316,7 @@ public partial class SolverResultsViewModel : ViewModelBase
         OverallProgress = 0;
         StepProgress = 0;
         ShowStepProgress = false;
+        StartElapsedClock();
 
         var controller = _controller;
         SolverRunResult result;
@@ -384,11 +404,18 @@ public partial class SolverResultsViewModel : ViewModelBase
         Settings.IsEditingEnabled = !value;
         Filters.IsEditingEnabled = !value;
         OnPropertyChanged(nameof(CanEditSettings));
+        NotifyRunChrome();
         RefreshInputs();
         NotifyCommands();
     }
 
-    partial void OnIsPausedChanged(bool value) => NotifyCommands();
+    partial void OnIsPausedChanged(bool value)
+    {
+        NotifyRunChrome();
+        NotifyCommands();
+    }
+
+    partial void OnElapsedLabelChanged(string value) => OnPropertyChanged(nameof(ShowProgress));
 
     partial void OnSettingsAreValidChanged(bool value) => NotifyCommands();
 
@@ -413,6 +440,7 @@ public partial class SolverResultsViewModel : ViewModelBase
                 return;
 
             ApplyStatus(status);
+            RefreshElapsed();
         });
     }
 
@@ -553,11 +581,51 @@ public partial class SolverResultsViewModel : ViewModelBase
 
     private void FinishRun()
     {
+        StopElapsedClock();
         IsPaused = false;
         IsRunning = false;
         _cts?.Dispose();
         _cts = null;
         _controller = null;
+    }
+
+    private void StartElapsedClock()
+    {
+        StopElapsedClock(keepLabel: false);
+        _runClock = Stopwatch.StartNew();
+        ElapsedLabel = BreedingResultFormatter.FormatEffortClock(TimeSpan.Zero);
+        // Status ticks already refresh the step text. This timer keeps the clock
+        // moving during the quiet "getting ready" stretch between those ticks.
+        _elapsedTimer = new Timer(
+            _ => _ui.Post(RefreshElapsed),
+            null,
+            TimeSpan.FromSeconds(1),
+            TimeSpan.FromSeconds(1));
+    }
+
+    private void StopElapsedClock(bool keepLabel = true)
+    {
+        _elapsedTimer?.Dispose();
+        _elapsedTimer = null;
+        if (_runClock is not null)
+        {
+            _runClock.Stop();
+            if (keepLabel)
+                ElapsedLabel = BreedingResultFormatter.FormatEffortClock(_runClock.Elapsed);
+            _runClock = null;
+        }
+        else if (!keepLabel)
+        {
+            ElapsedLabel = "";
+        }
+    }
+
+    private void RefreshElapsed()
+    {
+        if (_runClock is null)
+            return;
+
+        ElapsedLabel = BreedingResultFormatter.FormatEffortClock(_runClock.Elapsed);
     }
 
     private BreedingSolutionRow MakeRow(IPalReference pal, int rank)
@@ -725,6 +793,14 @@ public partial class SolverResultsViewModel : ViewModelBase
         CancelCommand?.NotifyCanExecuteChanged();
         PauseCommand?.NotifyCanExecuteChanged();
         ResumeCommand?.NotifyCanExecuteChanged();
+    }
+
+    private void NotifyRunChrome()
+    {
+        OnPropertyChanged(nameof(ShowPause));
+        OnPropertyChanged(nameof(ShowResume));
+        OnPropertyChanged(nameof(ShowCancel));
+        OnPropertyChanged(nameof(ShowProgress));
     }
 
     private static string Plural(int count, string word) => count == 1 ? word : word + "s";

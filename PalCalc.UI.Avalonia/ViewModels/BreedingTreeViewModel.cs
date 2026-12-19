@@ -12,10 +12,12 @@ using PalCalc.UI.Avalonia.Services;
 namespace PalCalc.UI.Avalonia.ViewModels;
 
 /// <summary>
-/// The Breeding tree tab. It watches the Solve tab's selected path and redraws
-/// that same pal, so the list and the diagram never disagree about which plan
-/// is open. Zoom and the scroll offset live here too, so a test can fit the
-/// tree without a window. The view copies those numbers onto the ScrollViewer.
+/// The all-in-one Breeding tree tab. It watches the Solve tab's selected path
+/// and redraws that same pal, so the list and the diagram never disagree about
+/// which plan is open. Target, Filters, solver knobs, and Run all bind the
+/// same objects the stepped tabs use. Zoom and the scroll offset live here
+/// too, so a test can fit the tree without a window. The view copies those
+/// numbers onto the ScrollViewer.
 /// </summary>
 public partial class BreedingTreeViewModel : ViewModelBase
 {
@@ -52,6 +54,32 @@ public partial class BreedingTreeViewModel : ViewModelBase
         Rebuild();
     }
 
+    /// <summary>
+    /// Same target form as the Target tab. Editing species, passives, gender,
+    /// or IVs here updates that tab immediately.
+    /// </summary>
+    public TargetSelectionViewModel Target => _target;
+
+    /// <summary>
+    /// Same solver, results, and Run/Pause/Cancel commands as the Solve tab.
+    /// </summary>
+    public SolverResultsViewModel Solve => _solve;
+
+    /// <summary>
+    /// Same guild, container, wild, and bred filters as the Filters tab.
+    /// </summary>
+    public FiltersViewModel Filters => _solve.Filters;
+
+    /// <summary>
+    /// Same breeding-step, wild-pal, cake, and thread knobs as the Solve tab.
+    /// </summary>
+    public SolverSettingsViewModel Settings => _solve.Settings;
+
+    /// <summary>
+    /// Same Gender Reverser and Surgery Table choices as the Solve tab.
+    /// </summary>
+    public SurgerySettingsViewModel Surgery => _solve.Surgery;
+
     public ObservableCollection<BreedingSolutionRow> Paths => _solve.Solutions;
 
     public BreedingSolutionRow? SelectedPath
@@ -69,12 +97,19 @@ public partial class BreedingTreeViewModel : ViewModelBase
     public string EmptyTitle => "No breeding path yet";
 
     public string EmptyMessage =>
-        "Run the solver on the Solve tab and select a path. Open in Breeding tree on that tab switches straight to this drawing.";
+        "Pick a Target Pal on the right and press Run. The fastest path opens here when the search finishes.";
 
     public bool HasPath => Nodes.Count > 0;
 
+    public bool HasResults => Paths.Count > 0;
+
+    public string ResultsHeader => BreedingResultFormatter.FormatResultsHeader(Paths.Count);
+
     public string ZoomLabel =>
         $"{Math.Round(Zoom * 100).ToString("0", CultureInfo.InvariantCulture)}%";
+
+    /// <summary>Zoom pill text, including the "Zoom:" prefix the overlay shows.</summary>
+    public string ZoomOverlayLabel => $"Zoom: {ZoomLabel}";
 
     [ObservableProperty]
     public partial IReadOnlyList<BreedingTreeNode> Nodes { get; private set; } = [];
@@ -193,7 +228,11 @@ public partial class BreedingTreeViewModel : ViewModelBase
             SelectedPath = Paths[index + 1];
     }
 
-    partial void OnZoomChanged(double value) => OnPropertyChanged(nameof(ZoomLabel));
+    partial void OnZoomChanged(double value)
+    {
+        OnPropertyChanged(nameof(ZoomLabel));
+        OnPropertyChanged(nameof(ZoomOverlayLabel));
+    }
 
     private BreedingTreeViewState Current => new(Zoom, ScrollX, ScrollY);
 
@@ -216,8 +255,12 @@ public partial class BreedingTreeViewModel : ViewModelBase
         Rebuild();
     }
 
-    private void OnSolutionsChanged(object? sender, NotifyCollectionChangedEventArgs args) =>
+    private void OnSolutionsChanged(object? sender, NotifyCollectionChangedEventArgs args)
+    {
         NotifyPathCommands();
+        OnPropertyChanged(nameof(HasResults));
+        OnPropertyChanged(nameof(ResultsHeader));
+    }
 
     private void OnTargetChanged(object? sender, PropertyChangedEventArgs args)
     {

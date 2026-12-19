@@ -24,224 +24,638 @@
             <Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}"/>
             <Setter Property="BorderThickness" Value="2"/>
         </Style>
+        <Style Selector="Border.toolbarGroup">
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="10,8"/>
+            <Setter Property="Margin" Value="0,0,8,8"/>
+        </Style>
+        <Style Selector="TextBlock.toolbarLabel">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style Selector="TextBox.toolbarBox">
+            <Setter Property="Width" Value="48"/>
+            <Setter Property="MinHeight" Value="28"/>
+            <Setter Property="Padding" Value="6,2"/>
+        </Style>
+        <Style Selector="Button.zoomPill">
+            <Setter Property="MinWidth" Value="36"/>
+            <Setter Property="Padding" Value="8,4"/>
+        </Style>
     </UserControl.Styles>
 
-    <!-- The canvas takes the leftover height. 1280×720 leaves a wide viewport;
-         at 900×600 the same canvas is just smaller. The ScrollViewer owns the
-         scrollbars. Zoom is a layout transform from the top-left, so the
-         scrollable size is the scaled tree and the fit math stays honest.
-         A centered RenderTransformOrigin would shove that tree into a corner. -->
-    <Grid Margin="8,12,8,8" RowDefinitions="Auto,*" RowSpacing="10">
-        <StackPanel Spacing="8">
-            <TextBlock Text="Breeding tree" FontSize="26" FontWeight="SemiBold"/>
-            <TextBlock Classes="muted"
-                       Text="Parents start on the left. Each breeding, surgery, or Gender Reverser step moves right, and the target pal is the last card."/>
-
-            <WrapPanel Orientation="Horizontal">
-                <Button Margin="0,0,8,8" Content="Previous" Command="{Binding PreviousPathCommand}" MinWidth="88"
-                        ToolTip.Tip="Show the previous ranked path."/>
-                <ComboBox Margin="0,0,8,8" MinWidth="240" MaxWidth="420"
-                          ItemsSource="{Binding Paths}"
-                          SelectedItem="{Binding SelectedPath, Mode=TwoWay}"
-                          PlaceholderText="No path yet"
-                          AutomationProperties.Name="Breeding path">
-                    <ComboBox.ItemTemplate>
-                        <DataTemplate x:DataType="vm:BreedingSolutionRow">
-                            <TextBlock Text="{Binding TitleLine}"/>
-                        </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                </ComboBox>
-                <Button Margin="0,0,8,8" Content="Next" Command="{Binding NextPathCommand}" MinWidth="88"
-                        ToolTip.Tip="Show the next ranked path."/>
-                <Button Margin="0,0,8,8" Content="Zoom out" Command="{Binding ZoomOutCommand}" MinWidth="96"/>
-                <TextBlock Margin="0,8,8,8" MinWidth="48" VerticalAlignment="Center"
-                           Text="{Binding ZoomLabel}" FontWeight="SemiBold"/>
-                <Button Margin="0,0,8,8" Content="Zoom in" Command="{Binding ZoomInCommand}" MinWidth="88"/>
-                <Button Margin="0,0,8,8" Content="Reset view" Command="{Binding ResetViewCommand}" MinWidth="104"
-                        ToolTip.Tip="Fit the whole tree in the window."/>
-            </WrapPanel>
-
-            <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" TextWrapping="Wrap"
-                       IsVisible="{Binding HasPath}"/>
-        </StackPanel>
-
-        <Panel Grid.Row="1">
-            <Border x:Name="Viewport"
-                    IsVisible="{Binding HasPath}"
-                    ClipToBounds="True"
-                    CornerRadius="8"
-                    BorderThickness="1"
-                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                    Background="#1E1F29"
-                    AutomationProperties.Name="Breeding tree">
-                <!-- Wheel zoom is registered in code on the tunnel route. A bubble
-                     handler never runs once the ScrollViewer has overflow, because
-                     the ScrollViewer consumes the wheel to scroll. -->
-                <ScrollViewer x:Name="TreeScroller"
-                              HorizontalScrollBarVisibility="Auto"
-                              VerticalScrollBarVisibility="Auto"
-                              Background="#1E1F29"
-                              PointerPressed="OnPressed"
-                              PointerMoved="OnMoved"
-                              PointerReleased="OnReleased"
-                              PointerCaptureLost="OnCaptureLost">
-                <!-- Min size matches the viewport so a tree that already fits is
-                     centered. A larger tree grows the grid and the scrollbars appear. -->
-                <Grid MinWidth="{Binding ViewportWidth}" MinHeight="{Binding ViewportHeight}">
-                <LayoutTransformControl HorizontalAlignment="Center"
-                                        VerticalAlignment="Center"
-                                        RenderTransformOrigin="0,0">
-                    <LayoutTransformControl.LayoutTransform>
-                        <ScaleTransform ScaleX="{Binding Zoom}" ScaleY="{Binding Zoom}"/>
-                    </LayoutTransformControl.LayoutTransform>
-                <Canvas x:Name="Surface"
-                        HorizontalAlignment="Left"
-                        VerticalAlignment="Top"
-                        Background="Transparent"
-                        Width="{Binding ContentWidth}"
-                        Height="{Binding ContentHeight}">
-                    <views:BreedingTreeEdgeCanvas
-                        IsHitTestVisible="False"
-                        Width="{Binding ContentWidth}"
-                        Height="{Binding ContentHeight}"
-                        Edges="{Binding Edges}"/>
-
-                    <ItemsControl x:Name="NodeHost"
-                                  ItemsSource="{Binding Nodes}"
-                                  Width="{Binding ContentWidth}"
-                                  Height="{Binding ContentHeight}"
-                                  Background="Transparent">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <Canvas/>
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="tree:BreedingTreeNode">
-                                <Border Width="{Binding Width}"
-                                        Height="{Binding Height}"
-                                        Padding="10,8"
-                                        CornerRadius="12"
-                                        ClipToBounds="True"
-                                        Background="#13141B"
-                                        BorderBrush="{Binding Source, Converter={StaticResource CardBorder}}"
-                                        BorderThickness="2">
-                                    <StackPanel Spacing="6">
-                                        <Grid ColumnDefinitions="52,*" ColumnSpacing="8">
-                                            <Border Width="50" Height="50" CornerRadius="25"
-                                                    BorderThickness="1" BorderBrush="#9EA3B0"
-                                                    ClipToBounds="True" Background="#1B1C24">
-                                                <Panel>
-                                                    <TextBlock Text="{Binding Initials}"
-                                                               HorizontalAlignment="Center"
-                                                               VerticalAlignment="Center"
-                                                               Foreground="White"
-                                                               FontWeight="SemiBold"/>
-                                                    <Image Stretch="UniformToFill"
-                                                           Source="{Binding IconUri, Converter={StaticResource PalIcon}}"/>
-                                                </Panel>
-                                            </Border>
-                                            <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
-                                                <StackPanel Orientation="Horizontal" Spacing="4">
-                                                    <TextBlock Text="{Binding TitleText}"
-                                                               FontSize="14"
-                                                               FontWeight="Bold"
-                                                               Foreground="White"
-                                                               TextTrimming="CharacterEllipsis"
-                                                               MaxWidth="180"/>
-                                                    <TextBlock Text="{Binding GenderSymbol}"
-                                                               FontSize="14"
-                                                               FontWeight="Bold"
-                                                               Foreground="{Binding GenderLabel, Converter={StaticResource GenderBrush}}"
-                                                               VerticalAlignment="Center"/>
-                                                    <TextBlock Text="{Binding ReverserSymbol}"
-                                                               FontSize="14"
-                                                               Foreground="#C084FC"
-                                                               IsVisible="{Binding UsesGenderReverser}"
-                                                               VerticalAlignment="Center"/>
-                                                </StackPanel>
-                                                <TextBlock Text="{Binding OwnerText}"
-                                                           IsVisible="{Binding HasOwner}"
-                                                           FontSize="11"
-                                                           Foreground="#C5C9D4"
-                                                           TextTrimming="CharacterEllipsis"/>
-                                                <TextBlock Text="{Binding LocationText}"
-                                                           IsVisible="{Binding HasLocation}"
-                                                           FontSize="11"
-                                                           Foreground="#C5C9D4"/>
-                                                <TextBlock Text="{Binding DetailText}"
-                                                           IsVisible="{Binding HasDetail}"
-                                                           FontSize="11"
-                                                           Foreground="#E6E7DF"/>
-                                            </StackPanel>
-                                        </Grid>
-
-                                        <UniformGrid Columns="3" IsVisible="{Binding ShowIvs}">
-                                            <StackPanel>
-                                                <TextBlock Text="HP" FontSize="10" Foreground="#9EA3B0"/>
-                                                <TextBlock Text="{Binding IvHp}" FontSize="12" Foreground="White"/>
-                                            </StackPanel>
-                                            <StackPanel>
-                                                <TextBlock Text="ATK" FontSize="10" Foreground="#9EA3B0"/>
-                                                <TextBlock Text="{Binding IvAttack}" FontSize="12" Foreground="White"/>
-                                            </StackPanel>
-                                            <StackPanel>
-                                                <TextBlock Text="DEF" FontSize="10" Foreground="#9EA3B0"/>
-                                                <TextBlock Text="{Binding IvDefense}" FontSize="12" Foreground="White"/>
-                                            </StackPanel>
-                                        </UniformGrid>
-
-                                        <ItemsControl ItemsSource="{Binding Passives}" IsVisible="{Binding HasPassives}">
-                                            <ItemsControl.ItemsPanel>
-                                                <ItemsPanelTemplate>
-                                                    <UniformGrid Columns="2"/>
-                                                </ItemsPanelTemplate>
-                                            </ItemsControl.ItemsPanel>
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate x:DataType="tree:BreedingTreePassive">
-                                                    <Border CornerRadius="4"
-                                                            Margin="0,0,4,4"
-                                                            Padding="6,2"
-                                                            BorderThickness="1"
-                                                            Background="{Binding Tier, Converter={StaticResource TierBackground}}"
-                                                            BorderBrush="{Binding Tier, Converter={StaticResource TierBorder}}">
-                                                        <Grid ColumnDefinitions="*,Auto">
-                                                            <TextBlock Text="{Binding Name}"
-                                                                       FontSize="11"
-                                                                       FontWeight="{Binding IsRequired, Converter={StaticResource RequiredWeight}}"
-                                                                       Foreground="{Binding Tier, Converter={StaticResource TierForeground}}"
-                                                                       TextTrimming="CharacterEllipsis"
-                                                                       VerticalAlignment="Center"/>
-                                                            <views:PassiveRankGlyph Grid.Column="1"
-                                                                                    Width="22"
-                                                                                    Height="16"
-                                                                                    Margin="4,0,0,0"
-                                                                                    Rank="{Binding Rank}"
-                                                                                    Tier="{Binding Tier}"/>
-                                                        </Grid>
-                                                    </Border>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
+    <!-- Top solver bar wraps so 900×600 still shows every knob. The canvas keeps
+         the leftover height. The right sidebar defaults near 360px and the
+         splitter lets a wide monitor give the tree more room. Zoom is a layout
+         transform from the top-left, so the scrollable size is the scaled tree
+         and the fit math stays honest. A centered RenderTransformOrigin would
+         shove that tree into a corner. -->
+    <Grid Margin="4,8,4,4" RowDefinitions="Auto,*" RowSpacing="8">
+        <WrapPanel Orientation="Horizontal">
+            <Border Classes="toolbarGroup" IsEnabled="{Binding Solve.CanEditSettings}">
+                <StackPanel Spacing="6">
+                    <TextBlock Classes="toolbarLabel" Text="Surgery &amp; Gender Reversers" FontWeight="SemiBold"/>
+                    <WrapPanel Orientation="Horizontal">
+                        <CheckBox Margin="0,0,10,4" Content="Use Gender Reversers"
+                                  IsChecked="{Binding Surgery.UseGenderReversers, Mode=TwoWay}"
+                                  ToolTip.Tip="Count a pal as the other gender without extra eggs or catches."
+                                  AutomationProperties.Name="Use Gender Reversers"/>
+                        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,10,4">
+                            <TextBlock Classes="toolbarLabel" Text="Max Gold Cost" VerticalAlignment="Center"
+                                       ToolTip.Tip="The most gold a path may spend at the surgery table. 0 blocks paid surgery."/>
+                            <TextBox Classes="toolbarBox" Width="72"
+                                     Text="{Binding Surgery.MaxGoldCostText, Mode=TwoWay}"
+                                     AutomationProperties.Name="Max gold cost"/>
+                        </StackPanel>
+                        <CheckBox Margin="0,0,10,4" Content="Skip Surgery Search"
+                                  IsChecked="{Binding Surgery.SkipSurgerySearch, Mode=TwoWay}"
+                                  ToolTip.Tip="Apply surgery passives only after the search. Faster, and it can miss a parent that already has the passive."
+                                  AutomationProperties.Name="Skip Surgery Search"/>
+                        <Button Margin="0,0,0,4" Content="Allowed Surgery Passives"
+                                AutomationProperties.Name="Allowed Surgery Passives">
+                            <Button.Flyout>
+                                <Flyout Placement="Bottom">
+                                    <StackPanel Width="340" Spacing="8"
+                                                DataContext="{Binding Surgery}"
+                                                x:DataType="vm:SurgerySettingsViewModel"
+                                                IsEnabled="{Binding IsEditingEnabled}">
+                                        <TextBlock Text="Allowed Surgery Passives" FontWeight="SemiBold"/>
+                                        <TextBox Text="{Binding PassiveQuery, Mode=TwoWay}"
+                                                 PlaceholderText="Search surgery passives"
+                                                 AutomationProperties.Name="Search surgery passives"/>
+                                        <WrapPanel>
+                                            <Button Margin="0,0,8,4" Content="Select all" Command="{Binding SelectAllCommand}" MinWidth="88"/>
+                                            <Button Margin="0,0,8,4" Content="Clear" Command="{Binding ClearCommand}" MinWidth="72"/>
+                                            <Button Margin="0,0,0,4" Content="Reset to defaults" Command="{Binding ResetToDefaultsCommand}" MinWidth="132"/>
+                                        </WrapPanel>
+                                        <TextBlock Classes="muted" Text="{Binding FilterStatus}"/>
+                                        <ScrollViewer MaxHeight="240" HorizontalScrollBarVisibility="Disabled">
+                                            <ItemsControl ItemsSource="{Binding FilteredPassives}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate x:DataType="vm:SurgeryPassiveOption">
+                                                        <CheckBox Margin="0,2" IsChecked="{Binding IsAllowed, Mode=TwoWay}">
+                                                            <StackPanel Spacing="0">
+                                                                <TextBlock Text="{Binding Name}"/>
+                                                                <TextBlock Classes="muted" Text="{Binding Detail}"/>
+                                                            </StackPanel>
+                                                        </CheckBox>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </ScrollViewer>
                                     </StackPanel>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </Canvas>
-                </LayoutTransformControl>
-                </Grid>
-                </ScrollViewer>
-            </Border>
-
-            <Border Classes="card" MaxWidth="480"
-                    HorizontalAlignment="Center" VerticalAlignment="Center"
-                    IsVisible="{Binding !HasPath}">
-                <StackPanel Spacing="8">
-                    <TextBlock Text="{Binding EmptyTitle}" FontSize="20" FontWeight="SemiBold"/>
-                    <TextBlock Classes="muted" Text="{Binding EmptyMessage}"/>
+                                </Flyout>
+                            </Button.Flyout>
+                        </Button>
+                    </WrapPanel>
+                    <TextBlock Classes="invalid"
+                               Text="{Binding Surgery.ValidationMessage}"
+                               IsVisible="{Binding Surgery.HasValidationMessage}"/>
                 </StackPanel>
             </Border>
-        </Panel>
+
+            <Border Classes="toolbarGroup" IsEnabled="{Binding Solve.CanEditSettings}">
+                <StackPanel Spacing="6">
+                    <TextBlock Classes="toolbarLabel" Text="Solver settings" FontWeight="SemiBold"/>
+                    <WrapPanel Orientation="Horizontal">
+                        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,10,4">
+                            <TextBlock Classes="toolbarLabel" Text="Max Breeding Steps" VerticalAlignment="Center"/>
+                            <TextBox Classes="toolbarBox" Text="{Binding Settings.MaxBreedingStepsText, Mode=TwoWay}"
+                                     AutomationProperties.Name="Max breeding steps"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,10,4">
+                            <TextBlock Classes="toolbarLabel" Text="Max Wild Pals" VerticalAlignment="Center"/>
+                            <TextBox Classes="toolbarBox" Text="{Binding Settings.MaxWildPalsText, Mode=TwoWay}"
+                                     AutomationProperties.Name="Max wild pals"/>
+                        </StackPanel>
+                        <Button Margin="0,0,8,4" Content="Allowed Bred Pals"
+                                AutomationProperties.Name="Allowed Bred Pals">
+                            <Button.Flyout>
+                                <Flyout Placement="Bottom">
+                                    <StackPanel Width="340" Spacing="8"
+                                                DataContext="{Binding Filters.BredPals}"
+                                                x:DataType="vm:PalAllowListViewModel"
+                                                IsEnabled="{Binding IsEditingEnabled}">
+                                        <TextBlock Text="Allowed Bred Pals" FontWeight="SemiBold"/>
+                                        <TextBox Text="{Binding Query, Mode=TwoWay}"
+                                                 PlaceholderText="Search bred pals"
+                                                 AutomationProperties.Name="Search bred pals"/>
+                                        <WrapPanel>
+                                            <Button Margin="0,0,8,4" Content="Select All" Command="{Binding SelectAllCommand}" MinWidth="88"/>
+                                            <Button Margin="0,0,8,4" Content="Clear" Command="{Binding ClearCommand}" MinWidth="72"/>
+                                            <Button Margin="0,0,0,4" Content="Reset to defaults" Command="{Binding ResetToDefaultsCommand}" MinWidth="132"/>
+                                        </WrapPanel>
+                                        <TextBlock Classes="muted" Text="{Binding FilterStatus}"/>
+                                        <ScrollViewer MaxHeight="240" HorizontalScrollBarVisibility="Disabled">
+                                            <ItemsControl ItemsSource="{Binding FilteredPals}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate x:DataType="vm:PalAllowOption">
+                                                        <CheckBox Margin="0,2" IsChecked="{Binding IsAllowed, Mode=TwoWay}">
+                                                            <StackPanel Spacing="0">
+                                                                <TextBlock Text="{Binding Display}"/>
+                                                                <TextBlock Classes="muted" Text="{Binding Detail}"/>
+                                                            </StackPanel>
+                                                        </CheckBox>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </ScrollViewer>
+                                    </StackPanel>
+                                </Flyout>
+                            </Button.Flyout>
+                        </Button>
+                        <Button Margin="0,0,10,4" Content="Allowed Wild Pals"
+                                AutomationProperties.Name="Allowed Wild Pals">
+                            <Button.Flyout>
+                                <Flyout Placement="Bottom">
+                                    <StackPanel Width="340" Spacing="8"
+                                                DataContext="{Binding Filters.WildPals}"
+                                                x:DataType="vm:PalAllowListViewModel"
+                                                IsEnabled="{Binding IsEditingEnabled}">
+                                        <TextBlock Text="Allowed Wild Pals" FontWeight="SemiBold"/>
+                                        <TextBox Text="{Binding Query, Mode=TwoWay}"
+                                                 PlaceholderText="Search wild pals"
+                                                 AutomationProperties.Name="Search wild pals"/>
+                                        <WrapPanel>
+                                            <Button Margin="0,0,8,4" Content="Select All" Command="{Binding SelectAllCommand}" MinWidth="88"/>
+                                            <Button Margin="0,0,8,4" Content="Clear" Command="{Binding ClearCommand}" MinWidth="72"/>
+                                            <Button Margin="0,0,0,4" Content="Reset to defaults" Command="{Binding ResetToDefaultsCommand}" MinWidth="132"/>
+                                        </WrapPanel>
+                                        <TextBlock Classes="muted" Text="{Binding FilterStatus}"/>
+                                        <ScrollViewer MaxHeight="240" HorizontalScrollBarVisibility="Disabled">
+                                            <ItemsControl ItemsSource="{Binding FilteredPals}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate x:DataType="vm:PalAllowOption">
+                                                        <CheckBox Margin="0,2" IsChecked="{Binding IsAllowed, Mode=TwoWay}">
+                                                            <StackPanel Spacing="0">
+                                                                <TextBlock Text="{Binding Display}"/>
+                                                                <TextBlock Classes="muted" Text="{Binding Detail}"/>
+                                                            </StackPanel>
+                                                        </CheckBox>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </ScrollViewer>
+                                    </StackPanel>
+                                </Flyout>
+                            </Button.Flyout>
+                        </Button>
+                        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,10,4">
+                            <TextBlock Classes="toolbarLabel" Text="Max Input Irrelevant Passives" VerticalAlignment="Center"/>
+                            <TextBox Classes="toolbarBox" Text="{Binding Settings.MaxInputIrrelevantPassivesText, Mode=TwoWay}"
+                                     AutomationProperties.Name="Max input irrelevant passives"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,10,4">
+                            <TextBlock Classes="toolbarLabel" Text="Max Bred Irrelevant Passives" VerticalAlignment="Center"/>
+                            <TextBox Classes="toolbarBox" Text="{Binding Settings.MaxBredIrrelevantPassivesText, Mode=TwoWay}"
+                                     AutomationProperties.Name="Max bred irrelevant passives"/>
+                        </StackPanel>
+                        <CheckBox Margin="0,0,10,4" Content="Allow Special Cakes for Passives"
+                                  IsChecked="{Binding Settings.AllowSpecialCakesForPassives, Mode=TwoWay}"
+                                  ToolTip.Tip="When this is off, Special Cakes are only used to inherit several attacks. When it is on, cakes can also lock in four passives."
+                                  AutomationProperties.Name="Allow special cakes for passives"/>
+                        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,10,4">
+                            <TextBlock Classes="toolbarLabel" Text="Max Solver Steps" VerticalAlignment="Center"/>
+                            <TextBox Classes="toolbarBox" Text="{Binding Settings.MaxSolverIterationsText, Mode=TwoWay}"
+                                     AutomationProperties.Name="Max solver steps"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,10,4">
+                            <TextBlock Classes="toolbarLabel" Text="Max CPUs" VerticalAlignment="Center"
+                                       ToolTip.Tip="0 = all CPU cores"/>
+                            <TextBox Classes="toolbarBox" Text="{Binding Settings.MaxThreadsText, Mode=TwoWay}"
+                                     ToolTip.Tip="0 = all CPU cores"
+                                     AutomationProperties.Name="Max CPUs"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,0,4">
+                            <TextBlock Classes="toolbarLabel" Text="Max days" VerticalAlignment="Center"
+                                       ToolTip.Tip="Drop any path slower than this many days."/>
+                            <TextBox Classes="toolbarBox" Text="{Binding Settings.MaxEffortDaysText, Mode=TwoWay}"
+                                     AutomationProperties.Name="Max days"/>
+                        </StackPanel>
+                    </WrapPanel>
+                    <TextBlock Classes="invalid" Text="{Binding Solve.SettingsHelp}"
+                               IsVisible="{Binding !Solve.SettingsAreValid}"/>
+                </StackPanel>
+            </Border>
+
+            <Border Classes="toolbarGroup">
+                <StackPanel Spacing="6" MinWidth="220">
+                    <TextBlock Classes="toolbarLabel" Text="Run" FontWeight="SemiBold"/>
+                    <WrapPanel>
+                        <Button Classes="primary" Margin="0,0,8,4" Content="Run" Command="{Binding Solve.RunCommand}" MinWidth="72"
+                                ToolTip.Tip="Search for breeding paths using the loaded save and the current target."/>
+                        <Button Margin="0,0,8,4" Content="Pause" Command="{Binding Solve.PauseCommand}" MinWidth="72"
+                                IsVisible="{Binding Solve.ShowPause}"
+                                ToolTip.Tip="Pause the search. It keeps its place."/>
+                        <Button Margin="0,0,8,4" Content="Resume" Command="{Binding Solve.ResumeCommand}" MinWidth="80"
+                                IsVisible="{Binding Solve.ShowResume}"
+                                ToolTip.Tip="Continue the paused search."/>
+                        <Button Margin="0,0,0,4" Content="Cancel" Command="{Binding Solve.CancelCommand}" MinWidth="72"
+                                IsVisible="{Binding Solve.ShowCancel}"
+                                ToolTip.Tip="Stop the search. Partial paths are discarded."/>
+                    </WrapPanel>
+                    <StackPanel Spacing="4" IsVisible="{Binding Solve.ShowProgress}">
+                        <ProgressBar Minimum="0" Maximum="100" Value="{Binding Solve.OverallProgress}" Height="6"
+                                     AutomationProperties.Name="Search progress"/>
+                        <TextBlock Text="{Binding Solve.StatusMessage}" TextWrapping="Wrap" FontSize="12"/>
+                        <TextBlock Classes="muted" Text="{Binding Solve.StepDetail}" FontSize="11"
+                                   IsVisible="{Binding Solve.ShowStepProgress}"/>
+                        <TextBlock Classes="muted" FontSize="11"
+                                   Text="{Binding Solve.ElapsedLabel, StringFormat='Elapsed {0}'}"/>
+                    </StackPanel>
+                    <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                               Text="{Binding Solve.Readiness}"
+                               IsVisible="{Binding !Solve.ShowProgress}"/>
+                    <TextBlock Classes="invalid" FontSize="12" TextWrapping="Wrap"
+                               Text="{Binding Solve.OutcomeMessage}"
+                               IsVisible="{Binding Solve.OutcomeIsError}"/>
+                </StackPanel>
+            </Border>
+        </WrapPanel>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="6"/>
+                <ColumnDefinition Width="360" MinWidth="280" MaxWidth="520"/>
+            </Grid.ColumnDefinitions>
+            <Panel>
+                <Border x:Name="Viewport"
+                        IsVisible="{Binding HasPath}"
+                        ClipToBounds="True"
+                        CornerRadius="8"
+                        BorderThickness="1"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                        Background="#1E1F29"
+                        AutomationProperties.Name="Breeding tree">
+                    <Panel>
+                        <!-- Wheel zoom is registered in code on the tunnel route. A bubble
+                             handler never runs once the ScrollViewer has overflow, because
+                             the ScrollViewer consumes the wheel to scroll. -->
+                        <ScrollViewer x:Name="TreeScroller"
+                                      HorizontalScrollBarVisibility="Auto"
+                                      VerticalScrollBarVisibility="Auto"
+                                      Background="#1E1F29"
+                                      PointerPressed="OnPressed"
+                                      PointerMoved="OnMoved"
+                                      PointerReleased="OnReleased"
+                                      PointerCaptureLost="OnCaptureLost">
+                        <!-- Min size matches the viewport so a tree that already fits is
+                             centered. A larger tree grows the grid and the scrollbars appear. -->
+                        <Grid MinWidth="{Binding ViewportWidth}" MinHeight="{Binding ViewportHeight}">
+                        <LayoutTransformControl HorizontalAlignment="Center"
+                                                VerticalAlignment="Center"
+                                                RenderTransformOrigin="0,0">
+                            <LayoutTransformControl.LayoutTransform>
+                                <ScaleTransform ScaleX="{Binding Zoom}" ScaleY="{Binding Zoom}"/>
+                            </LayoutTransformControl.LayoutTransform>
+                        <Canvas x:Name="Surface"
+                                HorizontalAlignment="Left"
+                                VerticalAlignment="Top"
+                                Background="Transparent"
+                                Width="{Binding ContentWidth}"
+                                Height="{Binding ContentHeight}">
+                            <views:BreedingTreeEdgeCanvas
+                                IsHitTestVisible="False"
+                                Width="{Binding ContentWidth}"
+                                Height="{Binding ContentHeight}"
+                                Edges="{Binding Edges}"/>
+
+                            <ItemsControl x:Name="NodeHost"
+                                          ItemsSource="{Binding Nodes}"
+                                          Width="{Binding ContentWidth}"
+                                          Height="{Binding ContentHeight}"
+                                          Background="Transparent">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <Canvas/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="tree:BreedingTreeNode">
+                                        <Border Width="{Binding Width}"
+                                                Height="{Binding Height}"
+                                                Padding="10,8"
+                                                CornerRadius="12"
+                                                ClipToBounds="True"
+                                                Background="#13141B"
+                                                BorderBrush="{Binding Source, Converter={StaticResource CardBorder}}"
+                                                BorderThickness="2">
+                                            <StackPanel Spacing="6">
+                                                <Grid ColumnDefinitions="52,*" ColumnSpacing="8">
+                                                    <Border Width="50" Height="50" CornerRadius="25"
+                                                            BorderThickness="1" BorderBrush="#9EA3B0"
+                                                            ClipToBounds="True" Background="#1B1C24">
+                                                        <Panel>
+                                                            <TextBlock Text="{Binding Initials}"
+                                                                       HorizontalAlignment="Center"
+                                                                       VerticalAlignment="Center"
+                                                                       Foreground="White"
+                                                                       FontWeight="SemiBold"/>
+                                                            <Image Stretch="UniformToFill"
+                                                                   Source="{Binding IconUri, Converter={StaticResource PalIcon}}"/>
+                                                        </Panel>
+                                                    </Border>
+                                                    <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                                            <TextBlock Text="{Binding TitleText}"
+                                                                       FontSize="14"
+                                                                       FontWeight="Bold"
+                                                                       Foreground="White"
+                                                                       TextTrimming="CharacterEllipsis"
+                                                                       MaxWidth="180"/>
+                                                            <TextBlock Text="{Binding GenderSymbol}"
+                                                                       FontSize="14"
+                                                                       FontWeight="Bold"
+                                                                       Foreground="{Binding GenderLabel, Converter={StaticResource GenderBrush}}"
+                                                                       VerticalAlignment="Center"/>
+                                                            <TextBlock Text="{Binding ReverserSymbol}"
+                                                                       FontSize="14"
+                                                                       Foreground="#C084FC"
+                                                                       IsVisible="{Binding UsesGenderReverser}"
+                                                                       VerticalAlignment="Center"/>
+                                                        </StackPanel>
+                                                        <TextBlock Text="{Binding OwnerText}"
+                                                                   IsVisible="{Binding HasOwner}"
+                                                                   FontSize="11"
+                                                                   Foreground="#C5C9D4"
+                                                                   TextTrimming="CharacterEllipsis"/>
+                                                        <TextBlock Text="{Binding LocationText}"
+                                                                   IsVisible="{Binding HasLocation}"
+                                                                   FontSize="11"
+                                                                   Foreground="#C5C9D4"/>
+                                                        <TextBlock Text="{Binding DetailText}"
+                                                                   IsVisible="{Binding HasDetail}"
+                                                                   FontSize="11"
+                                                                   Foreground="#E6E7DF"/>
+                                                    </StackPanel>
+                                                </Grid>
+
+                                                <UniformGrid Columns="3" IsVisible="{Binding ShowIvs}">
+                                                    <StackPanel>
+                                                        <TextBlock Text="HP" FontSize="10" Foreground="#9EA3B0"/>
+                                                        <TextBlock Text="{Binding IvHp}" FontSize="12" Foreground="White"/>
+                                                    </StackPanel>
+                                                    <StackPanel>
+                                                        <TextBlock Text="ATK" FontSize="10" Foreground="#9EA3B0"/>
+                                                        <TextBlock Text="{Binding IvAttack}" FontSize="12" Foreground="White"/>
+                                                    </StackPanel>
+                                                    <StackPanel>
+                                                        <TextBlock Text="DEF" FontSize="10" Foreground="#9EA3B0"/>
+                                                        <TextBlock Text="{Binding IvDefense}" FontSize="12" Foreground="White"/>
+                                                    </StackPanel>
+                                                </UniformGrid>
+
+                                                <ItemsControl ItemsSource="{Binding Passives}" IsVisible="{Binding HasPassives}">
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate>
+                                                            <UniformGrid Columns="2"/>
+                                                        </ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate x:DataType="tree:BreedingTreePassive">
+                                                            <Border CornerRadius="4"
+                                                                    Margin="0,0,4,4"
+                                                                    Padding="6,2"
+                                                                    BorderThickness="1"
+                                                                    Background="{Binding Tier, Converter={StaticResource TierBackground}}"
+                                                                    BorderBrush="{Binding Tier, Converter={StaticResource TierBorder}}">
+                                                                <Grid ColumnDefinitions="*,Auto">
+                                                                    <TextBlock Text="{Binding Name}"
+                                                                               FontSize="11"
+                                                                               FontWeight="{Binding IsRequired, Converter={StaticResource RequiredWeight}}"
+                                                                               Foreground="{Binding Tier, Converter={StaticResource TierForeground}}"
+                                                                               TextTrimming="CharacterEllipsis"
+                                                                               VerticalAlignment="Center"/>
+                                                                    <views:PassiveRankGlyph Grid.Column="1"
+                                                                                            Width="22"
+                                                                                            Height="16"
+                                                                                            Margin="4,0,0,0"
+                                                                                            Rank="{Binding Rank}"
+                                                                                            Tier="{Binding Tier}"/>
+                                                                </Grid>
+                                                            </Border>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Canvas>
+                        </LayoutTransformControl>
+                        </Grid>
+                        </ScrollViewer>
+
+                        <!-- Overlay sits on the canvas so Fit / Zoom stay reachable
+                             without taking a row above the tree. -->
+                        <Border HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                Margin="12" Padding="8,6" CornerRadius="8"
+                                Background="#CC13141B" BorderBrush="#3A3D4A" BorderThickness="1">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Button Classes="zoomPill" Content="Fit" Command="{Binding ResetViewCommand}"
+                                        ToolTip.Tip="Fit the whole tree in the window."/>
+                                <Button Classes="zoomPill" Content="−" Command="{Binding ZoomOutCommand}"
+                                        ToolTip.Tip="Zoom out"/>
+                                <Button Classes="zoomPill" Content="+" Command="{Binding ZoomInCommand}"
+                                        ToolTip.Tip="Zoom in"/>
+                                <TextBlock VerticalAlignment="Center" Foreground="White" FontWeight="SemiBold"
+                                           Text="{Binding ZoomOverlayLabel}" MinWidth="84"/>
+                            </StackPanel>
+                        </Border>
+                    </Panel>
+                </Border>
+
+                <Border Classes="card" MaxWidth="420"
+                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                        IsVisible="{Binding !HasPath}">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="{Binding EmptyTitle}" FontSize="20" FontWeight="SemiBold"/>
+                        <TextBlock Classes="muted" Text="{Binding EmptyMessage}"/>
+                    </StackPanel>
+                </Border>
+            </Panel>
+
+            <GridSplitter Grid.Column="1" Width="6" Background="Transparent"
+                          ResizeDirection="Columns"/>
+
+            <Border Grid.Column="2" MinWidth="280" MaxWidth="520"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1" CornerRadius="8" Padding="8">
+                <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
+                    <Expander Header="Target Pal" IsExpanded="True">
+                        <ScrollViewer MaxHeight="280" HorizontalScrollBarVisibility="Disabled"
+                                      Margin="0,8,0,0">
+                            <StackPanel Spacing="8"
+                                        DataContext="{Binding Target}"
+                                        x:DataType="vm:TargetSelectionViewModel">
+                                <TextBox Text="{Binding SpeciesQuery, Mode=TwoWay}"
+                                         PlaceholderText="Search species"
+                                         AutomationProperties.Name="Search species"/>
+                                <!-- ListedSpecies, not SelectedSpecies: a search that hides the
+                                     chosen row must not write null back and clear the target. -->
+                                <ComboBox ItemsSource="{Binding FilteredSpecies}"
+                                          SelectedItem="{Binding ListedSpecies, Mode=TwoWay}"
+                                          HorizontalAlignment="Stretch"
+                                          PlaceholderText="Choose a pal"
+                                          AutomationProperties.Name="Target species">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:PalSpeciesOption">
+                                            <TextBlock Text="{Binding Display}"/>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <ComboBox ItemsSource="{Binding Genders}"
+                                          SelectedItem="{Binding SelectedGender, Mode=TwoWay}"
+                                          HorizontalAlignment="Stretch"
+                                          AutomationProperties.Name="Gender">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:GenderChoice">
+                                            <TextBlock Text="{Binding Label}"/>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+
+                                <TextBlock Classes="section" Text="Passive Skills" FontSize="13"/>
+                                <ItemsControl ItemsSource="{Binding SelectedPassives}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:SelectedPassiveViewModel">
+                                            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6" Margin="0,0,0,4">
+                                                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                                <Button Grid.Column="1" Content="{Binding RequirementLabel}"
+                                                        Command="{Binding ToggleRequiredCommand}" MinWidth="84"/>
+                                                <Button Grid.Column="2" Content="Remove" Command="{Binding RemoveCommand}" MinWidth="68"/>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Classes="invalid" Text="{Binding PassiveMessage}"
+                                           IsVisible="{Binding HasPassiveMessage}"/>
+                                <TextBox Text="{Binding PassiveQuery, Mode=TwoWay}"
+                                         PlaceholderText="Search passive skills"
+                                         AutomationProperties.Name="Search passive skills"/>
+                                <ScrollViewer MaxHeight="110" HorizontalScrollBarVisibility="Disabled">
+                                    <ItemsControl ItemsSource="{Binding FilteredPassives}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:PassiveSkillOption">
+                                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="0,2">
+                                                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center"/>
+                                                    <Button Grid.Column="1" Content="{Binding AddLabel}"
+                                                            Command="{Binding AddCommand}" MinWidth="64"/>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+
+                                <TextBlock Classes="section" Text="Min IVs" FontSize="13"/>
+                                <Grid ColumnDefinitions="Auto,*,Auto,*,Auto,*" ColumnSpacing="6">
+                                    <TextBlock Text="HP" VerticalAlignment="Center"/>
+                                    <TextBox Grid.Column="1" Text="{Binding MinHpText, Mode=TwoWay}" PlaceholderText="Any"
+                                             AutomationProperties.Name="Minimum HP IV"/>
+                                    <TextBlock Grid.Column="2" Text="ATK" VerticalAlignment="Center"/>
+                                    <TextBox Grid.Column="3" Text="{Binding MinAttackText, Mode=TwoWay}" PlaceholderText="Any"
+                                             AutomationProperties.Name="Minimum Attack IV"/>
+                                    <TextBlock Grid.Column="4" Text="DEF" VerticalAlignment="Center"/>
+                                    <TextBox Grid.Column="5" Text="{Binding MinDefenseText, Mode=TwoWay}" PlaceholderText="Any"
+                                             AutomationProperties.Name="Minimum Defense IV"/>
+                                </Grid>
+                                <TextBlock Text="{Binding Summary}" Classes="muted" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Expander>
+
+                    <Expander Grid.Row="1" Header="Source Pals" IsExpanded="False">
+                        <ScrollViewer MaxHeight="220" HorizontalScrollBarVisibility="Disabled"
+                                      Margin="0,8,0,0">
+                            <StackPanel Spacing="8"
+                                        DataContext="{Binding Filters}"
+                                        x:DataType="vm:FiltersViewModel"
+                                        IsEnabled="{Binding IsEditingEnabled}">
+                                <TextBlock Classes="muted" Text="{Binding IncludedSummary}"/>
+                                <ItemsControl ItemsSource="{Binding Guilds}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:GuildFilterNode">
+                                            <StackPanel Margin="0,2,0,6" Spacing="2">
+                                                <!-- IsThreeState stays false so a click on a checked guild
+                                                     writes false, not null. Avalonia still paints the
+                                                     indeterminate mark when IsChecked is bound to null. -->
+                                                <CheckBox IsThreeState="False"
+                                                          IsChecked="{Binding IsChecked, Mode=TwoWay}"
+                                                          Content="{Binding Label}"
+                                                          AutomationProperties.Name="{Binding Label}"/>
+                                                <ItemsControl ItemsSource="{Binding Players}" Margin="18,0,0,0">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate x:DataType="vm:PlayerFilterNode">
+                                                            <CheckBox Margin="0,2"
+                                                                      IsChecked="{Binding IsChecked, Mode=TwoWay}"
+                                                                      Content="{Binding Label}"
+                                                                      AutomationProperties.Name="{Binding Label}"/>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Classes="section" Text="Source containers" FontSize="13"/>
+                                <ItemsControl ItemsSource="{Binding Containers}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:SourceContainerOption">
+                                            <CheckBox Margin="0,2" IsChecked="{Binding IsIncluded, Mode=TwoWay}"
+                                                      Content="{Binding Label}"
+                                                      ToolTip.Tip="{Binding Hint}"
+                                                      AutomationProperties.Name="{Binding Label}"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Expander>
+
+                    <DockPanel Grid.Row="2">
+                        <TextBlock DockPanel.Dock="Top" Classes="section" Margin="0,0,0,6"
+                                   Text="{Binding ResultsHeader}"/>
+                        <Grid DockPanel.Dock="Top" ColumnDefinitions="72,52,52,*,*" Margin="0,0,0,4">
+                            <TextBlock Classes="colHead" Text="Effort"/>
+                            <TextBlock Grid.Column="1" Classes="colHead" Text="# Steps"/>
+                            <TextBlock Grid.Column="2" Classes="colHead" Text="# Cakes"/>
+                            <TextBlock Grid.Column="3" Classes="colHead" Text="Passive Skills"/>
+                            <TextBlock Grid.Column="4" Classes="colHead" Text="Input Locations"/>
+                        </Grid>
+                        <ListBox ItemsSource="{Binding Paths}"
+                                 SelectedItem="{Binding SelectedPath, Mode=TwoWay}"
+                                 AutomationProperties.Name="Breeding results"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.Styles>
+                                <Style Selector="ListBoxItem">
+                                    <Setter Property="Padding" Value="4,6"/>
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                </Style>
+                            </ListBox.Styles>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:BreedingSolutionRow">
+                                    <Grid ColumnDefinitions="72,52,52,*,*">
+                                        <TextBlock Text="{Binding EffortClock}" FontSize="12"/>
+                                        <TextBlock Grid.Column="1" Text="{Binding StepsCount}" FontSize="12"/>
+                                        <TextBlock Grid.Column="2" Text="{Binding CakesCount}" FontSize="12"/>
+                                        <TextBlock Grid.Column="3" Text="{Binding PassivesLabel}" FontSize="12"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Grid.Column="4" Text="{Binding InputLocationsLabel}" FontSize="12"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+                </Grid>
+            </Border>
+        </Grid>
     </Grid>
 </UserControl>
