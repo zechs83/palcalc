@@ -26,6 +26,6 @@ If a save won't load with a message about libooz, install the [Microsoft Visual 
 
 ## Licenses
 
-PalCalc is under the MIT License (`LICENSE.txt`). The download includes libooz, which is under GPL-3.0-or-later (`GPL-3.0.txt`); `THIRD-PARTY-NOTICES.txt` says where its source is and lists the other libraries. The same texts are in the app under **About → Licenses**.
+PalCalc is under the MIT License (`LICENSE.txt`). The download includes libooz, which is under GPL-3.0-or-later (`GPL-3.0.txt`); `THIRD-PARTY-NOTICES.txt` says where its source is and lists the other libraries. This release's Linux libooz is built from [zao/ooz commit LIBOOZ_COMMIT](https://github.com/zao/ooz/tree/LIBOOZ_COMMIT). The same texts are in the app under **About → Licenses**.
 
 PalCalc is an independent project and is not affiliated with Palworld or Pocket Pair, Inc.

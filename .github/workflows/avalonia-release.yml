@@ -5,6 +5,8 @@
 #     the files are kept as a workflow artifact you can download to try.
 #
 # packaging/build-local.sh does the building, so a local build matches the release.
+# Each run first builds libooz.so from the newest zao/ooz source (packaging/build-libooz.sh),
+# so the tests and the Linux download use it, and the release notes name its commit.
 name: Release (Avalonia Edition)
 
 on:
@@ -16,10 +18,44 @@ permissions:
   contents: write
 
 jobs:
+  # We build libooz on Ubuntu 22.04 on purpose: a library only runs on systems with at
+  # least the glibc it was built against, and 22.04's older one keeps the Linux download
+  # working on older distros. A container keeps that true when GitHub retires the runner.
+  libooz:
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    steps:
+      - name: Install build tools
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq g++ cmake git ca-certificates binutils
+
+      - uses: actions/checkout@v7
+
+      - name: Build libooz.so from the newest zao/ooz
+        run: bash packaging/build-libooz.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: libooz
+          path: |
+            PalCalc.SaveReader/runtimes/linux-x64/native/libooz.so
+            PalCalc.SaveReader/runtimes/linux-x64/native/libooz.source.txt
+            PalCalc.UI.Avalonia/Licenses/THIRD-PARTY-NOTICES.txt
+          if-no-files-found: error
+
   build:
+    needs: libooz
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+
+      # Swap in the fresh libooz (and the notices naming its commit) before anything builds,
+      # so the tests check the exact library we ship.
+      - uses: actions/download-artifact@v8
+        with:
+          name: libooz
+          path: .
 
       - uses: actions/setup-dotnet@v6
         with:
@@ -75,11 +111,17 @@ jobs:
           name: downloads
           path: dist
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: libooz
+          path: libooz
+
       - name: Create the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sed "s/VERSION/$GITHUB_REF_NAME/g" packaging/release-notes.md > notes.md
+          commit="$(sed -n 's/^commit //p' libooz/PalCalc.SaveReader/runtimes/linux-x64/native/libooz.source.txt)"
+          sed -e "s/VERSION/$GITHUB_REF_NAME/g" -e "s/LIBOOZ_COMMIT/$commit/g" packaging/release-notes.md > notes.md
           gh release create "$GITHUB_REF_NAME" dist/* \
             --title "PalCalc Avalonia Edition $GITHUB_REF_NAME" \
             --notes-file notes.md

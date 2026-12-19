@@ -23,10 +23,11 @@ Reads Palworld saves that are compressed with Oodle.
   Source code for the included builds:
     Linux (libooz.so): built from commit ff5aeb9e45e362e8d6bb1199aa82406285dd2a18
       https://github.com/zao/ooz/tree/ff5aeb9e45e362e8d6bb1199aa82406285dd2a18
-      Kept copy: https://github.com/zechs83/ooz/tree/ff5aeb9e45e362e8d6bb1199aa82406285dd2a18
+      Kept copy: https://github.com/zechs83/ooz
       (simde submodule dd0b662fd8cf4b1617dbbb4d08aa053e512b08e4,
        https://github.com/simd-everywhere/simde, MIT License)
-      Built with: g++ -O2 -fPIC -shared -static-libstdc++ -static-libgcc
+      Built with: the project's CMake libooz target, g++ -O2 -static-libstdc++
+                  -static-libgcc (packaging/build-libooz.sh in the PalCalc source)
     Windows (libooz.dll): the build shipped by the original PalCalc, from the same
       ooz project (https://github.com/zao/ooz).
 
