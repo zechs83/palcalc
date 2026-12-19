@@ -1,37 +1,23 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:PalCalc.UI.Avalonia.ViewModels"
+             xmlns:views="using:PalCalc.UI.Avalonia.Views"
              x:Class="PalCalc.UI.Avalonia.Views.TargetPalEditorView"
              x:DataType="vm:TargetSelectionViewModel">
 
     <!-- Pal and Gender sit side by side. Passive slots use a 2×2 grid when the
-         editor is wide enough, and stack when the sidebar is narrow. Search text
-         on a slot never clears a skill that is already chosen. -->
+         editor is wide enough, and stack when the sidebar is narrow. The shared
+         searchable dropdown opens on click or the chevron, filters as you type,
+         and commits the exact row that was clicked. -->
     <StackPanel Spacing="10">
         <Grid ColumnDefinitions="2*,8,1*">
             <StackPanel Spacing="4">
                 <TextBlock Text="Pal" FontWeight="SemiBold"/>
-                <!-- SelectedSpecies, not a filtered list: typing a search must not
-                     clear the pal that is already chosen. -->
-                <Grid ColumnDefinitions="*,Auto">
-                    <!-- Clicking the box or the chevron opens the full list. Typing
-                         filters it. A partial search must not clear the chosen pal. -->
-                    <AutoCompleteBox x:Name="PalPicker"
-                                     ItemsSource="{Binding AllSpecies}"
-                                     SelectedItem="{Binding SelectedSpecies, Mode=TwoWay}"
-                                     Text="{Binding SpeciesSearchText, Mode=TwoWay}"
-                                     ValueMemberBinding="{Binding Display}"
-                                     FilterMode="Contains"
-                                     MinimumPrefixLength="0"
-                                     PlaceholderText="Search species"
-                                     GotFocus="OnPickerGotFocus"
-                                     PointerPressed="OnPickerPressed"
-                                     AutomationProperties.Name="Target species"/>
-                    <Button Grid.Column="1" Content="▾" MinWidth="32" Padding="6,4"
-                            Click="OnPalChevronClick"
-                            ToolTip.Tip="Open the species list"
-                            AutomationProperties.Name="Open species list"/>
-                </Grid>
+                <views:SearchableDropDown ItemsSource="{Binding AllSpecies}"
+                                          SelectedItem="{Binding SelectedSpecies, Mode=TwoWay}"
+                                          Text="{Binding SpeciesSearchText, Mode=TwoWay}"
+                                          PlaceholderText="Search species"
+                                          AutomationProperties.Name="Target species"/>
             </StackPanel>
             <StackPanel Grid.Column="2" Spacing="4">
                 <TextBlock Text="Gender" FontWeight="SemiBold"/>
@@ -61,35 +47,23 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="vm:PassiveSlotViewModel">
-                                    <Grid ColumnDefinitions="*,Auto" Margin="0,0,6,6">
-                                        <AutoCompleteBox ItemsSource="{Binding FilteredOptions}"
-                                                         SelectedItem="{Binding Selected, Mode=TwoWay}"
-                                                         Text="{Binding Query, Mode=TwoWay}"
-                                                         ValueMemberBinding="{Binding Name}"
-                                                         FilterMode="Contains"
-                                                         MinimumPrefixLength="0"
-                                                         HorizontalAlignment="Stretch"
-                                                         PlaceholderText=""
-                                                         GotFocus="OnPickerGotFocus"
-                                                         PointerPressed="OnPickerPressed"
-                                                         AutomationProperties.Name="Required passive">
-                                            <AutoCompleteBox.ItemTemplate>
-                                                <DataTemplate x:DataType="vm:PassiveSkillOption">
-                                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
-                                                        <TextBlock Text="⚠"
-                                                                   Foreground="#E0A100"
-                                                                   IsVisible="{Binding HasWarning}"
-                                                                   ToolTip.Tip="{Binding WarningText}"/>
-                                                        <TextBlock Grid.Column="1" Text="{Binding Name}"/>
-                                                    </Grid>
-                                                </DataTemplate>
-                                            </AutoCompleteBox.ItemTemplate>
-                                        </AutoCompleteBox>
-                                        <Button Grid.Column="1" Content="▾" MinWidth="32" Padding="6,4"
-                                                Click="OnSlotChevronClick"
-                                                ToolTip.Tip="Open the passive list"
-                                                AutomationProperties.Name="Open required passive list"/>
-                                    </Grid>
+                                    <views:SearchableDropDown Margin="0,0,6,6"
+                                                              ItemsSource="{Binding FilteredOptions}"
+                                                              SelectedItem="{Binding Selected, Mode=TwoWay}"
+                                                              Text="{Binding Query, Mode=TwoWay}"
+                                                              AutomationProperties.Name="Required passive">
+                                        <views:SearchableDropDown.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:PassiveSkillOption">
+                                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                                                    <TextBlock Text="⚠"
+                                                               Foreground="#E0A100"
+                                                               IsVisible="{Binding HasWarning}"
+                                                               ToolTip.Tip="{Binding WarningText}"/>
+                                                    <TextBlock Grid.Column="1" Text="{Binding Name}"/>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </views:SearchableDropDown.ItemTemplate>
+                                    </views:SearchableDropDown>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
@@ -103,35 +77,23 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="vm:PassiveSlotViewModel">
-                                    <Grid ColumnDefinitions="*,Auto" Margin="0,0,6,6">
-                                        <AutoCompleteBox ItemsSource="{Binding FilteredOptions}"
-                                                         SelectedItem="{Binding Selected, Mode=TwoWay}"
-                                                         Text="{Binding Query, Mode=TwoWay}"
-                                                         ValueMemberBinding="{Binding Name}"
-                                                         FilterMode="Contains"
-                                                         MinimumPrefixLength="0"
-                                                         HorizontalAlignment="Stretch"
-                                                         PlaceholderText=""
-                                                         GotFocus="OnPickerGotFocus"
-                                                         PointerPressed="OnPickerPressed"
-                                                         AutomationProperties.Name="Optional passive">
-                                            <AutoCompleteBox.ItemTemplate>
-                                                <DataTemplate x:DataType="vm:PassiveSkillOption">
-                                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
-                                                        <TextBlock Text="⚠"
-                                                                   Foreground="#E0A100"
-                                                                   IsVisible="{Binding HasWarning}"
-                                                                   ToolTip.Tip="{Binding WarningText}"/>
-                                                        <TextBlock Grid.Column="1" Text="{Binding Name}"/>
-                                                    </Grid>
-                                                </DataTemplate>
-                                            </AutoCompleteBox.ItemTemplate>
-                                        </AutoCompleteBox>
-                                        <Button Grid.Column="1" Content="▾" MinWidth="32" Padding="6,4"
-                                                Click="OnSlotChevronClick"
-                                                ToolTip.Tip="Open the passive list"
-                                                AutomationProperties.Name="Open optional passive list"/>
-                                    </Grid>
+                                    <views:SearchableDropDown Margin="0,0,6,6"
+                                                              ItemsSource="{Binding FilteredOptions}"
+                                                              SelectedItem="{Binding Selected, Mode=TwoWay}"
+                                                              Text="{Binding Query, Mode=TwoWay}"
+                                                              AutomationProperties.Name="Optional passive">
+                                        <views:SearchableDropDown.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:PassiveSkillOption">
+                                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                                                    <TextBlock Text="⚠"
+                                                               Foreground="#E0A100"
+                                                               IsVisible="{Binding HasWarning}"
+                                                               ToolTip.Tip="{Binding WarningText}"/>
+                                                    <TextBlock Grid.Column="1" Text="{Binding Name}"/>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </views:SearchableDropDown.ItemTemplate>
+                                    </views:SearchableDropDown>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>

@@ -1,0 +1,37 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="PalCalc.UI.Avalonia.Views.SearchableDropDown">
+
+    <!-- TextBox + chevron + Popup/ListBox. Opening is explicit. Choosing a row
+         commits that exact item and closes the popup. Nothing here reopens the
+         list while a click is landing on a scrolled row. -->
+    <Grid x:Name="Root" ColumnDefinitions="*,Auto">
+        <TextBox x:Name="Input"
+                 PlaceholderText=""
+                 KeyDown="OnInputKeyDown"
+                 PointerPressed="OnInputPressed"
+                 TextChanged="OnInputTextChanged"/>
+        <Button Grid.Column="1" Content="▾" MinWidth="32" Padding="6,4"
+                Click="OnChevronClick"
+                ToolTip.Tip="Open the list"/>
+        <Popup x:Name="DropPopup"
+               PlacementTarget="{Binding #Root}"
+               Placement="Bottom"
+               IsLightDismissEnabled="True"
+               Closed="OnPopupClosed">
+            <Border MinWidth="180"
+                    MaxHeight="240"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="2">
+                <ListBox x:Name="Choices"
+                         MaxHeight="236"
+                         Focusable="False"
+                         PointerReleased="OnChoiceReleased"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+            </Border>
+        </Popup>
+    </Grid>
+</UserControl>
