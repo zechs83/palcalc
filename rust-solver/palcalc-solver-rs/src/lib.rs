@@ -1,8 +1,10 @@
 //! Rust port of the PalCalc breeding solver, loaded by PalCalc Avalonia Edition.
 //!
 //! The original solver (C#, `PalCalc.Solver`) is by Tyler Camp, MIT License.
-//! Phase 1 only proves the bridge works: C# can load this library, read its
-//! version, and pass JSON both ways. The solver itself is ported in later phases.
+//! Phase 2: game data is loaded once and kept under a handle, and `pcs_solve` runs a
+//! search with live progress and Pause/Cancel. The search itself only finds Pals the
+//! save already has; breeding is ported in Phase 3. `rust-solver/PROTOCOL.md`
+//! describes the JSON formats.
 //!
 //! # How C# talks to this library
 //! - Every function is `extern "C"` and named `pcs_*` (PalCalc solver).
@@ -13,11 +15,19 @@
 //!   `{"ok":false,"error":"..."}`, so a bad request never crashes the app.
 //!   A Rust panic is caught at the boundary and reported the same way.
 
-use std::ffi::{CStr, CString, c_char};
+pub mod game_data;
+pub mod protocol;
+pub mod solve;
+
+use std::ffi::{CStr, CString, c_char, c_void};
 use std::panic::{self, AssertUnwindSafe};
 
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Value, json};
+
+use crate::game_data::GameData;
+use crate::protocol::SolveRequest;
+use crate::solve::{Control, Host, Status};
 
 /// This library's version, from `Cargo.toml`, NUL-terminated for C.
 static VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "\0");
@@ -76,6 +86,102 @@ pub unsafe extern "C" fn pcs_echo_json(input: *const c_char) -> *mut c_char {
     // SAFETY: the caller promises `input` is null or a valid NUL-terminated string.
     let reply = unsafe { with_utf8(input, echo_json) };
     into_c_string(reply.to_json())
+}
+
+/// Reads game data (see PROTOCOL.md) and keeps it for later searches.
+/// Replies `{"ok":true,"value":{"handle":N}}`. Free the reply with [`pcs_free_string`];
+/// release the data with [`pcs_unload_game_data`] when no longer needed.
+///
+/// # Safety
+/// `input` must be null or point to a NUL-terminated string that stays valid
+/// for the length of this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pcs_load_game_data(input: *const c_char) -> *mut c_char {
+    // SAFETY: the caller promises `input` is null or a valid NUL-terminated string.
+    let reply = unsafe {
+        with_utf8(input, |json| match GameData::from_json(json) {
+            Ok(data) => Reply::ok(json!({ "handle": game_data::store(data) })),
+            Err(e) => Reply::err(e),
+        })
+    };
+    into_c_string(reply.to_json())
+}
+
+/// Forgets game data loaded by [`pcs_load_game_data`]. Returns 1 if it was loaded, else 0.
+/// A search already running keeps its own copy until it ends.
+#[unsafe(no_mangle)]
+pub extern "C" fn pcs_unload_game_data(handle: u64) -> i32 {
+    // Can't panic in practice, but nothing may unwind into C#.
+    panic::catch_unwind(|| i32::from(game_data::remove(handle))).unwrap_or(0)
+}
+
+/// Receives progress. Called on the thread that called [`pcs_solve`] (later phases
+/// may call it from worker threads too). `status` is valid only during the call.
+pub type StatusCallback = unsafe extern "C" fn(user: *mut c_void, status: *const Status);
+
+/// Asked between batches of work: 0 = keep going, 1 = pause, 2 = cancel.
+pub type ControlCallback = unsafe extern "C" fn(user: *mut c_void) -> i32;
+
+/// Runs one search (request format in PROTOCOL.md) and blocks until it ends.
+/// Replies `{"ok":true,"value":{"results":[...],"isCanceled":false}}` or an error.
+/// Free the reply with [`pcs_free_string`].
+///
+/// # Safety
+/// - `request` must be null or a NUL-terminated string valid for the whole call.
+/// - `on_status` and `check_control` must be safe to call with `user` until this
+///   function returns, and must not unwind.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pcs_solve(
+    request: *const c_char,
+    on_status: StatusCallback,
+    check_control: ControlCallback,
+    user: *mut c_void,
+) -> *mut c_char {
+    let host = CallbackHost {
+        on_status,
+        check_control,
+        user,
+    };
+    // SAFETY: the caller promises `request` is null or a valid NUL-terminated string.
+    let reply = unsafe {
+        with_utf8(request, |json| {
+            let request: SolveRequest = match serde_json::from_str(json) {
+                Ok(request) => request,
+                Err(e) => return Reply::err(format!("The search request isn't valid: {e}")),
+            };
+            match solve::solve(&request, &host) {
+                Ok(response) => serde_json::to_value(response)
+                    .map(Reply::ok)
+                    .unwrap_or_else(|e| Reply::err(format!("Could not encode the results: {e}"))),
+                Err(e) => Reply::err(e),
+            }
+        })
+    };
+    into_c_string(reply.to_json())
+}
+
+/// The C# side of a search, reached through the two callbacks.
+struct CallbackHost {
+    on_status: StatusCallback,
+    check_control: ControlCallback,
+    user: *mut c_void,
+}
+
+impl Host for CallbackHost {
+    fn status(&self, status: &Status) {
+        // SAFETY: `pcs_solve`'s caller promises the callback is callable with `user`.
+        unsafe { (self.on_status)(self.user, status) }
+    }
+
+    fn control(&self) -> Control {
+        // SAFETY: as above.
+        match unsafe { (self.check_control)(self.user) } {
+            0 => Control::Run,
+            1 => Control::Pause,
+            // Anything else (including a confused caller) stops the search.
+            _ => Control::Cancel,
+        }
+    }
 }
 
 /// Frees a string this library returned. Null is ignored.

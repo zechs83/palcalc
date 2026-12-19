@@ -6,7 +6,7 @@
     output, so there is no separate Rust build step.
   -->
   <PropertyGroup>
-    <!-- Same as the engine libraries, so later phases can use PalCalc.Solver types. -->
+    <!-- Same as the engine libraries it references. -->
     <TargetFramework>net9.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -33,6 +33,12 @@
 
   <ItemGroup>
     <None Include="$(RustTargetDir)$(RustLibraryName)" Link="$(RustLibraryName)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Requests are built from, and results rebuilt into, the C# solver's own types. -->
+    <ProjectReference Include="..\..\PalCalc.Model\PalCalc.Model.csproj" />
+    <ProjectReference Include="..\..\PalCalc.Solver\PalCalc.Solver.csproj" />
   </ItemGroup>
 
   <ItemGroup>
