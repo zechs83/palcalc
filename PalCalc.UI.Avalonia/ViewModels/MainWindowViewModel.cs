@@ -217,6 +217,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         solver.MaxInputIrrelevantPassivesText = solverDefaults.MaxInputIrrelevantPassivesText;
         solver.MaxBredIrrelevantPassivesText = solverDefaults.MaxBredIrrelevantPassivesText;
         solver.AllowSpecialCakesForPassives = solverDefaults.AllowSpecialCakesForPassives;
+        solver.SolverIndex = solverDefaults.SolverIndex; // RUST-SOLVER
 
         var surgery = Solve.Surgery;
         surgery.UseGenderReversers = false;

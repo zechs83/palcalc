@@ -9,7 +9,7 @@ namespace PalCalc.UI.Avalonia.ViewModels;
 /// workspace. Defaults match a new WPF window except max wild pals: 6 breeding
 /// steps, 0 wild pals, 2 input irrelevant passives, 1 bred irrelevant passive,
 /// 0 threads, cakes off. Max solver steps defaults to 20, the value a new WPF
-/// settings file stores.
+/// settings file stores. The solver itself defaults to the Rust one.
 /// </summary>
 public partial class SolverSettingsViewModel : ViewModelBase
 {
@@ -88,6 +88,21 @@ public partial class SolverSettingsViewModel : ViewModelBase
     [ObservableProperty]
     public partial bool AllowSpecialCakesForPassives { get; set; }
 
+    // RUST-SOLVER: the Solver choice. Remove with rust-solver/ (see rust-solver/README.md).
+    public const int RustSolverIndex = 0;
+    public const int CSharpSolverIndex = 1;
+
+    /// <summary>The Solver dropdown's choices, in index order.</summary>
+    public IReadOnlyList<string> SolverChoices { get; } = ["Rust (faster)", "C# (original)"];
+
+    /// <summary><see cref="RustSolverIndex"/> or <see cref="CSharpSolverIndex"/>.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(UseRustSolver))]
+    public partial int SolverIndex { get; set; } = RustSolverIndex;
+
+    public bool UseRustSolver => SolverIndex != CSharpSolverIndex;
+    // RUST-SOLVER end.
+
     [ObservableProperty]
     public partial bool SettingsAreValid { get; private set; } = true;
 
@@ -135,7 +150,8 @@ public partial class SolverSettingsViewModel : ViewModelBase
             MaxEffortDaysText,
             MaxInputIrrelevantPassivesText,
             MaxBredIrrelevantPassivesText,
-            AllowSpecialCakesForPassives);
+            AllowSpecialCakesForPassives,
+            UseRustSolver); // RUST-SOLVER
 
     partial void OnMaxBreedingStepsTextChanged(string value)
     {
@@ -169,6 +185,19 @@ public partial class SolverSettingsViewModel : ViewModelBase
 
     partial void OnAllowSpecialCakesForPassivesChanged(bool value)
     {
+        if (_ready)
+            Recompute();
+    }
+
+    // RUST-SOLVER: out-of-range indexes (a cleared dropdown) mean Rust.
+    partial void OnSolverIndexChanged(int value)
+    {
+        if (value is not (RustSolverIndex or CSharpSolverIndex))
+        {
+            SolverIndex = RustSolverIndex;
+            return;
+        }
+
         if (_ready)
             Recompute();
     }

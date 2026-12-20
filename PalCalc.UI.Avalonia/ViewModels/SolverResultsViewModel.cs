@@ -114,6 +114,7 @@ public partial class SolverResultsViewModel : ViewModelBase
                 or nameof(SolverSettingsViewModel.MaxInputIrrelevantPassivesText)
                 or nameof(SolverSettingsViewModel.MaxBredIrrelevantPassivesText)
                 or nameof(SolverSettingsViewModel.AllowSpecialCakesForPassives)
+                or nameof(SolverSettingsViewModel.SolverIndex) // RUST-SOLVER
                 or nameof(SolverSettingsViewModel.SettingsAreValid)
                 or nameof(SolverSettingsViewModel.SettingsHelp))
             {
@@ -647,6 +648,7 @@ public partial class SolverResultsViewModel : ViewModelBase
             ClearSolutions();
             OutcomeIsError = false;
             OutcomeMessage = "No breeding path was found. Raise the breeding-step limit, allow a wild pal, or pick an easier target.";
+            AppendNotice(result); // RUST-SOLVER
             HasOutcome = true;
             StatusMessage = "Finished with no path.";
             StepDetail = "";
@@ -677,6 +679,7 @@ public partial class SolverResultsViewModel : ViewModelBase
             OutcomeMessage = ordered.Count == shown.Count
                 ? $"Found {shown.Count.ToString(CultureInfo.InvariantCulture)} breeding {Plural(shown.Count, "path")}, fastest first."
                 : $"Found {ordered.Count.ToString(CultureInfo.InvariantCulture)} breeding paths. Showing the {shown.Count.ToString(CultureInfo.InvariantCulture)} fastest.";
+            AppendNotice(result); // RUST-SOLVER
             HasOutcome = true;
             StatusMessage = "Finished.";
             StepDetail = "";
@@ -691,6 +694,13 @@ public partial class SolverResultsViewModel : ViewModelBase
         // the user moved on during the search. Only scroll for this search's own paths.
         if (firstFound is not null && ReferenceEquals(Solutions.FirstOrDefault(), firstFound))
             RunFinishedWithPaths?.Invoke(this, EventArgs.Empty);
+    }
+
+    // RUST-SOLVER: says when the search ran in the C# solver instead of the Rust one.
+    private void AppendNotice(SolverRunResult result)
+    {
+        if (!string.IsNullOrWhiteSpace(result.Notice))
+            OutcomeMessage += " " + result.Notice;
     }
 
     private void PublishError(Exception ex)

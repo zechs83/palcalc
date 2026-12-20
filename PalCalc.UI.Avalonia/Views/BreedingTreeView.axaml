@@ -393,7 +393,7 @@
                                 <StackPanel Spacing="5">
                                     <!-- Only the number boxes lock during a search; Pause, Resume, and
                                          Cancel must stay clickable. -->
-                                    <Grid ColumnDefinitions="Auto,8,Auto" RowDefinitions="Auto,5,Auto,5,Auto"
+                                    <Grid ColumnDefinitions="Auto,8,Auto" RowDefinitions="Auto,5,Auto,5,Auto,5,Auto"
                                           IsEnabled="{Binding Solve.CanEditSettings}">
                                         <TextBlock Classes="toolbarLabel" Text="Max Solver Steps"
                                                    ToolTip.Tip="{x:Static svc:HelpText.MaxSolverSteps}"/>
@@ -412,6 +412,14 @@
                                         <TextBox Grid.Row="4" Grid.Column="2" Classes="toolbarBox"
                                                  Text="{Binding Settings.MaxEffortDaysText, Mode=TwoWay}"
                                                  AutomationProperties.Name="Max Days"/>
+                                        <!-- RUST-SOLVER: the Solver choice. Remove with rust-solver/. -->
+                                        <TextBlock Grid.Row="6" Classes="toolbarLabel" Text="Solver"
+                                                   ToolTip.Tip="{x:Static svc:HelpText.SolverChoice}"/>
+                                        <ComboBox Grid.Row="6" Grid.Column="2" MinWidth="120"
+                                                  ItemsSource="{Binding Settings.SolverChoices}"
+                                                  SelectedIndex="{Binding Settings.SolverIndex, Mode=TwoWay}"
+                                                  AutomationProperties.Name="Solver"
+                                                  ToolTip.Tip="{x:Static svc:HelpText.SolverChoice}"/>
                                     </Grid>
                                     <StackPanel Orientation="Horizontal" Spacing="6">
                                         <Button Classes.runReady="{Binding Solve.CanRunSolver}"

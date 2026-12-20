@@ -40,7 +40,7 @@
             <TextBlock Text="{Binding Readiness}" FontWeight="SemiBold" TextWrapping="Wrap"/>
             <TextBlock Text="{Binding RunningNote}" Classes="muted" IsVisible="{Binding HasRunningNote}"/>
 
-            <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="12" RowDefinitions="Auto,Auto" RowSpacing="12"
+            <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="12" RowDefinitions="Auto,Auto,Auto" RowSpacing="12"
                   IsEnabled="{Binding CanEditSettings}">
                 <StackPanel Spacing="4">
                     <TextBlock Text="Max Breeding Steps"
@@ -103,6 +103,17 @@
                               AutomationProperties.Name="Allow Special Cakes for Passives"
                               ToolTip.Tip="{x:Static svc:HelpText.AllowSpecialCakesForPassives}"/>
                     <TextBlock Classes="muted" Text="Off by default."/>
+                </StackPanel>
+                <!-- RUST-SOLVER: the Solver choice. Remove with rust-solver/. -->
+                <StackPanel Grid.Row="2" Spacing="4">
+                    <TextBlock Text="Solver"
+                               ToolTip.Tip="{x:Static svc:HelpText.SolverChoice}"/>
+                    <ComboBox ItemsSource="{Binding Settings.SolverChoices}"
+                              SelectedIndex="{Binding Settings.SolverIndex, Mode=TwoWay}"
+                              HorizontalAlignment="Stretch"
+                              AutomationProperties.Name="Solver"
+                              ToolTip.Tip="{x:Static svc:HelpText.SolverChoice}"/>
+                    <TextBlock Classes="muted" Text="Default Rust."/>
                 </StackPanel>
             </Grid>
 

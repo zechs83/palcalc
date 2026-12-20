@@ -45,7 +45,12 @@ public partial class App : Application
             var window = new MainWindowViewModel(
                 loadSave,
                 target,
-                new SolverResultsViewModel(loadSave, target, database, filters: filters, settings: settings),
+                // RUST-SOLVER: SelectableSolverEngine runs the solver picked in Settings, with the
+                // C# solver as fallback. Without rust-solver/, drop the engine argument.
+                new SolverResultsViewModel(
+                    loadSave, target, database,
+                    engine: new SelectableSolverEngine(() => settings.UseRustSolver),
+                    filters: filters, settings: settings),
                 database,
                 filters);
             var remembered = new RememberedSettings(window, new PortableSettingsStore(PortableSettingsStore.DefaultDataFolder()), database);

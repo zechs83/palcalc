@@ -60,6 +60,11 @@ public static class HelpText
         "When disabled, Special Cakes are only used as needed for attack inheritance steps.\n\n" +
         "If enabled, Special Cakes will also be considered for passive inheritance, and ensures 4 passives will be added to the child. This can more-than-double the amount of breeding pairs checked by the solver.";
 
+    // RUST-SOLVER: remove with rust-solver/.
+    public const string SolverChoice =
+        "Which search engine finds the breeding paths. Rust is several times faster and finds the same best paths as the original C# solver. " +
+        "If Rust can't run on this computer, or hits an error, the search runs in C# instead.";
+
     public const string UseGenderReversers =
         "Whether to assume the use of Gender Reversers for breeding effort calculations. This prevents PalCalc from including gender probabilities, and allows PalCalc to force-breed pals with incompatible genders.\n\n" +
         "Each Gender Reverser is named in the breeding steps.";

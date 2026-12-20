@@ -336,6 +336,19 @@ public class SolverResultsViewModelTests
         Assert.AreEqual("No breeding path was found. Raise the breeding-step limit, allow a wild pal, or pick an easier target.", harness.Vm.OutcomeMessage);
     }
 
+    // RUST-SOLVER: remove with rust-solver/.
+    [TestMethod]
+    public async Task Run_AddsTheEnginesNotice_ToTheOutcome()
+    {
+        var harness = await LoadedHarness();
+        Choose(harness, "Lamball");
+        harness.Engine.Result = new SolverRunResult { Results = [], IsCanceled = false, Notice = "Ran in C#." };
+
+        await harness.Vm.RunCommand.ExecuteAsync(null);
+
+        Assert.AreEqual("No breeding path was found. Raise the breeding-step limit, allow a wild pal, or pick an easier target. Ran in C#.", harness.Vm.OutcomeMessage);
+    }
+
     [TestMethod]
     public async Task Run_WithNoResults_SaysSo()
     {
