@@ -1,5 +1,6 @@
-# Checks the Rust workspace in rust/ (see rust/README.md): every crate, the C# bridge to the
-# Rust solver, the solver library the Avalonia downloads carry, and the Slint trial app.
+# Checks the Rust workspace in rust/ (see rust/README.md): every crate (each compared with the
+# C# code it replaces), the C# bridge to the Rust solver, the solver library the Avalonia
+# downloads carry, and the Slint trial app.
 # Runs when rust/, this file, or the C# code the Rust crates are compared against
 # (PalCalc.Model, PalCalc.Solver) changes. It can't publish anything: it builds and tests,
 # and keeps what it builds only as workflow artifacts.
@@ -26,6 +27,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Before the Rust tests: the C# comparison tests run rust/parity/PalCalc.ParityDump.
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.x
+
       # rustup is preinstalled on GitHub's runners; it reads rust/rust-toolchain.toml and
       # installs the pinned Rust version on the first cargo command.
       - name: Rust format, lint, and tests
@@ -34,10 +40,6 @@ jobs:
           cargo fmt --all --check
           cargo clippy --locked --workspace --all-targets -- -D warnings
           cargo test --locked --workspace
-
-      - uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: 11.0.x
 
       # dotnet build runs cargo build itself and copies the library beside the tests.
       - name: C# bridge tests

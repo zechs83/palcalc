@@ -1,14 +1,14 @@
-# PalCalc in Rust
+# Rusty PalCalc
 
-PalCalc Avalonia Edition is moving to Rust one section at a time, GUI last. Each section becomes a crate in this Cargo workspace and is checked against the C# version before anything switches over. The original PalCalc is by Tyler Camp (MIT License); game data still comes from upstream's `PalCalc.Model/db.json` and `breeding.json`, so Palworld updates keep arriving by syncing from upstream.
+Rusty PalCalc is PalCalc Avalonia Edition rewritten in Rust, one section at a time, GUI last. Each section becomes a crate in this Cargo workspace and is checked against the C# version before anything switches over. The original PalCalc is by Tyler Camp (MIT License); game data still comes from upstream's `PalCalc.Model/db.json` and `breeding.json`, so Palworld updates keep arriving by syncing from upstream.
 
 ## Plan
 
 | # | Section | Status |
 |---|---|---|
 | 0 | Cargo workspace + Slint trial app | **Done** (this layout, `prototypes/slint-trial`) |
-| 1 | Game data (`PalCalc.Model`): read `db.json`/`breeding.json` directly | Next |
-| 2 | Save reader (`PalCalc.SaveReader`): first look for a pure-Rust Oodle/Kraken decoder, then the save parser | |
+| 1 | Game data (`PalCalc.Model`): read `db.json`/`breeding.json` directly | **Done** (`crates/palcalc-data`) |
+| 2 | Save reader (`PalCalc.SaveReader`): first look for a pure-Rust Oodle/Kraken decoder, then the save parser | Next |
 | 3 | Solver cleanup: a Rust-native API and the path text the screens show | |
 | 4 | App logic without screens: settings, Target Pals, presets (same `data/*.json` files), log, self-check | |
 | 5 | GUI in Slint, tab by tab | |
@@ -21,18 +21,20 @@ Until step 6 the app players download is still the C# Avalonia app, which alread
 | Folder | What it is |
 |---|---|
 | `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml` | The workspace: its members, locked crate versions, and the pinned Rust version (installs itself on first use). Everything builds into `target/`. |
+| `crates/palcalc-data/` | The game data: every Pal, passive, attack, and element, and the breeding table, read from upstream's `PalCalc.Model/db.json` and `breeding.json` (packed into the program), with the lookups the C# `PalDB` and `PalBreedingDB` offer. The solver doesn't use it yet (step 3). |
 | `crates/palcalc-solver/` | The breeding solver. Builds `libpalcalc_solver.so` (Linux) or `palcalc_solver.dll` (Windows) for the C# app, and a Rust library for the Rust app. |
 | `prototypes/slint-trial/` | A small Slint app that tries what the real screens need: dark theme, a searchable Pal dropdown, a zoomable breeding tree with portraits, one-file builds. Not shipped. |
+| `parity/PalCalc.ParityDump/` | A small C# program that writes what the C# engine reads as plain JSON. Each crate's `tests/csharp_parity.rs` runs it and compares. It stays after the C# app is removed. |
 | `bridge/PalCalc.Solver.Rust/` | The C# bridge. `RustBreedingSolver` is used like the C# `BreedingSolver`. `dotnet build` runs `cargo build` for you. |
 | `bridge/PalCalc.Solver.Rust.Tests/` | Tests: the Rust solver's answers against the C# solver's (whole searches and single formulas), plus progress, Pause, Cancel, and errors. |
 | `bridge/PROTOCOL.md` | The JSON formats and C functions the bridge uses. |
 | `packaging/` | `build-library.sh` builds the solver library for a download (`linux` or `windows`); `check-library.sh` checks it will load on users' machines. |
 
-CI: `.github/workflows/rust.yml` runs format, lint, and tests for the whole workspace and the bridge on Linux and Windows, builds and checks both solver libraries, and builds the Slint trial for both systems (download it from the run's Summary page).
+CI: `.github/workflows/rust.yml` runs format, lint, and tests (including the C# comparisons) for the whole workspace and the bridge on Linux and Windows, builds and checks both solver libraries, and builds the Slint trial for both systems (download it from the run's Summary page).
 
 ## Build and test (fish)
 
-You need Rust (`sudo pacman -S rustup`, then `rustup default stable`).
+You need Rust (`sudo pacman -S rustup`, then `rustup default stable`) and the .NET SDK: the comparison tests run the C# program in `parity/`. To run the Rust tests without .NET, set `PALCALC_SKIP_CSHARP_PARITY=1` (CI never skips them).
 
 ```fish
 cd ~/Documents/Projects/palcalc/rust
@@ -56,6 +58,8 @@ cargo run --release -p slint-trial
 - **About:** the "Made with Slint" credit the real app will carry.
 
 `cargo run --release -p slint-trial -- --screenshot <folder>` draws each tab into PNG files without opening a window. The trial's tests (`tests/headless.rs`) drive the real screens the same way, with clicks, typing, the wheel, and dragging, so screen behavior is tested in CI.
+
+Its Pal list comes from `palcalc-data`.
 
 What the trial found:
 - The tree pans with its own drag handling. Slint's built-in scroll area keeps gliding after the mouse is let go, and a small wobble just before letting go could fling the tree hundreds of pixels.
