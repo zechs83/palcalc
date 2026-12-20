@@ -117,7 +117,7 @@ The main projects:
 - [`PalCalc.Model`](./PalCalc.Model/) contains game data and shared domain models
 - [`PalCalc.SaveReader`](./PalCalc.SaveReader/) reads Palworld save files
 - [`PalCalc.Solver`](./PalCalc.Solver/) calculates and compares breeding paths
-- [`rust`](./rust/) is the Rust version of PalCalc, being built one section at a time. Its solver is already the app's default: several times faster than the C# one
+- [`rust`](./rust/) is Rusty PalCalc, the Rust version of PalCalc, being built one section at a time. Its solver is already the app's default: several times faster than the C# one
 - [`PalCalc.UI.Avalonia`](./PalCalc.UI.Avalonia/) is this app
 - [`PalCalc.UI`](./PalCalc.UI/) is the original Windows WPF app. It is kept unchanged so game-data updates from the original project stay easy to bring in.
 

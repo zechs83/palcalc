@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Writes what the C# engine reads (game data now; saves in a later phase) as plain JSON, so
+    the Rust crates in rust/ can be checked against it (rust/crates/*/tests/csharp_parity.rs
+    runs it). Not shipped. It stays when the C# app is removed, as long as Rust is checked
+    against upstream's C# code.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- net11.0: the runtime installed here. The engine it reads with targets net9.0. -->
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Platforms>x64</Platforms>
+    <Platform Condition="'$(Platform)' == 'AnyCPU'">x64</Platform>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\PalCalc.Model\PalCalc.Model.csproj" />
+  </ItemGroup>
+</Project>
