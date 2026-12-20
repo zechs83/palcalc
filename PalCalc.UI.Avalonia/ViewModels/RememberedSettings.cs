@@ -123,6 +123,7 @@ public sealed class RememberedSettings
                 MaxInputIrrelevantPassives = solver.MaxInputIrrelevantPassivesText,
                 MaxBredIrrelevantPassives = solver.MaxBredIrrelevantPassivesText,
                 AllowSpecialCakesForPassives = solver.AllowSpecialCakesForPassives,
+                Solver = solver.UseRustSolver ? "Rust" : "CSharp", // RUST-SOLVER
             },
             Surgery = new SurgerySettingsState
             {
@@ -198,6 +199,13 @@ public sealed class RememberedSettings
             SetText(solver.MaxBredIrrelevantPassives, text => target.MaxBredIrrelevantPassivesText = text);
             if (solver.AllowSpecialCakesForPassives is bool cakes)
                 target.AllowSpecialCakesForPassives = cakes;
+            // RUST-SOLVER: remove with rust-solver/.
+            if (solver.Solver is { } solverName)
+            {
+                target.SolverIndex = string.Equals(solverName, "CSharp", StringComparison.OrdinalIgnoreCase)
+                    ? SolverSettingsViewModel.CSharpSolverIndex
+                    : SolverSettingsViewModel.RustSolverIndex;
+            }
         }
 
         if (settings.Surgery is { } surgery)
