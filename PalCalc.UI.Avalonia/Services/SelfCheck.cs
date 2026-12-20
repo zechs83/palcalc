@@ -1,13 +1,16 @@
 using System.Reflection;
 using System.Text;
+using PalCalc.Model;
 using PalCalc.SaveReader;
+using PalCalc.Solver;
 
 namespace PalCalc.UI.Avalonia.Services;
 
 /// <summary>
 /// <c>--self-check</c> on the command line: proves a download works without opening a
 /// window. It checks that libooz (the save decompressor packed inside the single file)
-/// loads and decodes a known sample, and, given a save folder, reads that save. The
+/// loads and decodes a known sample, that the Rust solver finds the same best path as the
+/// C# solver on a tiny search, and, given a save folder, reads that save. The
 /// release workflow runs it on every download before publishing; exit code 0 means OK.
 /// </summary>
 public static class SelfCheck
@@ -74,6 +77,9 @@ public static class SelfCheck
             ok = false;
         }
 
+        // RUST-SOLVER: remove this check with rust-solver/ (see rust-solver/README.md).
+        ok &= CheckRustSolver(output);
+
         if (args.Length > 1)
         {
             try
@@ -89,5 +95,66 @@ public static class SelfCheck
         }
 
         return ok ? 0 : 1;
+    }
+
+    // RUST-SOLVER: this method. Two owned Lamballs, each with one wanted passive, and a
+    // target that needs both: one breeding step. Both solvers must agree on the time.
+    private static bool CheckRustSolver(TextWriter output)
+    {
+        try
+        {
+            if (RustSolverEngine.UnavailableReason is { } reason)
+            {
+                output.WriteLine("FAIL rust solver: " + reason);
+                return false;
+            }
+
+            var db = PalDB.LoadEmbedded();
+            var lamball = "Lamball".ToPal(db);
+            var swift = "Swift".ToStandardPassive(db);
+            var runner = "Runner".ToStandardPassive(db);
+            PalInstance Owned(PalGender gender, PassiveSkill passive, int index) => new()
+            {
+                OwnerPlayerId = "self-check",
+                Pal = lamball,
+                Gender = gender,
+                PassiveSkills = [passive],
+                Location = new PalLocation { ContainerId = "self-check", Type = LocationType.Palbox, Index = index },
+                Level = 1,
+                ActiveSkills = [],
+                EquippedActiveSkills = [],
+            };
+
+            var limits = new SolverSearchLimits(
+                MaxBreedingSteps: 2, MaxWildPals: 0, MaxThreads: 1, MaxEffort: TimeSpan.FromDays(7), MaxSolverIterations: 2);
+            var settings = SolverSettingsFactory.Create(
+                db,
+                [Owned(PalGender.MALE, swift, 0), Owned(PalGender.FEMALE, runner, 1)],
+                limits,
+                new GameSettings(),
+                new SurgerySearchOptions(false, 0, false, []));
+            var request = new BreedingSolverRequest(
+                new PalSpecifier { Pal = lamball, RequiredPassives = [swift, runner] },
+                settings);
+
+            static TimeSpan? Best(SolverRunResult result) =>
+                result.Results.Count == 0 ? null : result.Results.Min(pal => pal.BreedingEffort);
+
+            var rust = Best(new RustSolverEngine().Solve(request, new SolverStateController(), _ => { }));
+            var csharp = Best(new BreedingSolverEngine().Solve(request, new SolverStateController(), _ => { }));
+            if (rust is null || rust != csharp)
+            {
+                output.WriteLine($"FAIL rust solver: best path took {rust?.ToString() ?? "none"}, the C# solver's took {csharp?.ToString() ?? "none"}");
+                return false;
+            }
+
+            output.WriteLine("OK   rust solver: loaded and found the same best path as the C# solver");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            output.WriteLine($"FAIL rust solver: {ex.GetType().Name}: {ex.Message}");
+            return false;
+        }
     }
 }

@@ -394,6 +394,7 @@ public class RememberedSettingsTests
         first.Solve.Settings.MaxSolverIterationsText = "15";
         first.Solve.Settings.MaxWildPalsText = "2";
         first.Solve.Settings.AllowSpecialCakesForPassives = true;
+        first.Solve.Settings.SolverIndex = SolverSettingsViewModel.CSharpSolverIndex; // RUST-SOLVER
         first.Solve.Surgery.UseGenderReversers = true;
         first.Solve.Surgery.SkipSurgerySearch = true;
         first.Solve.Surgery.MaxGoldCostText = "5000";
@@ -415,6 +416,7 @@ public class RememberedSettingsTests
         Assert.AreEqual("15", second.Solve.Settings.MaxSolverIterationsText);
         Assert.AreEqual("2", second.Solve.Settings.MaxWildPalsText);
         Assert.IsTrue(second.Solve.Settings.AllowSpecialCakesForPassives);
+        Assert.IsFalse(second.Solve.Settings.UseRustSolver); // RUST-SOLVER
         Assert.IsTrue(second.Solve.Surgery.UseGenderReversers);
         Assert.IsTrue(second.Solve.Surgery.SkipSurgerySearch);
         Assert.AreEqual("5000", second.Solve.Surgery.MaxGoldCostText);
@@ -577,6 +579,7 @@ public class RememberedSettingsTests
         window.LoadSave.GameSettings.BreedingTimeSecondsText = "45";
         window.Solve.Settings.MaxWildPalsText = "4";
         window.Solve.Settings.AllowSpecialCakesForPassives = true;
+        window.Solve.Settings.SolverIndex = SolverSettingsViewModel.CSharpSolverIndex; // RUST-SOLVER
         window.Solve.Surgery.UseGenderReversers = true;
         window.Solve.Surgery.MaxGoldCostText = "900";
         window.Solve.Surgery.Passives[0].IsAllowed = !window.Solve.Surgery.Passives[0].IsAllowed;
@@ -597,6 +600,7 @@ public class RememberedSettingsTests
         Assert.AreEqual(defaults.LoadSave.GameSettings.BreedingTimeSecondsText, window.LoadSave.GameSettings.BreedingTimeSecondsText);
         Assert.AreEqual(defaults.Solve.Settings.MaxWildPalsText, window.Solve.Settings.MaxWildPalsText);
         Assert.IsFalse(window.Solve.Settings.AllowSpecialCakesForPassives);
+        Assert.IsTrue(window.Solve.Settings.UseRustSolver); // RUST-SOLVER
         Assert.IsFalse(window.Solve.Surgery.UseGenderReversers);
         Assert.AreEqual("0", window.Solve.Surgery.MaxGoldCostText);
         Assert.AreEqual(defaults.Solve.Surgery.Passives[0].IsAllowed, window.Solve.Surgery.Passives[0].IsAllowed);

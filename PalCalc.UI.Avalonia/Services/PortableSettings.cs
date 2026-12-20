@@ -74,6 +74,9 @@ public sealed class SolverSettingsState
     public string? MaxBredIrrelevantPassives { get; set; }
 
     public bool? AllowSpecialCakesForPassives { get; set; }
+
+    // RUST-SOLVER: "Rust" or "CSharp"; missing or anything else means Rust. Remove with rust-solver/.
+    public string? Solver { get; set; }
 }
 
 public sealed class SurgerySettingsState

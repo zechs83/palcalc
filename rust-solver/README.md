@@ -2,7 +2,9 @@
 
 A port of the PalCalc breeding solver (`PalCalc.Solver`, originally by Tyler Camp, MIT License) to Rust, loaded by PalCalc Avalonia Edition. Save reading, game data, and the app's screens stay in C#.
 
-**Status:** Phase 3.5b of 5. `RustBreedingSolver` runs the breeding search in Rust on every core (or the "max threads" setting) with live progress, Pause, and Cancel, and its results come back as the same objects the C# solver returns. Unlike C#, the result list is the same whatever the thread count. Every solver feature works: required attacks, Special Cakes (for attacks, and for passives), Gender Reversers, and surgery. Paths come back with each parent's attack loadout, their cake count, and any surgery. Checked against C#: the breeding math bit for bit, the starting list entry for entry, and the search's best path and every bred Pal's time and cakes over random searches. The app doesn't use this folder yet.
+**Status:** Phase 5, step 1: the app uses it. `RustBreedingSolver` runs the breeding search in Rust on every core (or the "max threads" setting) with live progress, Pause, and Cancel, and its results come back as the same objects the C# solver returns. Unlike C#, the result list is the same whatever the thread count. Every solver feature works: required attacks, Special Cakes (for attacks, and for passives), Gender Reversers, and surgery. Paths come back with each parent's attack loadout, their cake count, and any surgery. Checked against C#: the breeding math bit for bit, the starting list entry for entry, and the search's best path and every bred Pal's time and cakes over random searches.
+
+In the app, the **Solver** setting (Solve tab and Breeding Dashboard & Tree) picks Rust (the default) or C#. If the Rust library can't be loaded, or a search fails in it, that search runs in C# and the outcome says so; the details go to `data/log.txt`. `--self-check` runs a tiny search in both and fails if Rust is missing or disagrees. The single-file download packs the library inside (`BundleRustSolver` in the app's `.csproj`). Still to do (step 2): building the library for older Linux and for Windows in the release workflow, and the license notices.
 
 ## What's here
 
@@ -50,5 +52,13 @@ Everything for this experiment lives in this folder, plus a few marked lines els
    ```fish
    grep -rn RUST-SOLVER ~/Documents/Projects/palcalc --exclude-dir=bin --exclude-dir=obj
    ```
-   So far that's one line in `PalCalc.Solver/PalCalc.Solver.csproj` that lets these tests reach the C# solver's internal formulas.
-4. Build and test the app as usual. It uses the C# solver.
+   They are:
+   - `PalCalc.Solver/PalCalc.Solver.csproj`: one line that lets these tests reach the C# solver's internal formulas.
+   - `PalCalc.UI.Avalonia/PalCalc.UI.Avalonia.csproj`: the reference to `PalCalc.Solver.Rust` and the `BundleRustSolver` step.
+   - `PalCalc.UI.Avalonia/Services/RustSolverEngine.cs` and `PalCalc.UI.Avalonia.Tests/SolverChoiceTests.cs`: delete both files.
+   - The Solver setting: `SolverSettingsViewModel.cs`, `PortableSettings.cs`, `RememberedSettings.cs`, `MainWindowViewModel.cs` (reset), `HelpText.cs`, and the dropdowns in `SolverResultsView.axaml` and `BreedingTreeView.axaml`.
+   - `App.axaml.cs`: drop the `engine:` argument (the app then uses the C# solver).
+   - The outcome notice: `BreedingSolverEngine.cs` (`Notice`) and `SolverResultsViewModel.cs` (`AppendNotice`).
+   - `README.md`: the Rust notes in "For contributors".
+   - `SelfCheck.cs` (`CheckRustSolver`), plus the marked lines in `SelfCheckTests.cs`, `PortableSettingsTests.cs`, and `SolverResultsViewModelTests.cs`.
+4. Build and test the app as usual. It uses the C# solver, and building no longer needs Rust.

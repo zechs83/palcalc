@@ -56,6 +56,37 @@
     </ItemGroup>
   </Target>
 
+  <!--
+    RUST-SOLVER: packs the Rust solver library inside the single file, as BundleLibOoz does for
+    libooz (the bridge project only copies it beside the app). Remove with rust-solver/.
+    The library comes from -p:RustSolverLibrary=<path> when given (a release build passes one
+    built for older Linux or for Windows), otherwise from the crate's own cargo output.
+    Without a library for the target, the download is still built and searches use the C#
+    solver, so the build warns instead of failing; the self-check then reports it.
+  -->
+  <Target Name="BundleRustSolver" BeforeTargets="_ComputeFilesToBundle" Condition="'$(PublishSingleFile)' == 'true'">
+    <PropertyGroup>
+      <_RustCrate>$(MSBuildThisFileDirectory)..\rust-solver\palcalc-solver-rs\</_RustCrate>
+      <_RustSolverSource Condition="'$(RustSolverLibrary)' != ''">$(RustSolverLibrary)</_RustSolverSource>
+      <_RustSolverSource Condition="'$(_RustSolverSource)' == '' and '$(RuntimeIdentifier)' == 'linux-x64' and $([MSBuild]::IsOSPlatform('Linux'))">$(_RustCrate)target\release\libpalcalc_solver.so</_RustSolverSource>
+      <_RustSolverSource Condition="'$(_RustSolverSource)' == '' and '$(RuntimeIdentifier)' == 'win-x64' and $([MSBuild]::IsOSPlatform('Windows'))">$(_RustCrate)target\release\palcalc_solver.dll</_RustSolverSource>
+      <_RustSolverSource Condition="'$(_RustSolverSource)' == '' and '$(RuntimeIdentifier)' == 'win-x64'">$(_RustCrate)target\x86_64-pc-windows-gnu\release\palcalc_solver.dll</_RustSolverSource>
+      <_RustSolverName Condition="'$(RuntimeIdentifier)' == 'win-x64'">palcalc_solver.dll</_RustSolverName>
+      <_RustSolverName Condition="'$(RuntimeIdentifier)' != 'win-x64'">libpalcalc_solver.so</_RustSolverName>
+    </PropertyGroup>
+    <Warning Condition="!Exists('$(_RustSolverSource)')"
+             Text="No Rust solver library for $(RuntimeIdentifier) at '$(_RustSolverSource)'. This download will use the C# solver." />
+    <ItemGroup>
+      <!-- Drop the copy the bridge made for this computer: it may be for another system. -->
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Filename)' == 'libpalcalc_solver' or '%(Filename)' == 'palcalc_solver'" />
+      <ResolvedFileToPublish Include="$(_RustSolverSource)" Condition="Exists('$(_RustSolverSource)')"
+                             RelativePath="$(_RustSolverName)"
+                             AssetType="native"
+                             CopyToPublishDirectory="PreserveNewest"
+                             ExcludeFromSingleFile="false" />
+    </ItemGroup>
+  </Target>
+
   <ItemGroup>
     <!-- icon.png is the window icon; the .ico goes into the Windows .exe and the .svg is the source drawing. -->
     <AvaloniaResource Include="Assets\**" Exclude="Assets\icon.ico;Assets\icon.svg" />
@@ -97,5 +128,8 @@
     <ProjectReference Include="..\PalCalc.SaveReader\PalCalc.SaveReader.csproj" />
     <!-- Solve builds a BreedingSolverRequest from the loaded pals and the Target screen's PalSpecifier. -->
     <ProjectReference Include="..\PalCalc.Solver\PalCalc.Solver.csproj" />
+    <!-- RUST-SOLVER: the faster Rust solver (rust-solver/). Building runs `cargo build`, so
+         Rust must be installed. Remove this line with the folder (see rust-solver/README.md). -->
+    <ProjectReference Include="..\rust-solver\PalCalc.Solver.Rust\PalCalc.Solver.Rust.csproj" />
   </ItemGroup>
 </Project>

@@ -94,7 +94,7 @@ PalCalc's save support is based on [palworld-save-tools by cheahjs](https://gith
 
 ## For contributors
 
-The Avalonia app targets .NET 11 on x64. The engine libraries target .NET 9 and build on Linux.
+The Avalonia app targets .NET 11 on x64. The engine libraries target .NET 9 and build on Linux. Building the app also builds the Rust solver, so you need Rust too (`sudo pacman -S rustup`, then `rustup default stable`); see [rust-solver](./rust-solver/README.md). <!-- RUST-SOLVER -->
 
 ```fish
 dotnet build PalCalc.UI.Avalonia/PalCalc.UI.Avalonia.csproj -warnaserror
@@ -108,13 +108,14 @@ To build the two downloads into `dist/` (the Windows file is cross-built, so thi
 bash packaging/build-local.sh 1.0.0
 ```
 
-A downloaded file can test itself without opening a window: `--self-check` checks that the save decompressor loads, and with a save folder after it, reads that save. Pushing a version tag such as `v1.0.0` runs [the release workflow](./.github/workflows/avalonia-release.yml), which builds both files, checks the Windows one on Windows, and creates the GitHub Release.
+A downloaded file can test itself without opening a window: `--self-check` checks that the save decompressor loads and that the Rust solver gives the same answer as the C# one, and with a save folder after it, reads that save. Pushing a version tag such as `v1.0.0` runs [the release workflow](./.github/workflows/avalonia-release.yml), which builds both files, checks the Windows one on Windows, and creates the GitHub Release.
 
 The main projects:
 
 - [`PalCalc.Model`](./PalCalc.Model/) contains game data and shared domain models
 - [`PalCalc.SaveReader`](./PalCalc.SaveReader/) reads Palworld save files
 - [`PalCalc.Solver`](./PalCalc.Solver/) calculates and compares breeding paths
+- [`rust-solver`](./rust-solver/) is the same solver ported to Rust: several times faster, and the app's default <!-- RUST-SOLVER -->
 - [`PalCalc.UI.Avalonia`](./PalCalc.UI.Avalonia/) is this app
 - [`PalCalc.UI`](./PalCalc.UI/) is the original Windows WPF app. It is kept unchanged so game-data updates from the original project stay easy to bring in.
 

@@ -19,6 +19,11 @@ public sealed class SolverRunResult
     public required IReadOnlyList<IPalReference> Results { get; init; }
 
     public required bool IsCanceled { get; init; }
+
+    // RUST-SOLVER: set when the search ran in another solver than the one picked
+    // (see SelectableSolverEngine). Remove with rust-solver/.
+    /// <summary>A sentence to show beside the outcome, or <c>null</c>.</summary>
+    public string? Notice { get; init; }
 }
 
 /// <summary>
