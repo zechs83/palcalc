@@ -53,7 +53,10 @@ internal static class RustResultReader
         var kind = node.GetProperty("kind").GetString();
         IPalReference reference = kind switch
         {
-            "owned" => ReadOwned(node, target, settings),
+            // A Gender Reverser can give an owned Pal another gender.
+            "owned" => ReadGender(node) is PalGender reversed
+                ? ReadOwned(node, target, settings).WithGuaranteedGender(settings.DB, reversed, useReverser: true)
+                : ReadOwned(node, target, settings),
             "compositeOwned" => new CompositeOwnedPalReference(
                 ReadOwned(node.GetProperty("male"), target, settings),
                 ReadOwned(node.GetProperty("female"), target, settings)),

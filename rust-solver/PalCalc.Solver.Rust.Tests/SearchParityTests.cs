@@ -31,14 +31,14 @@ public sealed class SearchParityTests
     private static readonly LocationType[] Locations = Enum.GetValues<LocationType>();
 
     /// <summary>
-    /// A random save, target, and settings the Rust search supports (no surgery or Gender
-    /// Reversers). Owned Pals are mostly a step or two from the target so searches find
+    /// A random save, target, and settings the Rust search supports (no surgery). Owned Pals are mostly a step or two from the target so searches find
     /// something. With <paramref name="attacks"/>, the target also requires attacks, and
     /// owned Pals know some (without, the random numbers drawn are the same as before
     /// attacks were supported). With <paramref name="passiveCakes"/>, Special Cakes for
-    /// passives are allowed and the target wants at least one passive.
+    /// passives are allowed and the target wants at least one passive. With
+    /// <paramref name="reversers"/>, Gender Reversers are allowed.
     /// </summary>
-    private static Func<int, BreedingSolverRequest> RandomScenario(Random random, bool attacks = false, bool passiveCakes = false)
+    private static Func<int, BreedingSolverRequest> RandomScenario(Random random, bool attacks = false, bool passiveCakes = false, bool reversers = false)
     {
         var pals = DB.Pals.Where(p => BreedingDB.MinBreedingSteps.ContainsKey(p)).ToList();
         var targetPal = pals[random.Next(pals.Count)];
@@ -165,7 +165,7 @@ public sealed class SearchParityTests
             maxSurgeryCost: 0,
             allowedSurgeryPassives: [],
             skipSurgeryPassivesDuringSearch: false,
-            useGenderReversers: false,
+            useGenderReversers: reversers,
             specialCakePolicy: cakes,
             trainPals: trainPals));
     }
@@ -210,15 +210,38 @@ public sealed class SearchParityTests
         Assert.IsGreaterThan(10, withCakes, $"paths with Special Cakes in {withCakes} of {scenarios}");
     }
 
-    private static (int Scenarios, int WithPaths, int WithBredPaths, int BredChecked, int CSharpVaries, int WithCakes, List<string> Problems) Compare(
-        Random random, int count, bool attacks, bool passiveCakes = false, bool alternateAttacks = false)
+    [TestMethod]
+    public void RustMatchesTheCSharpSolverWithGenderReversers()
     {
+        // Every search allows Gender Reversers; a third also require attacks, a third allow
+        // Special Cakes for passives.
+        var (scenarios, withPaths, withBredPaths, bredChecked, csharpVaries, _, problems) =
+            Compare(new Random(3601), 60, attacks: false, passiveCakes: false, alternateAttacks: false, reversers: true, reversed: out var withReversed);
+        Assert.IsEmpty(problems, string.Join("\n", problems));
+        Assert.IsLessThanOrEqualTo(3, csharpVaries, $"C# itself gave a different best path with more threads in {csharpVaries} of {scenarios} searches.");
+        Assert.IsGreaterThan(15, withPaths, $"paths in {withPaths} of {scenarios}");
+        Assert.IsGreaterThan(12, withBredPaths, $"bred paths in {withBredPaths} of {scenarios}");
+        Assert.IsGreaterThan(1000, bredChecked, $"bred Pals checked: {bredChecked}");
+        Assert.IsGreaterThan(5, withReversed, $"paths using a Gender Reverser on an owned Pal in {withReversed} of {scenarios}");
+    }
+
+    private static (int Scenarios, int WithPaths, int WithBredPaths, int BredChecked, int CSharpVaries, int WithCakes, List<string> Problems) Compare(
+        Random random, int count, bool attacks, bool passiveCakes = false, bool alternateAttacks = false, bool reversers = false)
+        => Compare(random, count, attacks, passiveCakes, alternateAttacks, reversers, out _);
+
+    /// <param name="reversed">Searches whose paths change an owned Pal's gender with a Gender Reverser.</param>
+    private static (int Scenarios, int WithPaths, int WithBredPaths, int BredChecked, int CSharpVaries, int WithCakes, List<string> Problems) Compare(
+        Random random, int count, bool attacks, bool passiveCakes, bool alternateAttacks, bool reversers, out int reversed)
+    {
+        reversed = 0;
         int scenarios = 0, withPaths = 0, withBredPaths = 0, bredChecked = 0, csharpVaries = 0, withCakes = 0;
         var problems = new List<string>();
 
         for (var s = 0; s < count; s++)
         {
-            var scenario = RandomScenario(random, attacks || (alternateAttacks && s % 2 == 1), passiveCakes);
+            var scenario = reversers
+                ? RandomScenario(random, attacks: s % 3 == 1, passiveCakes: s % 3 == 2, reversers: true)
+                : RandomScenario(random, attacks || (alternateAttacks && s % 2 == 1), passiveCakes);
             var request = scenario(1);
             var target = request.Target;
             var settings = request.Settings;
@@ -259,6 +282,12 @@ public sealed class SearchParityTests
                 withBredPaths++;
             if (rust.Results.Any(r => r.ExpectedSpecialCakes > 0))
                 withCakes++;
+            using (var reply = JsonDocument.Parse(rust.RawJson))
+            {
+                if (reply.RootElement.GetProperty("nodes").EnumerateArray()
+                        .Any(n => n.GetProperty("kind").GetString() == "owned" && n.TryGetProperty("gender", out _)))
+                    reversed++;
+            }
 
             // 2. Every result is real.
             for (var i = 0; i < rust.Results.Count; i++)
@@ -290,8 +319,9 @@ public sealed class SearchParityTests
         var problems = new List<string>();
         for (var s = 0; s < 40; s++)
         {
-            // A third of the searches require attacks, a third allow Special Cakes for passives.
-            var scenario = RandomScenario(random, attacks: s % 3 == 1, passiveCakes: s % 3 == 2);
+            // A third of the searches require attacks, a third allow Special Cakes for
+            // passives; every other one allows Gender Reversers.
+            var scenario = RandomScenario(random, attacks: s % 3 == 1, passiveCakes: s % 3 == 2, reversers: s % 2 == 1);
             var one = new RustBreedingSolver().Solve(scenario(1), new SolverStateController());
             if (one.Results.Any(r => r.NumTotalBreedingSteps > 0))
                 withBred++;

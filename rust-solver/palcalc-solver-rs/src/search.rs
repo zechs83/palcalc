@@ -1,8 +1,8 @@
 //! The breeding search: C# `SolverRun`, `SearchFrontier`, `CandidateExpander`,
 //! `CandidatePreFilter`, `DefaultCandidateSelectionPolicy`, `ResultAccumulator`, and
 //! `ResultPostProcessor.Finalize`, with required attacks and Special Cakes (the end of
-//! such a search is in `search/finalize.rs`), but not surgery or Gender Reversers (those
-//! return "not supported yet").
+//! such a search is in `search/finalize.rs`) and Gender Reversers, but not surgery (that
+//! returns "not supported yet").
 //!
 //! The search keeps a *frontier*: for each kind of Pal (species, gender, wanted passives,
 //! wanted IVs) the best few ways found so far to get one. Each step breeds every new pair
@@ -139,7 +139,7 @@ pub struct Node {
     pub levels: i32,
     /// This Pal as male, female, and "opposite of the other parent", made when it
     /// joins the frontier. Only for either-gender Pals.
-    pub variants: [Option<NodeId>; 3],
+    pub variants: [Option<NodeId>; 4],
 }
 
 impl Node {
@@ -165,7 +165,8 @@ fn variant_slot(gender: Gender) -> usize {
         Gender::Male => 0,
         Gender::Female => 1,
         Gender::OppositeWildcard => 2,
-        Gender::Wildcard => unreachable!("either-gender has no variant slot"),
+        // Only owned Pals with Gender Reversers have an either-gender copy.
+        Gender::Wildcard => 3,
     }
 }
 
@@ -465,9 +466,6 @@ pub fn unsupported(request: &SolveRequest, data: &GameData) -> Option<&'static s
         .chain(&target.optional_passives)
         .copied()
         .collect();
-    if settings.use_gender_reversers {
-        return Some("Gender Reversers aren't supported by the Rust solver yet.");
-    }
     // C# runs surgery whenever a wanted passive is allowed for surgery (ResultPostProcessor.ApplySurgery).
     if desired.iter().any(|p| {
         data.passives[*p as usize].supports_surgery && settings.surgery_passives.contains(p)
@@ -511,6 +509,8 @@ pub struct Search<'a> {
     /// Whether the fewest-cakes options are kept next to the fastest ones: with required
     /// attacks or with Special Cakes for passives (C# `PreservesAttackAndCakeOptions`).
     pub preserve: bool,
+    /// Gender Reversers allowed: any Pal can be made the gender a pairing needs.
+    pub reversers: bool,
     /// Children made this step that meet the target, gendered as the target asks
     /// (C# `CandidatePreFilter.TerminalCandidates`). Only when `preserve` is on.
     terminals: Vec<NodeId>,
@@ -695,6 +695,7 @@ impl<'a> Search<'a> {
                 policy => policy,
             },
             preserve: false,
+            reversers: request.settings.use_gender_reversers,
             terminals: Vec::new(),
         };
         search.preserve =
@@ -759,7 +760,7 @@ impl<'a> Search<'a> {
             base_cakes: 0,
             expected_cakes: 0,
             levels: levels_of(c.training),
-            variants: [None; 3],
+            variants: [None; 4],
         };
         self.arena.add(node)
     }
@@ -805,7 +806,7 @@ impl<'a> Search<'a> {
             base_cakes: 0,
             expected_cakes: 0,
             levels: 0,
-            variants: [None; 3],
+            variants: [None; 4],
         };
         self.arena.add(node)
     }
@@ -838,7 +839,7 @@ impl<'a> Search<'a> {
             base_cakes: 0,
             expected_cakes: 0,
             levels: levels_of(w.training),
-            variants: [None; 3],
+            variants: [None; 4],
         };
         self.arena.add(node)
     }
@@ -870,19 +871,48 @@ impl<'a> Search<'a> {
             base_cakes: d.base_cakes,
             expected_cakes: d.expected_cakes,
             levels: d.levels,
-            variants: [None; 3],
+            variants: [None; 4],
         };
         self.arena.add(node)
     }
 
     /// Makes the male, female, and opposite-gender versions of an either-gender Pal
-    /// (C# `WithGuaranteedGender` without Gender Reversers).
+    /// (C# `WithGuaranteedGender`). With Gender Reversers an owned Pal also gets copies of
+    /// every other gender, each linked to all the others.
     fn ensure_variants(&mut self, id: NodeId) {
         let node = self.arena.get(id).clone();
-        if node.gender != Gender::Wildcard || node.variants[0].is_some() {
+        if node.variants.iter().any(Option::is_some) {
             return;
         }
-        let mut variants = [None; 3];
+        if let Kind::Owned { .. } = node.kind {
+            if !self.reversers {
+                return;
+            }
+            let mut variants = [None; 4];
+            for gender in [
+                Gender::Male,
+                Gender::Female,
+                Gender::OppositeWildcard,
+                Gender::Wildcard,
+            ] {
+                variants[variant_slot(gender)] = Some(if gender == node.gender {
+                    id
+                } else {
+                    let mut v = node.clone();
+                    v.gender = gender;
+                    v.variants = [None; 4];
+                    self.arena.add(v)
+                });
+            }
+            for copy in variants.into_iter().flatten() {
+                self.arena.nodes[copy as usize].variants = variants;
+            }
+            return;
+        }
+        if node.gender != Gender::Wildcard {
+            return;
+        }
+        let mut variants = [None; 4];
         for gender in [Gender::Male, Gender::Female, Gender::OppositeWildcard] {
             let variant = match node.kind {
                 Kind::Owned { .. } => None,
@@ -892,7 +922,7 @@ impl<'a> Search<'a> {
                     _ => {
                         let mut v = node.clone();
                         v.gender = gender;
-                        v.variants = [None; 3];
+                        v.variants = [None; 4];
                         self.arena.add(v)
                     }
                 }),
@@ -909,7 +939,12 @@ impl<'a> Search<'a> {
                         _ => odds.male.min(odds.female),
                     };
                     // C# `(int)Math.Round(1 / probability)`: float division, double rounding.
-                    let captures = f64::from(1.0f32 / probability).round_ties_even() as i32;
+                    // With a Gender Reverser one catch is enough.
+                    let captures = if self.reversers {
+                        1
+                    } else {
+                        f64::from(1.0f32 / probability).round_ties_even() as i32
+                    };
                     let mut v = node.clone();
                     v.gender = gender;
                     v.kind = Kind::Wild {
@@ -937,7 +972,7 @@ impl<'a> Search<'a> {
                         data.gender_odds(),
                         base_breedings,
                         gender,
-                        false,
+                        self.reversers,
                     );
                     let self_effort = effort::self_breeding_effort(
                         &self.request.settings.game_settings,
@@ -973,10 +1008,22 @@ impl<'a> Search<'a> {
         self.arena.nodes[id as usize].variants = variants;
     }
 
-    /// C# `IPalReference.WithGuaranteedGender(db, gender, useReverser: false)`.
+    /// C# `IPalReference.WithGuaranteedGender(db, gender, useReverser)`.
     /// Variants must already exist (see [`Search::ensure_variants`]).
     fn with_gender(&self, id: NodeId, gender: Gender) -> Result<NodeId, String> {
         let node = self.arena.get(id);
+        if let Kind::Owned { .. } = node.kind {
+            // An owned Pal keeps its gender unless a Gender Reverser changes it.
+            if node.gender == gender || (gender == Gender::Wildcard && !self.reversers) {
+                return Ok(id);
+            }
+            if !self.reversers {
+                // C# throws here; it isn't reachable without Gender Reversers.
+                return Err("A Pal's gender can't be changed without a Gender Reverser.".to_owned());
+            }
+            return node.variants[variant_slot(gender)]
+                .ok_or_else(|| "A Pal's gendered copies weren't prepared.".to_owned());
+        }
         if gender == Gender::Wildcard {
             return Ok(id);
         }
@@ -994,11 +1041,8 @@ impl<'a> Search<'a> {
             return node.variants[variant_slot(gender)]
                 .ok_or_else(|| "A Pal's gendered copies weren't prepared.".to_owned());
         }
-        if node.gender == gender && matches!(node.kind, Kind::Owned { .. }) {
-            return Ok(id);
-        }
-        // C# throws here; it isn't reachable without Gender Reversers.
-        Err("A Pal's gender can't be changed without a Gender Reverser.".to_owned())
+        // C# throws here: only either-gender wild and bred Pals get a gender.
+        Err("A wild or bred Pal's gender was set twice.".to_owned())
     }
 
     fn parent_effort(&self, id: NodeId) -> ParentEffort {
@@ -1412,7 +1456,8 @@ impl<'a> Search<'a> {
     ) -> Result<(), String> {
         let settings = &self.request.settings;
         let (pa, pb) = (self.arena.get(a), self.arena.get(b));
-        if !compatible(pa.gender, pb.gender) || a == b {
+        // With Gender Reversers any two Pals can pair, but never a Pal with itself.
+        if (!self.reversers && !compatible(pa.gender, pb.gender)) || a == b {
             return Ok(());
         }
         if pa.wild + pb.wild > settings.max_wild_pals
@@ -1457,7 +1502,7 @@ impl<'a> Search<'a> {
         // C# orders the pair by hash code; Rust by creation order.
         let ordered = |x: NodeId, y: NodeId| if x <= y { (x, y) } else { (y, x) };
         let mut gendered = Vec::new();
-        if pa.gender != Gender::Wildcard || pb.gender != Gender::Wildcard {
+        if !self.reversers && (pa.gender != Gender::Wildcard || pb.gender != Gender::Wildcard) {
             let (x, y) = ordered(a, b);
             gendered.push(self.preferred_genders(x, y)?);
         } else {
@@ -1754,7 +1799,7 @@ impl<'a> Search<'a> {
         if gender == Gender::Wildcard || self.arena.get(id).gender == gender {
             return Ok(Some(id));
         }
-        if self.arena.get(id).gender != Gender::Wildcard {
+        if self.arena.get(id).gender != Gender::Wildcard && !self.reversers {
             return Ok(None);
         }
         self.ensure_variants(id);
@@ -1817,7 +1862,7 @@ impl<'a> Search<'a> {
             let gender = self.arena.get(id).gender;
             // C# `EnforceRequiredGender`.
             let id = if required_gender != Gender::Wildcard && gender != required_gender {
-                if gender != Gender::Wildcard {
+                if gender != Gender::Wildcard && !self.reversers {
                     continue;
                 }
                 self.ensure_variants(id);

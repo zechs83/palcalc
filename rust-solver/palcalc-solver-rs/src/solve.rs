@@ -122,7 +122,8 @@ impl NodeTable {
 }
 
 fn owned_json(search: &Search, id: NodeId) -> OwnedNode {
-    match search.node(id).kind {
+    let node = search.node(id);
+    match node.kind {
         Kind::Owned {
             owned,
             attacks,
@@ -131,6 +132,9 @@ fn owned_json(search: &Search, id: NodeId) -> OwnedNode {
             owned,
             attacks: attacks_json(attacks),
             training: training_json(training),
+            // Only a Gender Reverser changes an owned Pal's gender.
+            gender: (node.gender != search.request().owned_pals[owned].gender)
+                .then_some(node.gender),
         },
         _ => unreachable!("a pair holds two owned Pals"),
     }
@@ -546,9 +550,6 @@ pub(crate) mod tests {
         let swift = ANY_ANUBIS.replace(r#""requiredPassives":[]"#, r#""requiredPassives":[0]"#);
 
         let mut cases = Vec::new();
-        let mut reversers = request(handle, ANY_ANUBIS, "[]");
-        reversers.settings.use_gender_reversers = true;
-        cases.push(reversers);
         // Swift supports surgery; allowing it turns surgery on.
         let mut surgery = request(handle, &swift, "[]");
         surgery.settings.surgery_passives = vec![0];
@@ -572,6 +573,9 @@ pub(crate) mod tests {
         assert!(solve(&fine, &host).is_ok());
         fine = request(handle, &swift, "[]");
         fine.settings.special_cake_policy = SpecialCakePolicy::AttacksAndPassives;
+        assert!(solve(&fine, &host).is_ok());
+        fine = request(handle, ANY_ANUBIS, "[]");
+        fine.settings.use_gender_reversers = true;
         assert!(solve(&fine, &host).is_ok());
         game_data::remove(handle);
     }
@@ -665,6 +669,47 @@ pub(crate) mod tests {
         for (count, effort) in with_cakes {
             assert!(count > 0);
             assert!(effort < fastest_without);
+        }
+    }
+
+    #[test]
+    fn gender_reversers_let_two_males_breed() {
+        let handle = game_data::store(GameData::from_json(&sample_json()).unwrap());
+        let males = format!(
+            "[{},{}]",
+            owned(1, "male", "[]", 1, (0, 0, 0)),
+            owned(2, "male", "[]", 1, (0, 0, 0))
+        );
+        let mut req = request(handle, ANY_ANUBIS, &males);
+        let host = ScriptedHost::new(vec![Control::Run]);
+        assert!(solve(&req, &host).unwrap().results.is_empty());
+
+        req.settings.use_gender_reversers = true;
+        let response = solve(&req, &host).unwrap();
+        game_data::remove(handle);
+        assert!(!response.results.is_empty());
+        for result in response.result_nodes() {
+            let ResultNode::Bred {
+                parent1, parent2, ..
+            } = result
+            else {
+                panic!("expected a bred Anubis, got {result:?}");
+            };
+            // Both are owned males, so a reverser gives them opposite genders. As in C#,
+            // with no time difference either way, one is "either gender" and the other
+            // "the opposite one".
+            let genders: Vec<Option<Gender>> = [parent1, parent2]
+                .iter()
+                .map(|&&p| match &response.nodes[p] {
+                    ResultNode::Owned(o) => o.gender,
+                    other => panic!("expected owned parents, got {other:?}"),
+                })
+                .collect();
+            assert!(
+                genders.contains(&Some(Gender::Wildcard))
+                    && genders.contains(&Some(Gender::OppositeWildcard)),
+                "{genders:?}"
+            );
         }
     }
 
