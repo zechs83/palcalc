@@ -2,9 +2,9 @@
 
 A port of the PalCalc breeding solver (`PalCalc.Solver`, originally by Tyler Camp, MIT License) to Rust, loaded by PalCalc Avalonia Edition. Save reading, game data, and the app's screens stay in C#.
 
-**Status:** Phase 5, step 1: the app uses it. `RustBreedingSolver` runs the breeding search in Rust on every core (or the "max threads" setting) with live progress, Pause, and Cancel, and its results come back as the same objects the C# solver returns. Unlike C#, the result list is the same whatever the thread count. Every solver feature works: required attacks, Special Cakes (for attacks, and for passives), Gender Reversers, and surgery. Paths come back with each parent's attack loadout, their cake count, and any surgery. Checked against C#: the breeding math bit for bit, the starting list entry for entry, and the search's best path and every bred Pal's time and cakes over random searches.
+**Status:** Phase 5 done: the app uses it, and the downloads carry it. `RustBreedingSolver` runs the breeding search in Rust on every core (or the "max threads" setting) with live progress, Pause, and Cancel, and its results come back as the same objects the C# solver returns. Unlike C#, the result list is the same whatever the thread count. Every solver feature works: required attacks, Special Cakes (for attacks, and for passives), Gender Reversers, and surgery. Paths come back with each parent's attack loadout, their cake count, and any surgery. Checked against C#: the breeding math bit for bit, the starting list entry for entry, and the search's best path and every bred Pal's time and cakes over random searches.
 
-In the app, the **Solver** setting (Solve tab and Breeding Dashboard & Tree) picks Rust (the default) or C#. If the Rust library can't be loaded, or a search fails in it, that search runs in C# and the outcome says so; the details go to `data/log.txt`. `--self-check` runs a tiny search in both and fails if Rust is missing or disagrees. The single-file download packs the library inside (`BundleRustSolver` in the app's `.csproj`). Still to do (step 2): building the library for older Linux and for Windows in the release workflow, and the license notices.
+In the app, the **Solver** setting (Solve tab and Breeding Dashboard & Tree) picks Rust (the default) or C#. If the Rust library can't be loaded, or a search fails in it, that search runs in C# and the outcome says so; the details go to `data/log.txt`. `--self-check` runs a tiny search in both and fails if Rust is missing or disagrees. The single-file download packs the library inside (`BundleRustSolver` in the app's `.csproj`). Each release builds the library with `packaging/build-library.sh`: Linux on Ubuntu 22.04 (runs on glibc 2.35 and newer), Windows cross-built with MinGW-w64 (needs nothing beyond Windows), each checked by `packaging/check-library.sh`.
 
 ## What's here
 
@@ -13,11 +13,12 @@ In the app, the **Solver** setting (Solve tab and Breeding Dashboard & Tree) pic
 | `palcalc-solver-rs/` | The Rust library. Builds `libpalcalc_solver.so` (Linux) or `palcalc_solver.dll` (Windows). |
 | `PalCalc.Solver.Rust/` | The C# bridge. `RustBreedingSolver` is used like the C# `BreedingSolver`. `dotnet build` runs `cargo build` for you. |
 | `PalCalc.Solver.Rust.Tests/` | Tests: Rust's answers against the C# solver's (whole searches and single formulas), plus progress, Pause, Cancel, and errors. |
+| `packaging/` | `build-library.sh` builds the library for a download (`linux` or `windows`) and `check-library.sh` checks it will load on users' machines. |
 | `PROTOCOL.md` | The JSON formats and C functions shared by both sides. |
 
-Rust libraries used (all MIT or Apache-2.0, versions locked in `palcalc-solver-rs/Cargo.lock`): `serde` and `serde_json` (JSON), `rayon` (splitting work across cores, with its helpers `rayon-core`, `crossbeam-*`, and `either`). Their notices join the download's `THIRD-PARTY-NOTICES.txt` once the app ships the Rust solver (Phase 5).
+Rust libraries used (all MIT or Apache-2.0, versions locked in `palcalc-solver-rs/Cargo.lock`): `serde` and `serde_json` (JSON), `rayon` (splitting work across cores, with its helpers `rayon-core`, `crossbeam-*`, and `either`). They're listed in the download's `THIRD-PARTY-NOTICES.txt` (only these ship inside the library; `serde_derive`, `syn`, `quote`, `proc-macro2`, and `unicode-ident` run only while building). When `Cargo.lock` gains a crate, add it there too.
 
-CI: `.github/workflows/rust-solver.yml` builds and tests this folder on Linux and Windows whenever it changes.
+CI: `.github/workflows/rust-solver.yml` builds and tests this folder on Linux and Windows whenever it changes, and builds and checks both download libraries.
 
 ## Build and test (fish)
 
@@ -60,5 +61,7 @@ Everything for this experiment lives in this folder, plus a few marked lines els
    - `App.axaml.cs`: drop the `engine:` argument (the app then uses the C# solver).
    - The outcome notice: `BreedingSolverEngine.cs` (`Notice`) and `SolverResultsViewModel.cs` (`AppendNotice`).
    - `README.md`: the Rust notes in "For contributors".
+   - `packaging/build-local.sh` and `.github/workflows/avalonia-release.yml`: the marked library steps and the `rust-solver` job.
+   - `PalCalc.UI.Avalonia/Licenses/THIRD-PARTY-NOTICES.txt`: the "Rust solver" section (no marker, since the app shows this file).
    - `SelfCheck.cs` (`CheckRustSolver`), plus the marked lines in `SelfCheckTests.cs`, `PortableSettingsTests.cs`, and `SolverResultsViewModelTests.cs`.
 4. Build and test the app as usual. It uses the C# solver, and building no longer needs Rust.
