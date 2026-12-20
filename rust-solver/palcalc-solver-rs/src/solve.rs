@@ -1,26 +1,22 @@
-//! One search. So far it finds Pals the save already has that satisfy the target
-//! (0-step results), going through the same progress, pause, and cancel steps the
-//! full breeding search will use. The matching rules mirror the C# solver:
-//! `InitialPalBuilder.Build` (which owned Pals may enter a search) and
-//! `PalSpecifier.IsSatisfiedBy` (whether one meets the target).
-//! Results carry the attack details the C# solver would give them (`candidates::owned_candidate`).
-//! The full starting list, with training, pairs, and wild Pals, is in `candidates.rs`;
-//! the breeding search that uses it comes in Phase 3.3.
+//! One search: checks the request, runs the breeding search (`search.rs`), and turns the
+//! paths it finds into result nodes, reporting progress and obeying Pause/Cancel on the way.
+//! Settings the Rust port doesn't handle yet are refused with a "not supported yet" error
+//! (`search::unsupported`) rather than answered differently from C#.
 
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use crate::candidates;
 use crate::game_data::{self, GameData};
-use crate::protocol::{self, Gender, OwnedPal, ResultNode, SolveRequest, SolveResponse, Target};
+use crate::protocol::{
+    Gender, OwnedNode, ResultNode, SolveRequest, SolveResponse, attacks_json, iv_json,
+    training_json,
+};
+use crate::search::{self, Kind, NodeId, Passive, Search};
 
 /// C# `GameConstants.MaxTotalPassives`.
 const MAX_TOTAL_PASSIVES: usize = 4;
 /// C# `PalSpecifier.MaxRequiredAttacks`.
 const MAX_REQUIRED_ATTACKS: usize = 6;
-/// Owned Pals checked between progress/control checks. Small enough that Cancel
-/// feels instant, big enough that checking isn't the slow part.
-const BATCH_SIZE: usize = 256;
 
 /// C# `SolverPhase`; the numbers are part of the C ABI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,64 +60,116 @@ pub trait Host {
     fn control(&self) -> Control;
 }
 
-/// Runs one search. `Err` is a readable message for a bad request.
+/// Runs one search. `Err` is a readable message for a bad or not-yet-supported request.
 pub fn solve(request: &SolveRequest, host: &dyn Host) -> Result<SolveResponse, String> {
     let data = game_data::get(request.game_data)
         .ok_or("The game data for this search isn't loaded (it may have been unloaded).")?;
     validate(request, &data)?;
+    if let Some(reason) = search::unsupported(request, &data) {
+        return Err(reason.to_owned());
+    }
 
     let mut run = Run::new(request, host);
     run.report(true);
 
-    let mut matches = Vec::new();
-    if run.wait_while_paused() {
-        run.status.phase = Phase::Breeding;
-        run.status.work_size = request.owned_pals.len() as i64;
-        run.report(true);
+    let mut search = Search::new(request, &data);
+    let found = if run.wait_while_paused() {
+        search.run(&mut run)?
+    } else {
+        None
+    };
+    run.status.total_work_processed += run.status.work_processed;
 
-        let target = &request.target;
-        let desired: HashSet<u32> = target
-            .required_passives
-            .iter()
-            .chain(&target.optional_passives)
-            .copied()
-            .collect();
-
-        for (batch_index, batch) in request.owned_pals.chunks(BATCH_SIZE).enumerate() {
-            if !run.wait_while_paused() {
-                break;
-            }
-            let offset = batch_index * BATCH_SIZE;
-            matches.extend(
-                batch
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, pal)| satisfies(pal, request, &desired, &data))
-                    .map(|(i, _)| {
-                        ResultNode::Owned(protocol::owned_node(&candidates::owned_candidate(
-                            request,
-                            &data,
-                            offset + i,
-                        )))
-                    }),
-            );
-            run.status.work_processed += batch.len() as i64;
-            run.report(false);
-        }
-        run.status.total_work_processed = run.status.work_processed;
-    }
-
-    let is_canceled = run.canceled;
     run.status.phase = Phase::Finalizing;
     run.report(true);
+    // Like the C# solver, a canceled search returns no paths.
+    let is_canceled = run.canceled || found.is_none();
+    let results = match found {
+        Some(ids) if !is_canceled => ids.iter().map(|&id| result_node(&search, id)).collect(),
+        _ => Vec::new(),
+    };
+    run.canceled = is_canceled;
     run.status.phase = Phase::Finished;
     run.report(true);
 
     Ok(SolveResponse {
-        // Like the C# solver, a canceled search returns no paths.
-        results: if is_canceled { Vec::new() } else { matches },
+        results,
         is_canceled,
     })
+}
+
+fn owned_json(search: &Search, id: NodeId) -> OwnedNode {
+    match search.node(id).kind {
+        Kind::Owned {
+            owned,
+            attacks,
+            training,
+        } => OwnedNode {
+            owned,
+            attacks: attacks_json(attacks),
+            training: training_json(training),
+        },
+        _ => unreachable!("a pair holds two owned Pals"),
+    }
+}
+
+fn gender_json(gender: Gender) -> Option<Gender> {
+    (gender != Gender::Wildcard).then_some(gender)
+}
+
+/// Turns a path into the JSON tree C# rebuilds (`RustResultReader`).
+fn result_node(search: &Search, id: NodeId) -> ResultNode {
+    let node = search.node(id);
+    match node.kind {
+        Kind::Owned { .. } => ResultNode::Owned(owned_json(search, id)),
+        Kind::Composite { male, female } => ResultNode::CompositeOwned {
+            male: owned_json(search, male),
+            female: owned_json(search, female),
+            gender: gender_json(node.gender),
+        },
+        Kind::Wild {
+            num_random,
+            attacks,
+            training,
+            ..
+        } => ResultNode::Wild {
+            pal: node.pal,
+            random_passives: num_random,
+            attacks: attacks_json(attacks),
+            training: training_json(training),
+            gender: gender_json(node.gender),
+        },
+        Kind::Bred {
+            parent1,
+            parent2,
+            passives_probability,
+            ivs_probability,
+            base_breedings,
+            ..
+        } => ResultNode::Bred {
+            pal: node.pal,
+            gender: gender_json(node.gender),
+            parent1: Box::new(result_node(search, parent1)),
+            parent2: Box::new(result_node(search, parent2)),
+            passives: node
+                .effective
+                .iter()
+                .map(|p| match p {
+                    Passive::Known(i) => Some(*i),
+                    _ => None,
+                })
+                .collect(),
+            ivs: [
+                iv_json(node.ivs.hp),
+                iv_json(node.ivs.attack),
+                iv_json(node.ivs.defense),
+            ],
+            passives_probability,
+            ivs_probability,
+            avg_required_breedings: base_breedings,
+            effort_ticks: node.effort.0,
+        },
+    }
 }
 
 /// Checks a request against its game data: sizes and every index.
@@ -174,68 +222,6 @@ pub(crate) fn validate(request: &SolveRequest, data: &GameData) -> Result<(), St
 
 fn dedup_len(items: &[u32]) -> usize {
     items.iter().collect::<HashSet<_>>().len()
-}
-
-/// Whether `pal` can enter the search (C# `InitialPalBuilder`) and already meets the
-/// target (C# `PalSpecifier.IsSatisfiedBy`).
-fn satisfies(
-    pal: &OwnedPal,
-    request: &SolveRequest,
-    desired: &HashSet<u32>,
-    data: &GameData,
-) -> bool {
-    let target = &request.target;
-    pal.pal == target.pal
-        && irrelevant_passive_count(pal, desired) <= request.settings.max_input_irrelevant_passives
-        && gender_matches(target.gender, pal.gender)
-        && iv_matches(target.iv_hp, pal.iv_hp)
-        && iv_matches(target.iv_attack, pal.iv_attack)
-        && iv_matches(target.iv_defense, pal.iv_defense)
-        && target
-            .required_passives
-            .iter()
-            .all(|p| pal.passives.contains(&Some(*p)))
-        && has_required_attacks(pal, target, data)
-}
-
-/// C# `p.PassiveSkills.Except(target.DesiredPassives).Count()`. `Except` drops
-/// duplicates, so a repeated known passive counts once; unknown passives each count.
-fn irrelevant_passive_count(pal: &OwnedPal, desired: &HashSet<u32>) -> i32 {
-    let mut seen = HashSet::new();
-    let count = pal
-        .passives
-        .iter()
-        .filter(|p| match p {
-            Some(index) => !desired.contains(index) && seen.insert(*index),
-            None => true,
-        })
-        .count();
-    i32::try_from(count).unwrap_or(i32::MAX)
-}
-
-fn gender_matches(required: Gender, actual: Gender) -> bool {
-    required == Gender::Wildcard || actual == Gender::Wildcard || actual == required
-}
-
-/// An owned Pal's IV is exact, so it satisfies a minimum when it's at least that value.
-/// A minimum of 0 means "any".
-fn iv_matches(minimum: i32, value: i32) -> bool {
-    minimum == 0 || value >= minimum
-}
-
-/// C# `PalInstance.AvailableActiveSkills`: learned skills plus everything its species
-/// learns by its current level.
-fn has_required_attacks(pal: &OwnedPal, target: &Target, data: &GameData) -> bool {
-    if target.required_attacks.is_empty() {
-        return true;
-    }
-    let leveling = &data.pals[pal.pal as usize].attack_leveling;
-    target.required_attacks.iter().all(|attack| {
-        pal.active_skills.contains(attack)
-            || leveling
-                .iter()
-                .any(|&(learned, level)| learned == *attack && level <= pal.level)
-    })
 }
 
 /// Progress and control bookkeeping for one search.
@@ -311,12 +297,36 @@ impl<'a> Run<'a> {
     }
 }
 
+impl search::Progress for Run<'_> {
+    fn step_started(&mut self, step: i32, work: i64) {
+        self.status.total_work_processed += self.status.work_processed;
+        self.status.phase = Phase::Breeding;
+        self.status.step_index = step;
+        self.status.work_size = work;
+        self.status.work_processed = 0;
+        self.report(true);
+    }
+
+    fn worked(&mut self, done: i64) -> bool {
+        self.status.work_processed = done;
+        self.report(false);
+        self.wait_while_paused()
+    }
+
+    fn step_finished(&mut self, done: i64) -> bool {
+        self.status.work_processed = done;
+        self.report(true);
+        self.wait_while_paused()
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use std::cell::{Cell, RefCell};
 
     use super::*;
     use crate::game_data::tests::sample_json;
+    use crate::protocol::SpecialCakePolicy;
 
     /// Records statuses and answers control checks from a script.
     struct ScriptedHost {
@@ -457,18 +467,105 @@ pub(crate) mod tests {
         assert_eq!(found, vec![1]);
     }
 
+    /// Settings the Rust port can't handle yet are refused, never answered differently.
     #[test]
-    fn attacks_from_leveling_count_by_level() {
-        // Anubis learns attack 1 at level 30.
-        let t = r#"{"pal":0,"gender":"wildcard","requiredPassives":[],"optionalPassives":[],"requiredAttacks":[1],"ivHp":0,"ivAttack":0,"ivDefense":0}"#;
-        let found = run(
-            t,
-            &[
-                owned(0, "male", "[]", 29, (0, 0, 0)),
-                owned(0, "male", "[]", 30, (0, 0, 0)),
-            ],
+    fn unsupported_settings_are_refused() {
+        let handle = game_data::store(GameData::from_json(&sample_json()).unwrap());
+        let host = ScriptedHost::new(vec![Control::Run]);
+        let attacks = ANY_ANUBIS.replace(r#""requiredAttacks":[]"#, r#""requiredAttacks":[1]"#);
+        let swift = ANY_ANUBIS.replace(r#""requiredPassives":[]"#, r#""requiredPassives":[0]"#);
+
+        let mut cases = vec![request(handle, &attacks, "[]")];
+        let mut reversers = request(handle, ANY_ANUBIS, "[]");
+        reversers.settings.use_gender_reversers = true;
+        cases.push(reversers);
+        // Swift supports surgery; allowing it turns surgery on.
+        let mut surgery = request(handle, &swift, "[]");
+        surgery.settings.surgery_passives = vec![0];
+        cases.push(surgery);
+        let mut cakes = request(handle, &swift, "[]");
+        cakes.settings.special_cake_policy = SpecialCakePolicy::AttacksAndPassives;
+        cases.push(cakes);
+
+        for req in &cases {
+            let error = solve(req, &host).unwrap_err();
+            assert!(
+                error.contains("aren't supported") || error.contains("isn't supported"),
+                "{error}"
+            );
+        }
+        // Allowed when there's nothing for those features to do.
+        let mut fine = request(handle, ANY_ANUBIS, "[]");
+        fine.settings.special_cake_policy = SpecialCakePolicy::AttacksAndPassives;
+        fine.settings.surgery_passives = vec![0];
+        assert!(solve(&fine, &host).is_ok());
+        game_data::remove(handle);
+    }
+
+    #[test]
+    fn breeds_the_target_from_two_parents() {
+        let handle = game_data::store(GameData::from_json(&sample_json()).unwrap());
+        // Lamball + Chikipi make Anubis in the sample world.
+        let req = request(
+            handle,
+            ANY_ANUBIS,
+            &format!(
+                "[{},{}]",
+                owned(1, "male", "[]", 1, (0, 0, 0)),
+                owned(2, "female", "[]", 1, (0, 0, 0))
+            ),
         );
-        assert_eq!(found, vec![1]);
+        let response = solve(&req, &ScriptedHost::new(vec![Control::Run])).unwrap();
+        game_data::remove(handle);
+
+        // One path per accepted passive count (0, or 1 random), each from the same parents.
+        assert!(!response.results.is_empty());
+        for result in &response.results {
+            let ResultNode::Bred {
+                pal,
+                parent1,
+                parent2,
+                avg_required_breedings,
+                effort_ticks,
+                ..
+            } = result
+            else {
+                panic!("expected a bred Anubis, got {result:?}");
+            };
+            assert_eq!(*pal, 0);
+            assert!(*avg_required_breedings >= 1);
+            assert!(*effort_ticks > 0);
+            let mut parents: Vec<usize> = [parent1, parent2]
+                .iter()
+                .map(|p| match p.as_ref() {
+                    ResultNode::Owned(o) => o.owned,
+                    other => panic!("expected owned parents, got {other:?}"),
+                })
+                .collect();
+            parents.sort_unstable();
+            assert_eq!(parents, vec![0, 1]);
+        }
+    }
+
+    #[test]
+    fn same_search_same_results() {
+        let handle = game_data::store(GameData::from_json(&sample_json()).unwrap());
+        let owned_pals = format!(
+            "[{},{},{},{}]",
+            owned(1, "male", "[0]", 1, (10, 0, 0)),
+            owned(1, "female", "[]", 1, (0, 0, 0)),
+            owned(2, "female", "[1]", 1, (0, 50, 0)),
+            owned(2, "male", "[0,1]", 1, (0, 0, 0))
+        );
+        let target = ANY_ANUBIS.replace(r#""optionalPassives":[]"#, r#""optionalPassives":[0,1]"#);
+        let mut req = request(handle, &target, &owned_pals);
+        req.settings.max_wild_pals = 1;
+        req.settings.allowed_wild_pals = vec![1, 2];
+        let first = solve(&req, &ScriptedHost::new(vec![Control::Run])).unwrap();
+        let second = solve(&req, &ScriptedHost::new(vec![Control::Run])).unwrap();
+        game_data::remove(handle);
+        assert!(!first.results.is_empty());
+        assert_eq!(first.results, second.results);
     }
 
     #[test]

@@ -137,6 +137,8 @@ public sealed class RustGameData : IDisposable
                 json.WriteStartObject();
                 json.WriteString("internalName", pal.InternalName);
                 json.WriteString("name", pal.Name);
+                // With isVariant, orders Pals like PalId (the search sorts by it).
+                json.WriteNumber("dexNo", pal.Id?.PalDexNo ?? 0);
                 json.WriteStartArray("attackLeveling");
                 foreach (var entry in pal.InternalAttackLeveling)
                 {
@@ -303,6 +305,15 @@ internal static class ProtocolNames
         Model.EggSize.Large => "large",
         Model.EggSize.Huge => "huge",
         _ => throw new ArgumentOutOfRangeException(nameof(size), size, null),
+    };
+
+    public static PalGender ParseGender(string? name) => name switch
+    {
+        "male" => PalGender.MALE,
+        "female" => PalGender.FEMALE,
+        "wildcard" => PalGender.WILDCARD,
+        "oppositeWildcard" => PalGender.OPPOSITE_WILDCARD,
+        _ => throw new RustSolverException($"The Rust solver sent an unknown gender '{name}'."),
     };
 
     public static string Location(LocationType type) => type switch
