@@ -1,0 +1,18 @@
+# The Rust side of PalCalc Avalonia Edition. The whole app is moving to Rust one section at a
+# time (see README.md); each section is a crate here, checked against the C# version.
+[workspace]
+resolver = "3"
+members = [
+    "crates/palcalc-solver",
+    "prototypes/slint-trial",
+]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+publish = false
+
+[profile.release]
+# Smaller, faster builds; the solver is the hot path.
+lto = true
+codegen-units = 1

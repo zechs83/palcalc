@@ -2,7 +2,7 @@
 //! and kept here under a numeric handle so each search doesn't resend ~10 MB.
 //!
 //! Everything refers to other entries by index into these lists, which C# assigns when it
-//! builds the JSON (see `rust-solver/PROTOCOL.md`).
+//! builds the JSON (see `rust/bridge/PROTOCOL.md`).
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};

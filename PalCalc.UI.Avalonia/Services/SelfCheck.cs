@@ -77,7 +77,7 @@ public static class SelfCheck
             ok = false;
         }
 
-        // RUST-SOLVER: remove this check with rust-solver/ (see rust-solver/README.md).
+        // RUST-SOLVER: remove this check with the C# bridge (see rust/README.md).
         ok &= CheckRustSolver(output);
 
         if (args.Length > 1)

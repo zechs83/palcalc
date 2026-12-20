@@ -104,7 +104,7 @@
                               ToolTip.Tip="{x:Static svc:HelpText.AllowSpecialCakesForPassives}"/>
                     <TextBlock Classes="muted" Text="Off by default."/>
                 </StackPanel>
-                <!-- RUST-SOLVER: the Solver choice. Remove with rust-solver/. -->
+                <!-- RUST-SOLVER: the Solver choice. Remove with the C# bridge (see rust/README.md). -->
                 <StackPanel Grid.Row="2" Spacing="4">
                     <TextBlock Text="Solver"
                                ToolTip.Tip="{x:Static svc:HelpText.SolverChoice}"/>

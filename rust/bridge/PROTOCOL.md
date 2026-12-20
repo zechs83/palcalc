@@ -1,6 +1,6 @@
 # How C# and the Rust solver talk
 
-Everything crosses as JSON text (UTF-8, NUL-terminated) through a few plain C functions. Rust code: `palcalc-solver-rs/src/lib.rs`, `game_data.rs`, `protocol.rs`. C# code: `PalCalc.Solver.Rust/`.
+Everything crosses as JSON text (UTF-8, NUL-terminated) through a few plain C functions. Rust code: `crates/palcalc-solver/src/lib.rs`, `game_data.rs`, `protocol.rs`. C# code: `PalCalc.Solver.Rust/`.
 
 Both sides reject JSON fields they don't know, so a mismatch shows up as an error instead of a wrong answer. When you change a format here, change both sides and this file together.
 

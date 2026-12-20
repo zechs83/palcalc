@@ -21,10 +21,10 @@ permissions:
 
 jobs:
   # RUST-SOLVER: builds the Rust solver library each download carries, with
-  # rust-solver/packaging/build-library.sh, which also checks it: Linux on Ubuntu 22.04 so it
+  # rust/packaging/build-library.sh, which also checks it: Linux on Ubuntu 22.04 so it
   # runs on glibc 2.35 and newer, Windows cross-built with MinGW-w64 so it needs nothing beyond
   # Windows itself. The Linux job also runs the Rust tests. Remove this job (and the build job's
-  # `needs`, download step, and RUST_SOLVER_LIBS) with rust-solver/.
+  # `needs`, download step, and RUST_SOLVER_LIBS) with the C# bridge (see rust/README.md).
   rust-solver:
     strategy:
       matrix:
@@ -53,11 +53,11 @@ jobs:
 
       - name: Rust tests
         if: matrix.target == 'linux'
-        working-directory: rust-solver/palcalc-solver-rs
-        run: cargo test --locked
+        working-directory: rust
+        run: cargo test --locked -p palcalc-solver
 
       - name: Build and check the library
-        run: bash rust-solver/packaging/build-library.sh ${{ matrix.target }} rust-libs
+        run: bash rust/packaging/build-library.sh ${{ matrix.target }} rust-libs
 
       - uses: actions/upload-artifact@v7
         with:

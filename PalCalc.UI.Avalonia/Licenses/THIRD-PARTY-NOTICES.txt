@@ -41,8 +41,8 @@ Reads Palworld saves that are compressed with Oodle.
 Rust solver (libpalcalc_solver)
 -------------------------------
 The breeding search, ported to Rust from PalCalc's C# solver (MIT License,
-Copyright (c) 2024 Tyler Camp). Source: the rust-solver folder of the PalCalc source,
-with crate versions locked in rust-solver/palcalc-solver-rs/Cargo.lock.
+Copyright (c) 2024 Tyler Camp). Source: the rust folder of the PalCalc source,
+with crate versions locked in rust/Cargo.lock.
 It includes these Rust libraries, each used under the MIT License (they also offer
 Apache-2.0, and memchr also offers the Unlicense):
 

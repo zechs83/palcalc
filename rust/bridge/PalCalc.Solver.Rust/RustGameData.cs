@@ -290,7 +290,7 @@ public sealed class RustGameData : IDisposable
 /// <summary>A failure reported by, or about, the Rust solver, with a readable message.</summary>
 public sealed class RustSolverException(string message) : Exception(message);
 
-/// <summary>Enum spellings shared with palcalc-solver-rs/src/protocol.rs.</summary>
+/// <summary>Enum spellings shared with crates/palcalc-solver/src/protocol.rs.</summary>
 internal static class ProtocolNames
 {
     public static string Gender(PalGender gender) => gender switch
