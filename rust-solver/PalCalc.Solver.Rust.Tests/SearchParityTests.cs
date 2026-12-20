@@ -31,14 +31,16 @@ public sealed class SearchParityTests
     private static readonly LocationType[] Locations = Enum.GetValues<LocationType>();
 
     /// <summary>
-    /// A random save, target, and settings the Rust search supports (no surgery). Owned Pals are mostly a step or two from the target so searches find
+    /// A random save, target, and settings. Owned Pals are mostly a step or two from the target so searches find
     /// something. With <paramref name="attacks"/>, the target also requires attacks, and
     /// owned Pals know some (without, the random numbers drawn are the same as before
     /// attacks were supported). With <paramref name="passiveCakes"/>, Special Cakes for
     /// passives are allowed and the target wants at least one passive. With
-    /// <paramref name="reversers"/>, Gender Reversers are allowed.
+    /// <paramref name="reversers"/>, Gender Reversers are allowed. With <paramref name="surgery"/>,
+    /// the surgery table can add passives and the target wants at least one it can add
+    /// (without, the random numbers drawn are the same as before surgery was supported).
     /// </summary>
-    private static Func<int, BreedingSolverRequest> RandomScenario(Random random, bool attacks = false, bool passiveCakes = false, bool reversers = false)
+    private static Func<int, BreedingSolverRequest> RandomScenario(Random random, bool attacks = false, bool passiveCakes = false, bool reversers = false, bool surgery = false)
     {
         var pals = DB.Pals.Where(p => BreedingDB.MinBreedingSteps.ContainsKey(p)).ToList();
         var targetPal = pals[random.Next(pals.Count)];
@@ -143,6 +145,31 @@ public sealed class SearchParityTests
         }
         var trainPals = random.Next(2) == 0;
 
+        List<PassiveSkill> surgeryPassives = [];
+        var maxSurgeryCost = 0;
+        var skipSurgeryPassives = false;
+        if (surgery)
+        {
+            var all = DB.StandardPassiveSkills.Where(p => p.SupportsSurgery).ToList();
+            // Usually every passive is allowed at the surgery table; sometimes only some.
+            surgeryPassives = random.Next(3) == 0 ? all.Where(_ => random.Next(2) == 0).ToList() : all;
+            if (surgeryPassives.Count == 0)
+                surgeryPassives = all;
+            if (!target.DesiredPassives.Any(surgeryPassives.Contains))
+            {
+                // Sometimes one that speeds up breeding, which is bred for even when skipped.
+                var extra = random.Next(4) == 0 && surgeryPassives.FirstOrDefault(p => p.TrackedEffects.Count > 0) is { } effect
+                    ? effect
+                    : surgeryPassives[random.Next(surgeryPassives.Count)];
+                if (random.Next(3) != 0 && target.RequiredPassives.Count < 3)
+                    target.RequiredPassives = [.. target.RequiredPassives, extra];
+                else
+                    target.OptionalPassives = [.. target.OptionalPassives, extra];
+            }
+            maxSurgeryCost = random.Next(5) switch { 0 => 0, 1 => 10_000, 2 => 50_000, _ => 120_000 };
+            skipSurgeryPassives = random.Next(2) == 0;
+        }
+
         return threads => new BreedingSolverRequest(target, new BreedingSolverSettings(
             db: DB,
             breedingDB: BreedingDB,
@@ -162,9 +189,9 @@ public sealed class SearchParityTests
             maxBredIrrelevantPassives: maxBredIrrelevant,
             maxEffort: maxEffort,
             maxThreads: threads,
-            maxSurgeryCost: 0,
-            allowedSurgeryPassives: [],
-            skipSurgeryPassivesDuringSearch: false,
+            maxSurgeryCost: maxSurgeryCost,
+            allowedSurgeryPassives: surgeryPassives,
+            skipSurgeryPassivesDuringSearch: skipSurgeryPassives,
             useGenderReversers: reversers,
             specialCakePolicy: cakes,
             trainPals: trainPals));
@@ -225,21 +252,44 @@ public sealed class SearchParityTests
         Assert.IsGreaterThan(5, withReversed, $"paths using a Gender Reverser on an owned Pal in {withReversed} of {scenarios}");
     }
 
+    [TestMethod]
+    public void RustMatchesTheCSharpSolverWithSurgery()
+    {
+        // Every search allows surgery; a quarter also require attacks, a quarter allow
+        // Special Cakes for passives, a quarter allow Gender Reversers.
+        var (scenarios, withPaths, withBredPaths, bredChecked, csharpVaries, _, problems) =
+            Compare(new Random(3701), 60, attacks: false, passiveCakes: false, alternateAttacks: false, reversers: false, surgery: true, out _, out var withSurgery);
+        Assert.IsEmpty(problems, string.Join("\n", problems));
+        Assert.IsLessThanOrEqualTo(3, csharpVaries, $"C# itself gave a different best path with more threads in {csharpVaries} of {scenarios} searches.");
+        Assert.IsGreaterThan(15, withPaths, $"paths in {withPaths} of {scenarios}");
+        Assert.IsGreaterThan(12, withBredPaths, $"bred paths in {withBredPaths} of {scenarios}");
+        Assert.IsGreaterThan(500, bredChecked, $"bred Pals checked: {bredChecked}");
+        Assert.IsGreaterThan(10, withSurgery, $"paths using surgery in {withSurgery} of {scenarios}");
+    }
+
     private static (int Scenarios, int WithPaths, int WithBredPaths, int BredChecked, int CSharpVaries, int WithCakes, List<string> Problems) Compare(
         Random random, int count, bool attacks, bool passiveCakes = false, bool alternateAttacks = false, bool reversers = false)
-        => Compare(random, count, attacks, passiveCakes, alternateAttacks, reversers, out _);
+        => Compare(random, count, attacks, passiveCakes, alternateAttacks, reversers, surgery: false, out _, out _);
 
-    /// <param name="reversed">Searches whose paths change an owned Pal's gender with a Gender Reverser.</param>
     private static (int Scenarios, int WithPaths, int WithBredPaths, int BredChecked, int CSharpVaries, int WithCakes, List<string> Problems) Compare(
         Random random, int count, bool attacks, bool passiveCakes, bool alternateAttacks, bool reversers, out int reversed)
+        => Compare(random, count, attacks, passiveCakes, alternateAttacks, reversers, surgery: false, out reversed, out _);
+
+    /// <param name="reversed">Searches whose paths change an owned Pal's gender with a Gender Reverser.</param>
+    /// <param name="withSurgery">Searches with a path that ends in surgery.</param>
+    private static (int Scenarios, int WithPaths, int WithBredPaths, int BredChecked, int CSharpVaries, int WithCakes, List<string> Problems) Compare(
+        Random random, int count, bool attacks, bool passiveCakes, bool alternateAttacks, bool reversers, bool surgery, out int reversed, out int withSurgery)
     {
         reversed = 0;
+        withSurgery = 0;
         int scenarios = 0, withPaths = 0, withBredPaths = 0, bredChecked = 0, csharpVaries = 0, withCakes = 0;
         var problems = new List<string>();
 
         for (var s = 0; s < count; s++)
         {
-            var scenario = reversers
+            var scenario = surgery
+                ? RandomScenario(random, attacks: s % 4 == 1, passiveCakes: s % 4 == 2, reversers: s % 4 == 3, surgery: true)
+                : reversers
                 ? RandomScenario(random, attacks: s % 3 == 1, passiveCakes: s % 3 == 2, reversers: true)
                 : RandomScenario(random, attacks || (alternateAttacks && s % 2 == 1), passiveCakes);
             var request = scenario(1);
@@ -255,16 +305,18 @@ public sealed class SearchParityTests
             if (rust.RawJson != again.RawJson)
                 problems.Add($"Scenario {s}: two identical Rust searches gave different lists.");
 
-            // 1. Same best path: its time, the fewest Special Cakes at that time, and the fewest
-            //    cakes any path needs. Paths are found exactly when C# finds them.
-            (TimeSpan, int, int)? Best(IEnumerable<IPalReference> results)
+            // 1. Same best path: its time, the fewest Special Cakes and the least surgery gold
+            //    at that time, and the fewest cakes any path needs. Paths are found exactly
+            //    when C# finds them.
+            (TimeSpan, int, int, int)? Best(IEnumerable<IPalReference> results)
             {
                 if (!results.Any())
                     return null;
                 var fastest = results.Min(r => r.BreedingEffort);
                 return (fastest,
                     results.Where(r => r.BreedingEffort == fastest).Min(r => r.ExpectedSpecialCakes),
-                    results.Min(r => r.ExpectedSpecialCakes));
+                    results.Min(r => r.ExpectedSpecialCakes),
+                    results.Where(r => r.BreedingEffort == fastest).Min(r => r.TotalCost));
             }
             var (csharpBest, rustBest) = (Best(csharp), Best(rust.Results));
             // C# breaks ties between equally good Pals in an order that changes with each launch
@@ -282,6 +334,8 @@ public sealed class SearchParityTests
                 withBredPaths++;
             if (rust.Results.Any(r => r.ExpectedSpecialCakes > 0))
                 withCakes++;
+            if (rust.Results.Any(r => r is SurgeryTablePalReference))
+                withSurgery++;
             using (var reply = JsonDocument.Parse(rust.RawJson))
             {
                 if (reply.RootElement.GetProperty("nodes").EnumerateArray()
@@ -298,6 +352,10 @@ public sealed class SearchParityTests
                 // Like C#, a required gender's extra eggs or catches are added after the time
                 // limit is checked, so only either-gender paths must stay within it.
                 var overTime = result.BreedingEffort > settings.MaxEffort && target.RequiredGender == PalGender.WILDCARD;
+                // (C# counts the required passives' gold twice when it adds optional ones on top,
+                // so `TotalCost` can be over the limit; the gold actually spent can't.)
+                if (result is SurgeryTablePalReference surgeryResult && surgeryResult.Operations.Sum(o => o.GoldCost) > settings.MaxSurgeryCost)
+                    problems.Add($"Scenario {s}: Rust result {i} spends {surgeryResult.Operations.Sum(o => o.GoldCost)} gold on surgery (max {settings.MaxSurgeryCost}).");
                 if (overTime || result.NumTotalWildPals > settings.MaxWildPals || result.NumTotalBreedingSteps > settings.MaxBreedingSteps)
                     problems.Add($"Scenario {s}: Rust result {i} breaks a limit: {result.BreedingEffort} (max {settings.MaxEffort}), {result.NumTotalWildPals} wild (max {settings.MaxWildPals}), {result.NumTotalBreedingSteps} steps (max {settings.MaxBreedingSteps}).");
             }
@@ -320,8 +378,8 @@ public sealed class SearchParityTests
         for (var s = 0; s < 40; s++)
         {
             // A third of the searches require attacks, a third allow Special Cakes for
-            // passives; every other one allows Gender Reversers.
-            var scenario = RandomScenario(random, attacks: s % 3 == 1, passiveCakes: s % 3 == 2, reversers: s % 2 == 1);
+            // passives; every other one allows Gender Reversers, every fourth surgery.
+            var scenario = RandomScenario(random, attacks: s % 3 == 1, passiveCakes: s % 3 == 2, reversers: s % 2 == 1, surgery: s % 4 == 3);
             var one = new RustBreedingSolver().Solve(scenario(1), new SolverStateController());
             if (one.Results.Any(r => r.NumTotalBreedingSteps > 0))
                 withBred++;
@@ -339,8 +397,9 @@ public sealed class SearchParityTests
 
     /// <summary>
     /// For each bred Pal in Rust's node list: C#, rebuilding it from Rust's odds and egg
-    /// count, works out exactly the time and cakes Rust reported. Also checks each Pal is
-    /// sent only once. Returns how many bred Pals were checked.
+    /// count, works out exactly the time and cakes Rust reported. For each surgery Pal, C#
+    /// gets the same passives and gold. Also checks each Pal is sent only once. Returns how
+    /// many bred Pals were checked.
     /// </summary>
     private static int CheckBredPals(string json, PalSpecifier target, BreedingSolverSettings settings, string scenario, List<string> problems)
     {
@@ -358,8 +417,25 @@ public sealed class SearchParityTests
                 CheckBredPal(nodes[i], rebuilt[i], settings, $"{scenario} node {i}", problems);
                 checkedCount++;
             }
+            else if (nodes[i].GetProperty("kind").GetString() == "surgery")
+            {
+                CheckSurgeryPal(nodes[i], rebuilt[i], $"{scenario} node {i}", problems);
+            }
         }
         return checkedCount;
+    }
+
+    private static void CheckSurgeryPal(JsonElement node, IPalReference rebuilt, string where, List<string> problems)
+    {
+        var rustGold = node.GetProperty("gold").GetInt32();
+        if (rebuilt.TotalCost != rustGold)
+            problems.Add($"{where}: {rebuilt} costs {rebuilt.TotalCost} gold in C#, {rustGold} in Rust.");
+        static string Names(IEnumerable<string?> names) => string.Join(",", names.Select(n => n ?? "random").Order(StringComparer.Ordinal));
+        var rust = Names(node.GetProperty("passives").EnumerateArray()
+            .Select(p => p.ValueKind == JsonValueKind.Null ? null : Data.PassiveAt(p.GetInt32()).InternalName));
+        var csharp = Names(rebuilt.EffectivePassives.Select(p => p is RandomPassiveSkill ? null : p.InternalName));
+        if (rust != csharp)
+            problems.Add($"{where}: {rebuilt} has passives [{csharp}] in C#, [{rust}] in Rust.");
     }
 
     private static void CheckBredPal(JsonElement node, IPalReference rebuilt, BreedingSolverSettings settings, string where, List<string> problems)
