@@ -127,19 +127,21 @@ Sent once per game database and reused by every search (the breeding table alone
 ## Search reply
 
 ```json
-{ "results": [ { "kind": "owned", "owned": 3, "attacks": { "noop": false, "masks": [1] } } ], "isCanceled": false }
+{ "nodes": [ { "kind": "owned", "owned": 3 }, { "kind": "owned", "owned": 5 },
+             { "kind": "bred", "pal": 0, "parent1": 0, "parent2": 1, ... } ],
+  "results": [ 2, 0 ], "isCanceled": false }
 ```
 
 A canceled search returns no results, like the C# solver.
 
-Each result is a tree of nodes. C# rebuilds each node into the matching `IPalReference` type (`RustResultReader`):
+Paths share most of their Pals (a big search can return tens of thousands of paths built from the same few parents), so each Pal is sent once. `nodes` lists every Pal of every path, parents before children; a `bred` node's `parent1`/`parent2` are indexes into `nodes`, always earlier than itself. `results` lists the paths, best first, as the index of each path's last Pal. C# rebuilds `nodes` in order into the matching `IPalReference` types (`RustResultReader`), so each Pal is built once and shared between paths, as in the C# solver:
 
 | `kind` | Fields | C# type | Phase |
 |---|---|---|---|
 | `owned` | `owned`: index into `ownedPals`; `attacks`, `training` | `OwnedPalReference` | 2, 3.2 |
 | `compositeOwned` | `male`, `female`: two `owned` nodes (without `kind`); `gender` | `CompositeOwnedPalReference` | 3.2, 3.3 |
 | `wild` | `pal`, `randomPassives`; `attacks`, `training`, `gender` | `WildPalReference` | 3.2, 3.3 |
-| `bred` | `pal`, `gender`, `parent1`, `parent2` (nodes), `passives`, `ivs`, `passivesProbability`, `ivsProbability`, `avgRequiredBreedings`, `method`, `attacks`, `inheritance`, `effortTicks`, `expectedCakes` | `BredPalReference` | 3.3, 3.4 |
+| `bred` | `pal`, `gender`, `parent1`, `parent2` (indexes into `nodes`), `passives`, `ivs`, `passivesProbability`, `ivsProbability`, `avgRequiredBreedings`, `method`, `attacks`, `inheritance`, `effortTicks`, `expectedCakes` | `BredPalReference` | 3.3, 3.4 |
 | `surgery` | `input` (node), operations | `SurgeryTablePalReference` | 3.5 (planned) |
 
 - `attacks` (C# `AttackProfile`) is left out when the target has no required attacks. `masks` lists which sets of the required attacks the Pal can pass on (bit N = the target's Nth required attack); `noop` is true when it also knows an attack that can't be passed on.
