@@ -1,32 +1,96 @@
 // Writes what the C# engine reads, as plain JSON, for the Rust crates' comparison tests.
 //
 //   PalCalc.ParityDump game-data <out.json>
+//   PalCalc.ParityDump save-hashes <folder> <out.json>
 //
 // game-data: everything PalCalc.Model reads from db.json and breeding.json, plus the answers
 // its lookups give (PalDB, PalBreedingDB, PalExtensions), in the same layout
 // rust/crates/palcalc-data/tests/csharp_parity.rs builds from the Rust crate. Pals, passives,
 // attacks, elements, and breeding rows are referred to by their position in the files.
 // Floats are written as their bits so both sides compare exactly.
+//
+// save-hashes: every .sav file under the folder, unpacked by PalCalc.SaveReader's
+// CompressedSAV (libooz for PlM saves, zlib for PlZ), as its length and a 64-bit FNV-1a hash
+// of the unpacked bytes (or the error), sorted by path. rust/crates/palcalc-save's tests
+// compare it with the Rust crate, without writing gigabytes of unpacked saves.
 
 using System.Text;
 using System.Text.Json;
 using PalCalc.Model;
+using PalCalc.SaveReader;
 
-if (args.Length != 2 || args[0] != "game-data")
+switch (args)
 {
-    Console.Error.WriteLine("usage: PalCalc.ParityDump game-data <out.json>");
-    return 2;
+    case ["game-data", var outPath]:
+        {
+            var db = PalDB.LoadEmbedded();
+            var breedingDb = PalBreedingDB.LoadEmbedded(db);
+
+            using var file = File.Create(outPath);
+            using var w = new Utf8JsonWriter(file, new JsonWriterOptions { Indented = false });
+            GameDataDump.Write(w, db, breedingDb);
+            return 0;
+        }
+
+    case ["save-hashes", var folder, var outPath]:
+        {
+            using var file = File.Create(outPath);
+            using var w = new Utf8JsonWriter(file, new JsonWriterOptions { Indented = true });
+            SaveHashes.Write(w, folder);
+            return 0;
+        }
+
+    default:
+        Console.Error.WriteLine("usage: PalCalc.ParityDump game-data <out.json>");
+        Console.Error.WriteLine("       PalCalc.ParityDump save-hashes <folder> <out.json>");
+        return 2;
 }
 
-var db = PalDB.LoadEmbedded();
-var breedingDb = PalBreedingDB.LoadEmbedded(db);
-
-using (var file = File.Create(args[1]))
-using (var w = new Utf8JsonWriter(file, new JsonWriterOptions { Indented = false }))
+static class SaveHashes
 {
-    GameDataDump.Write(w, db, breedingDb);
+    public static void Write(Utf8JsonWriter w, string folder)
+    {
+        var root = Path.GetFullPath(folder);
+        var files = Directory.EnumerateFiles(root, "*.sav", SearchOption.AllDirectories)
+            .Select(f => (full: f, rel: Path.GetRelativePath(root, f).Replace('\\', '/')))
+            .OrderBy(f => f.rel, StringComparer.Ordinal)
+            .ToList();
+
+        w.WriteStartArray();
+        foreach (var (full, rel) in files)
+        {
+            w.WriteStartObject();
+            w.WriteString("path", rel);
+            try
+            {
+                long length = 0;
+                ulong hash = 0xcbf29ce484222325;
+                CompressedSAV.WithDecompressedSave(full, stream =>
+                {
+                    var buffer = new byte[1 << 16];
+                    int n;
+                    while ((n = stream.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        length += n;
+                        for (var i = 0; i < n; i++)
+                        {
+                            hash ^= buffer[i];
+                            hash *= 0x100000001b3;
+                        }
+                    }
+                });
+                w.WriteNumber("length", length);
+                w.WriteString("fnv1a64", hash.ToString("x16"));
+            }
+            catch (Exception e)
+            {
+                w.WriteString("error", e.Message);
+            }
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+    }
 }
-return 0;
 
 static class GameDataDump
 {
