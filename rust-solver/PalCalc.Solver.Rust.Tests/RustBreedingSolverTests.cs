@@ -10,9 +10,10 @@ using PalCalc.Solver.Utils;
 namespace PalCalc.Solver.Rust.Tests;
 
 /// <summary>
-/// Phase 2 and later: the Rust solver finds Pals the save already has. These tests check it agrees
-/// with the C# solver's rules, and that progress, Pause, Cancel, and errors work end to end.
-/// Uses the real embedded game data and made-up owned Pals, so no save file is needed.
+/// The Rust solver end to end through the C# bridge: results rebuilt as C# objects, progress,
+/// Pause, Cancel, errors, and many searches at once. (How its answers compare with the C#
+/// solver is in SearchParityTests.) Uses the real embedded game data and made-up owned Pals,
+/// so no save file is needed.
 /// </summary>
 [TestClass]
 public sealed class RustBreedingSolverTests
@@ -95,87 +96,43 @@ public sealed class RustBreedingSolverTests
         yield return new PalSpecifier { Pal = anubis, RequiredPassives = [Passive("Legend")], OptionalPassives = [Passive("Swift")] };
         yield return new PalSpecifier { Pal = anubis, IV_HP = 70, IV_Defense = 90 };
         yield return new PalSpecifier { Pal = anubis, IV_Attack = 50 };
-        yield return new PalSpecifier { Pal = anubis, RequiredAttacks = [AnubisLaterAttack().Attack] };
         yield return new PalSpecifier { Pal = "Lamball".ToPal(DB), RequiredPassives = [Passive("Swift")] };
         yield return new PalSpecifier { Pal = "Jetragon".ToPal(DB) };
     }
 
-    /// <summary>
-    /// What the C# solver's own rules say: owned Pals allowed into a search
-    /// (InitialPalBuilder's extra-passive limit) that satisfy the target (PalSpecifier.IsSatisfiedBy).
-    /// </summary>
-    private static HashSet<PalInstance> ExpectedByCSharpRules(BreedingSolverRequest request)
-    {
-        var target = request.Target;
-        return request.Settings.OwnedPals
-            .Where(p => p.PassiveSkills.Except(target.DesiredPassives).Count() <= request.Settings.MaxInputIrrelevantPassives)
-            .Where(p => target.IsSatisfiedBy(RustResultReader.Owned(p, target, CSharpAttackProfile(p, target), null)))
-            .ToHashSet();
-    }
-
-    /// <summary>The attack profile the C# solver gives an owned Pal (InitialPalBuilder).</summary>
-    private static AttackProfile CSharpAttackProfile(PalInstance pal, PalSpecifier target)
-    {
-        if (target.RequiredAttacks.Count == 0)
-            return AttackProfile.Inactive;
-        var learned = pal.AvailableActiveSkills(DB).ToArray();
-        return new AttackProfile(learned.Any(a => !a.CanInherit), new AttackTargetContext(target, DB).MaskOf(learned));
-    }
-
-    private static HashSet<PalInstance> Instances(IEnumerable<IPalReference> results) =>
-        results.Select(r => ((OwnedPalReference)r).UnderlyingInstance).ToHashSet();
+    /// <summary>Rust's reply for one search, to compare runs exactly.</summary>
+    private static string RustReply(BreedingSolverRequest request) =>
+        new RustBreedingSolver().Solve(request, new SolverStateController()).RawJson;
 
     [TestMethod]
-    public void MatchesTheCSharpRulesForEveryTarget()
+    public void RequiredAttacksAreRefusedNotAnsweredDifferently()
     {
-        var settings = Settings(MixedSave());
-        var targetsWithMatches = 0;
-        foreach (var target in Targets())
-        {
-            var request = new BreedingSolverRequest(target, settings);
-            var result = new RustBreedingSolver().Solve(request, new SolverStateController());
-            if (result.Results.Count > 0)
-                targetsWithMatches++;
-
-            Assert.IsFalse(result.IsCanceled);
-            CollectionAssert.AreEquivalent(
-                ExpectedByCSharpRules(request).ToList(),
-                Instances(result.Results).ToList(),
-                $"Target: {target}");
-        }
-
-        // Guard against a test that passes only because nothing matched (Jetragon never does).
-        Assert.IsGreaterThanOrEqualTo(8, targetsWithMatches);
+        // Attacks come in a later phase; until then Rust says so instead of guessing.
+        var target = new PalSpecifier { Pal = "Anubis".ToPal(DB), RequiredAttacks = [AnubisLaterAttack().Attack] };
+        var ex = Assert.ThrowsExactly<RustSolverException>(() =>
+            new RustBreedingSolver().Solve(new BreedingSolverRequest(target, Settings(MixedSave())), new SolverStateController()));
+        StringAssert.Contains(ex.Message, "supported by the Rust solver yet");
     }
 
     [TestMethod]
-    public void EveryOwnedPalTheCSharpSolverReturnsIsFoundByRust()
+    public void FindsBredPathsNotJustOwnedPals()
     {
-        // The real C# solver also merges or drops look-alike owned Pals, so it can return
-        // fewer. Every owned Pal it does return must be in Rust's list.
-        var settings = Settings(MixedSave());
-        var csharpOwnedTotal = 0;
-        foreach (var target in Targets())
+        // No owned Anubis has Swift and Legend together, but the parents of an Anubis
+        // can pass them on, so every path here needs breeding.
+        var target = new PalSpecifier { Pal = "Anubis".ToPal(DB), RequiredPassives = [Passive("Swift"), Passive("Legend")] };
+        var save = MixedSave().Where(p => p.Pal.InternalName != "Anubis").ToList();
+        save.AddRange(BreedingDB.BreedingRowsByChild["Anubis".ToPal(DB)].Take(1).SelectMany(row => new[]
         {
-            var request = new BreedingSolverRequest(target, settings);
-            var csharp = new BreedingSolver().Solve(request, new SolverStateController()).Results;
-            var csharpOwned = csharp
-                .Where(r => r.NumTotalBreedingSteps == 0)
-                .SelectMany(r => r switch
-                {
-                    OwnedPalReference o => [o.UnderlyingInstance],
-                    CompositeOwnedPalReference c => new[] { c.Male.UnderlyingInstance, c.Female.UnderlyingInstance },
-                    _ => [],
-                })
-                .ToHashSet();
+            Owned(row.Parent1.Pal.Name, PalGender.MALE, ["Swift"]),
+            Owned(row.Parent2.Pal.Name, PalGender.FEMALE, ["Legend"]),
+        }));
+        var request = new BreedingSolverRequest(target, Settings(save));
 
-            var rust = Instances(new RustBreedingSolver().Solve(request, new SolverStateController()).Results);
-
-            Assert.IsTrue(csharpOwned.IsSubsetOf(rust), $"Target: {target}. C# found owned Pals Rust missed.");
-            csharpOwnedTotal += csharpOwned.Count;
-        }
-
-        Assert.IsGreaterThanOrEqualTo(8, csharpOwnedTotal, "The C# solver returned too few owned Pals for this test to mean much.");
+        var rust = new RustBreedingSolver().Solve(request, new SolverStateController()).Results;
+        Assert.IsNotEmpty(rust);
+        Assert.IsTrue(rust.All(r => r is BredPalReference && target.IsSatisfiedBy(r)));
+        var csharp = new BreedingSolver().Solve(request, new SolverStateController()).Results;
+        Assert.AreEqual(csharp.Min(r => r.BreedingEffort), rust.Min(r => r.BreedingEffort));
     }
 
     [TestMethod]
@@ -205,15 +162,16 @@ public sealed class RustBreedingSolverTests
         var statuses = new List<SolverStatus>();
         solver.StatusUpdated += statuses.Add;
 
-        var owned = Enumerable.Range(0, 1000).Select(_ => Owned("Anubis", PalGender.MALE)).ToList();
-        solver.Solve(new BreedingSolverRequest(new PalSpecifier { Pal = "Anubis".ToPal(DB) }, Settings(owned)), new SolverStateController());
+        solver.Solve(new BreedingSolverRequest(new PalSpecifier { Pal = "Anubis".ToPal(DB), RequiredPassives = [Passive("Swift")] }, Settings(MixedSave())), new SolverStateController());
 
         Assert.AreEqual(SolverPhase.Initializing, statuses.First().CurrentPhase);
         Assert.AreEqual(SolverPhase.Finished, statuses.Last().CurrentPhase);
         var breeding = statuses.Where(s => s.CurrentPhase == SolverPhase.Breeding).ToList();
         Assert.IsNotEmpty(breeding);
-        Assert.AreEqual(1000, breeding.Last().CurrentWorkSize);
-        Assert.AreEqual(1000, statuses.Last().TotalWorkProcessedCount);
+        // Each step finishes all of its parent pairs, and the total adds them up.
+        var steps = breeding.GroupBy(s => s.CurrentStepIndex).Select(g => g.Last()).ToList();
+        Assert.IsTrue(steps.All(s => s.CurrentWorkSize > 0 && s.WorkProcessedCount == s.CurrentWorkSize));
+        Assert.AreEqual(steps.Sum(s => s.CurrentWorkSize), statuses.Last().TotalWorkProcessedCount);
         Assert.IsFalse(statuses.Any(s => s.IsCanceled));
     }
 
@@ -297,16 +255,16 @@ public sealed class RustBreedingSolverTests
     [TestMethod]
     public void ManySearchesAtOnceAgree()
     {
+        // Each search alone first; running many at once must give the identical replies.
         var settings = Settings(MixedSave());
         var targets = Targets().ToList();
-        var expected = targets.Select(t => ExpectedByCSharpRules(new BreedingSolverRequest(t, settings))).ToList();
+        var expected = targets.Select(t => RustReply(new BreedingSolverRequest(t, settings))).ToList();
         var failures = new ConcurrentBag<string>();
 
         Parallel.For(0, 64, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i =>
         {
             var index = i % targets.Count;
-            var result = new RustBreedingSolver().Solve(new BreedingSolverRequest(targets[index], settings), new SolverStateController());
-            if (!Instances(result.Results).SetEquals(expected[index]))
+            if (RustReply(new BreedingSolverRequest(targets[index], settings)) != expected[index])
                 failures.Add($"Run {i}, target {targets[index]}");
         });
 
