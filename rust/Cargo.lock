@@ -3085,6 +3085,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "palcalc-ooz"
+version = "0.1.0"
+
+[[package]]
+name = "palcalc-save"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "palcalc-ooz",
+ "serde_json",
+]
+
+[[package]]
 name = "palcalc-solver"
 version = "0.1.0"
 dependencies = [

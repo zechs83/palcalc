@@ -1,0 +1,9 @@
+# Oodle Kraken/Mermaid decompression for Rusty PalCalc (Palworld PlM saves): a Rust
+# translation of the decoder in ooz, pinned commit ff5aeb9 (https://github.com/zechs83/ooz).
+# GPL-3.0-or-later like ooz, unlike the rest of the workspace (MIT). See README.md.
+[package]
+name = "palcalc-ooz"
+version = "0.1.0"
+edition.workspace = true
+license = "GPL-3.0-or-later"
+publish.workspace = true
