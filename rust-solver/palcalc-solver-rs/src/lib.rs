@@ -2,7 +2,7 @@
 //!
 //! The original solver (C#, `PalCalc.Solver`) is by Tyler Camp, MIT License.
 //! Game data is loaded once and kept under a handle, and `pcs_solve` runs a search with
-//! live progress and Pause/Cancel. The breeding search is ported (one thread; attacks,
+//! live progress and Pause/Cancel. The breeding search is ported (on every core; attacks,
 //! surgery, and Gender Reversers come later). `rust-solver/PROTOCOL.md` describes the
 //! JSON formats.
 //!
@@ -123,11 +123,12 @@ pub extern "C" fn pcs_unload_game_data(handle: u64) -> i32 {
     panic::catch_unwind(|| i32::from(game_data::remove(handle))).unwrap_or(0)
 }
 
-/// Receives progress. Called on the thread that called [`pcs_solve`] (later phases
-/// may call it from worker threads too). `status` is valid only during the call.
+/// Receives progress. Only ever called on the thread that called [`pcs_solve`], never
+/// from worker threads. `status` is valid only during the call.
 pub type StatusCallback = unsafe extern "C" fn(user: *mut c_void, status: *const Status);
 
-/// Asked between batches of work: 0 = keep going, 1 = pause, 2 = cancel.
+/// Asked between batches of work, on the thread that called [`pcs_solve`]:
+/// 0 = keep going, 1 = pause, 2 = cancel.
 pub type ControlCallback = unsafe extern "C" fn(user: *mut c_void) -> i32;
 
 /// Runs one search (request format in PROTOCOL.md) and blocks until it ends.

@@ -192,6 +192,32 @@ public sealed class SearchParityTests
         Assert.IsGreaterThan(200, bredChecked, $"bred Pals checked: {bredChecked}");
     }
 
+    [TestMethod]
+    public void AnyThreadCountGivesTheSameList()
+    {
+        // Rust splits the work across threads but finishes it in a fixed order, so unlike
+        // C# its list must not depend on the thread count (0 = every core).
+        var random = new Random(3304);
+        int compared = 0, withBred = 0;
+        var problems = new List<string>();
+        for (var s = 0; s < 40; s++)
+        {
+            var scenario = RandomScenario(random);
+            var one = new RustBreedingSolver().Solve(scenario(1), new SolverStateController());
+            if (one.Results.Any(r => r.NumTotalBreedingSteps > 0))
+                withBred++;
+            foreach (var threads in new[] { 2, 4, 0 })
+            {
+                var other = new RustBreedingSolver().Solve(scenario(threads), new SolverStateController()).RawJson;
+                compared++;
+                if (other != one.RawJson)
+                    problems.Add($"Scenario {s}: {threads} threads gave a different list than 1 thread.");
+            }
+        }
+        Assert.IsEmpty(problems, string.Join("\n", problems));
+        Assert.IsGreaterThan(10, withBred, $"bred paths in {withBred} of 40 scenarios");
+    }
+
     /// <summary>
     /// For each bred Pal in the tree: C#, rebuilding it from Rust's odds and egg count,
     /// works out exactly the time Rust reported. Returns how many were checked.

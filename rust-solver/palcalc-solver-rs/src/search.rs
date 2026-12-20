@@ -243,15 +243,33 @@ impl Arena {
 pub struct GroupKey {
     pal: u32,
     gender: Gender,
-    passives: Vec<i64>,
+    passives: SortedNames,
     ivs: u8,
 }
 
+/// Passive names, sorted. Kept inline (no memory allocation, cheap to copy) for the
+/// usual at most 4 passives; a save with more (only possible with mods) still works.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum SortedNames {
+    Inline(u8, [i64; MAX_PASSIVES]),
+    Many(Vec<i64>),
+}
+
 fn group_key(pal: u32, gender: Gender, effective: &[Passive], ivs: &IvSet) -> GroupKey {
+    let passives = if effective.len() <= MAX_PASSIVES {
+        let mut names = [0i64; MAX_PASSIVES];
+        for (slot, p) in names.iter_mut().zip(effective) {
+            *slot = p.name_key();
+        }
+        names[..effective.len()].sort_unstable();
+        SortedNames::Inline(effective.len() as u8, names)
+    } else {
+        SortedNames::Many(names_of(effective))
+    };
     GroupKey {
         pal,
         gender,
-        passives: names_of(effective),
+        passives,
         ivs: ivs.relevance(),
     }
 }
@@ -330,7 +348,7 @@ pub struct Draft {
     pal: u32,
     parent1: NodeId,
     parent2: NodeId,
-    effective: Vec<Passive>,
+    effective: ChildPassives,
     ivs: IvSet,
     passives_probability: f32,
     ivs_probability: f32,
@@ -341,6 +359,34 @@ pub struct Draft {
     steps: i32,
     wild: i32,
     time_factor: f32,
+}
+
+/// A bred child's passives (at most [`MAX_PASSIVES`]), kept inline. Children are made by
+/// the million on worker threads and most are dropped on another thread; with no memory
+/// allocation per child, that stays fast.
+#[derive(Debug, Clone, Copy)]
+struct ChildPassives {
+    len: u8,
+    items: [Passive; MAX_PASSIVES],
+}
+
+impl ChildPassives {
+    /// `wanted`, then random passives up to `count` in all (`count` <= [`MAX_PASSIVES`]).
+    fn new(wanted: &[Passive], count: usize) -> Self {
+        let mut items = [Passive::Random; MAX_PASSIVES];
+        items[..wanted.len()].copy_from_slice(wanted);
+        ChildPassives {
+            len: count as u8,
+            items,
+        }
+    }
+}
+
+impl std::ops::Deref for ChildPassives {
+    type Target = [Passive];
+    fn deref(&self) -> &[Passive] {
+        &self.items[..self.len as usize]
+    }
 }
 
 /// Why a search can't run in Rust yet. Never answer differently from C#; say so instead.
@@ -396,6 +442,8 @@ pub struct Search<'a> {
     /// Pals that meet the target, in the order found (C# `ResultAccumulator`).
     results: Vec<NodeId>,
     banned: HashSet<u32>,
+    /// Worker threads (the request's `maxThreads`; 0 or less = every core).
+    pool: rayon::ThreadPool,
 }
 
 /// C# `FrontierIndex`: kept candidates grouped by [`GroupKey`], in first-seen order.
@@ -491,6 +539,44 @@ fn batch_size(count: i64) -> i64 {
     (count / NOMINAL_CORES + 1).min(100_000)
 }
 
+/// Pairs one worker handles at a time. Any split gives the same answer (see
+/// [`Search::expand_pairs`]); this one just keeps the cores evenly busy.
+const PIECE: usize = 256;
+
+/// Pairs per piece of work between progress reports and Pause/Cancel checks, per thread.
+const WINDOW_PER_THREAD: usize = 4096;
+
+/// A pool of `max_threads` worker threads (0 or less: one per core).
+fn thread_pool(max_threads: i32) -> rayon::ThreadPool {
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    let threads = match usize::try_from(max_threads) {
+        Ok(n) if n > 0 => n.min(cores),
+        _ => cores,
+    };
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .thread_name(|i| format!("palcalc-solver-{i}"))
+        .build()
+        // Only fails if the OS refuses new threads; then one thread (this one) still works.
+        .unwrap_or_else(|_| {
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(1)
+                .use_current_thread()
+                .build()
+                .expect("a one-thread pool on the current thread")
+        })
+}
+
+/// One group's new candidates and, if the frontier already had that group, its
+/// members before and the members the trim keeps.
+type GroupTrim = (GroupKey, Vec<NodeId>, Option<(Vec<NodeId>, Vec<NodeId>)>);
+
+/// A child that passed the order-free checks, with its group key worked out.
+struct Kept {
+    key: GroupKey,
+    draft: Draft,
+}
+
 /// What one step changed (C# `FrontierDelta`).
 struct Delta {
     changed: bool,
@@ -523,6 +609,7 @@ impl<'a> Search<'a> {
             frontier: Frontier::default(),
             results: Vec::new(),
             banned: request.settings.banned_bred_pals.iter().copied().collect(),
+            pool: thread_pool(request.settings.max_threads),
         }
     }
 
@@ -667,8 +754,8 @@ impl<'a> Search<'a> {
                 base_breedings: d.breedings,
                 parent_effort: d.parent_effort,
             },
-            effective: d.effective.clone(),
-            actual: d.effective.clone(),
+            effective: d.effective.to_vec(),
+            actual: d.effective.to_vec(),
             ivs: d.ivs,
             time_factor: d.time_factor,
             self_effort: d.self_effort,
@@ -958,10 +1045,15 @@ impl<'a> Search<'a> {
         }
         progress.step_started(step, work);
 
+        // The pairs are cut into the same chunks on every machine, then each chunk into
+        // windows and pieces. Worker threads expand the pieces of a window at once, keeping
+        // only children that pass the checks that don't depend on order. The leftovers are
+        // then checked against the best child so far and recorded one by one, in pair order,
+        // exactly as a single thread would. So the answer never depends on the thread count.
         let chunk = batch_size(work);
+        let window = WINDOW_PER_THREAD * self.pool.current_num_threads();
         let mut filter = PreFilter::default();
         let mut new_candidates = Vec::new();
-        let mut drafts = Vec::new();
         let mut done = 0i64;
         let mut failure = None;
         let mut canceled = false;
@@ -969,19 +1061,25 @@ impl<'a> Search<'a> {
         let parts = std::mem::take(schedule);
         for part in &parts {
             let finished = part.for_each_chunk(chunk, |pairs| {
-                for (a, b) in pairs {
-                    drafts.clear();
-                    if let Err(e) = self.expand_pair(step, a, b, &mut drafts) {
-                        failure = Some(e);
-                        return false;
-                    }
-                    for d in &drafts {
-                        if self.pre_filter(&mut filter, d) {
-                            new_candidates.push(self.bred_node(d));
+                for window in pairs.chunks(window) {
+                    let pieces = self.expand_window(step, window);
+                    for piece in pieces {
+                        match piece {
+                            Ok(kept) => {
+                                for k in kept {
+                                    if filter.admit(k.key, k.draft.effort) {
+                                        new_candidates.push(self.bred_node(&k.draft));
+                                    }
+                                }
+                            }
+                            Err(e) => {
+                                failure = Some(e);
+                                return false;
+                            }
                         }
                     }
-                    done += 1;
-                    if done % 1024 == 0 && !progress.worked(done) {
+                    done += window.len() as i64;
+                    if !progress.worked(done) {
                         canceled = true;
                         return false;
                     }
@@ -1023,32 +1121,57 @@ impl<'a> Search<'a> {
         ids.sort_by_key(|&id| self.arena.get(id).effort);
     }
 
-    /// C# `CandidatePreFilter.TryAdd` (ordinary path): drops children no better than
-    /// what the frontier or this step already has.
-    fn pre_filter(&self, filter: &mut PreFilter, d: &Draft) -> bool {
-        if d.effort > Ticks(self.request.settings.max_effort_ticks) {
-            return false;
+    /// Expands a window of pairs on the worker threads. Each piece's children come back
+    /// in pair order, the pieces in window order.
+    fn expand_window(
+        &self,
+        step: i32,
+        pairs: &[(NodeId, NodeId)],
+    ) -> Vec<Result<Vec<Kept>, String>> {
+        use rayon::prelude::*;
+        // With one thread, work right here: handing it to a pool thread and back only
+        // costs time (memory made on one thread and freed on another is slow to free).
+        if self.pool.current_num_threads() == 1 {
+            return pairs
+                .chunks(PIECE)
+                .map(|piece| self.expand_piece(step, piece))
+                .collect();
         }
-        let terminal = self.satisfies(d.pal, Gender::Wildcard, &d.ivs, &d.effective);
-        let key = group_key(d.pal, Gender::Wildcard, &d.effective, &d.ivs);
-        if !terminal && self.inferior_to_frontier(&key, d) {
-            return false;
-        }
-        match filter.incumbents.get_mut(&key) {
-            None => {
-                filter.incumbents.insert(key, d.effort);
-                true
-            }
-            Some(incumbent) => match d.effort.cmp(incumbent) {
-                // Cost is always 0 here, so effort decides.
-                Ordering::Less => {
-                    *incumbent = d.effort;
-                    true
+        self.pool.install(|| {
+            pairs
+                .par_chunks(PIECE)
+                .map(|piece| self.expand_piece(step, piece))
+                .collect()
+        })
+    }
+
+    /// C# `CandidateExpander` plus the parts of `CandidatePreFilter.TryAdd` that don't
+    /// depend on order: over the time limit, no better than the frontier, or slower than
+    /// a child with the same key earlier in this piece. A child dropped here would also be
+    /// dropped by one thread, which compares it with every earlier child, not just this
+    /// piece's.
+    fn expand_piece(&self, step: i32, pairs: &[(NodeId, NodeId)]) -> Result<Vec<Kept>, String> {
+        let mut drafts = Vec::new();
+        let mut local = PreFilter::default();
+        let mut kept = Vec::new();
+        for &(a, b) in pairs {
+            drafts.clear();
+            self.expand_pair(step, a, b, &mut drafts)?;
+            for d in drafts.drain(..) {
+                if d.effort > Ticks(self.request.settings.max_effort_ticks) {
+                    continue;
                 }
-                Ordering::Greater => false,
-                Ordering::Equal => true,
-            },
+                let terminal = self.satisfies(d.pal, Gender::Wildcard, &d.ivs, &d.effective);
+                let key = group_key(d.pal, Gender::Wildcard, &d.effective, &d.ivs);
+                if !terminal && self.inferior_to_frontier(&key, &d) {
+                    continue;
+                }
+                if local.admit(key.clone(), d.effort) {
+                    kept.push(Kept { key, draft: d });
+                }
+            }
         }
+        Ok(kept)
     }
 
     /// C# `SearchFrontier.AssessCandidate` == `Inferior` (no attacks, cakes, or cost).
@@ -1192,8 +1315,7 @@ impl<'a> Search<'a> {
                     if total > Ticks(settings.max_effort_ticks) {
                         continue;
                     }
-                    let mut effective = wanted.clone();
-                    effective.resize(count, Passive::Random);
+                    let effective = ChildPassives::new(wanted, count);
                     out.push(Draft {
                         pal: child,
                         parent1: p1,
@@ -1276,30 +1398,49 @@ impl<'a> Search<'a> {
         self.observe(&new_candidates);
 
         // Pre-trim in batches, then trim the combined result (as C# does in parallel).
+        // Batches are the same size on every machine and come back in order.
+        use rayon::prelude::*;
         let size = batch_size(new_candidates.len() as i64) as usize;
-        let mut batched = Vec::new();
-        for batch in new_candidates.chunks(size.max(1)) {
-            batched.extend(self.select_candidates(batch));
-        }
+        let batched: Vec<NodeId> = self.pool.install(|| {
+            new_candidates
+                .par_chunks(size.max(1))
+                .map(|batch| self.select_candidates(batch))
+                .collect::<Vec<_>>()
+                .concat()
+        });
         let selected = self.select_candidates(&batched);
+
+        // Each group's trim only reads its own frontier group, so the trims run at once;
+        // the frontier is then updated group by group, in order.
+        let groups: Vec<GroupTrim> = self.pool.install(|| {
+            self.group_by_key(&selected)
+                .into_par_iter()
+                .filter(|(_, new_alts)| !self.is_completed(new_alts[0]))
+                .map(|(key, new_alts)| {
+                    let trimmed =
+                        self.frontier
+                            .group(&key)
+                            .filter(|g| !g.is_empty())
+                            .map(|existing| {
+                                let mut combined = existing.clone();
+                                for &id in &new_alts {
+                                    if !combined.contains(&id) {
+                                        combined.push(id);
+                                    }
+                                }
+                                (existing.clone(), prune::select_retained(self, &combined))
+                            });
+                    (key, new_alts, trimmed)
+                })
+                .collect()
+        });
 
         let mut changed = false;
         let mut all_added = Vec::new();
         let mut all_removed = HashSet::new();
-        for (key, new_alts) in self.group_by_key(&selected) {
-            if self.is_completed(new_alts[0]) {
-                continue;
-            }
-            let existing = self.frontier.group(&key).filter(|g| !g.is_empty()).cloned();
-            match existing {
-                Some(existing) => {
-                    let mut combined = existing.clone();
-                    for &id in &new_alts {
-                        if !combined.contains(&id) {
-                            combined.push(id);
-                        }
-                    }
-                    let selection = prune::select_retained(self, &combined);
+        for (key, new_alts, trimmed) in groups {
+            match trimmed {
+                Some((existing, selection)) => {
                     let mut added = Vec::new();
                     for &id in &new_alts {
                         if selection.contains(&id)
@@ -1420,6 +1561,27 @@ pub fn distinct(ids: impl IntoIterator<Item = NodeId>) -> Vec<NodeId> {
 #[derive(Default)]
 struct PreFilter {
     incumbents: HashMap<GroupKey, Ticks>,
+}
+
+impl PreFilter {
+    /// C# `CandidatePreFilter.TryAdd`'s per-key check: keeps a child unless an earlier
+    /// one with the same key was faster. (Cost is always 0 here, so effort decides.)
+    fn admit(&mut self, key: GroupKey, effort: Ticks) -> bool {
+        match self.incumbents.entry(key) {
+            std::collections::hash_map::Entry::Vacant(v) => {
+                v.insert(effort);
+                true
+            }
+            std::collections::hash_map::Entry::Occupied(mut o) => match effort.cmp(o.get()) {
+                Ordering::Less => {
+                    o.insert(effort);
+                    true
+                }
+                Ordering::Greater => false,
+                Ordering::Equal => true,
+            },
+        }
+    }
 }
 
 /// C# `PassiveSkillPermutations`: each set of wanted passives a child could aim for.
