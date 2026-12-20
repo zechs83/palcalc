@@ -1,6 +1,7 @@
 using System.Text.Json;
 using PalCalc.Model;
 using PalCalc.Solver.PalReference;
+using PalCalc.Solver.PalReference.Properties;
 using PalCalc.Solver.ResultPruning;
 
 namespace PalCalc.Solver.Rust.Tests;
@@ -30,11 +31,13 @@ public sealed class SearchParityTests
     private static readonly LocationType[] Locations = Enum.GetValues<LocationType>();
 
     /// <summary>
-    /// A random save, target, and settings the Rust search supports (no required attacks,
-    /// Special Cakes for passives, surgery, or Gender Reversers). Owned Pals are mostly a
-    /// step or two from the target so searches find something.
+    /// A random save, target, and settings the Rust search supports (no Special Cakes for
+    /// passives, surgery, or Gender Reversers). Owned Pals are mostly a step or two from
+    /// the target so searches find something. With <paramref name="attacks"/>, the target
+    /// also requires attacks, and owned Pals know some (without, the random numbers drawn
+    /// are the same as before attacks were supported).
     /// </summary>
-    private static Func<int, BreedingSolverRequest> RandomScenario(Random random)
+    private static Func<int, BreedingSolverRequest> RandomScenario(Random random, bool attacks = false)
     {
         var pals = DB.Pals.Where(p => BreedingDB.MinBreedingSteps.ContainsKey(p)).ToList();
         var targetPal = pals[random.Next(pals.Count)];
@@ -55,6 +58,30 @@ public sealed class SearchParityTests
             IV_Attack = random.Next(8) == 0 ? random.Next(1, 70) : 0,
             IV_Defense = random.Next(8) == 0 ? random.Next(1, 70) : 0,
         };
+
+        // Attacks the target's possible parents (and the target) learn, so some can be bred in.
+        var attackPool = near.Append(targetPal)
+            .SelectMany(p => p.AttackLeveling(DB).Select(x => x.Attack))
+            .Distinct()
+            .ToList();
+        if (attackPool.Count == 0)
+            attackPool = DB.ActiveSkills.ToList();
+        if (attacks)
+        {
+            var inheritable = attackPool.Where(a => a.CanInherit).ToList();
+            if (inheritable.Count == 0)
+                inheritable = DB.ActiveSkills.Where(a => a.CanInherit).ToList();
+            target.RequiredAttacks = Enumerable.Range(0, random.Next(2) == 0 ? 2 : 1)
+                .Select(_ => random.Next(6) == 0 ? attackPool[random.Next(attackPool.Count)] : inheritable[random.Next(inheritable.Count)])
+                .Distinct()
+                .ToList();
+            // Passive cakes aren't supported yet; without wanted passives they act as attack cakes.
+            if (random.Next(3) == 0)
+            {
+                target.RequiredPassives = [];
+                target.OptionalPassives = [];
+            }
+        }
 
         var owned = new List<PalInstance>();
         var count = random.Next(6, 20);
@@ -77,7 +104,13 @@ public sealed class SearchParityTests
                 Pal = pal,
                 Gender = random.Next(2) == 0 ? PalGender.MALE : PalGender.FEMALE,
                 PassiveSkills = passives,
-                ActiveSkills = [],
+                // Known attacks beyond leveling (e.g. from skill fruit), sometimes a wanted one.
+                ActiveSkills = attacks
+                    ? Enumerable.Range(0, random.Next(0, 3))
+                        .Select(_ => random.Next(3) != 0 ? target.RequiredAttacks[random.Next(target.RequiredAttacks.Count)] : attackPool[random.Next(attackPool.Count)])
+                        .Distinct()
+                        .ToList()
+                    : [],
                 EquippedActiveSkills = [],
                 Level = random.Next(1, 50),
                 IV_HP = random.Next(101),
@@ -97,7 +130,10 @@ public sealed class SearchParityTests
         var maxInputIrrelevant = random.Next(0, 4);
         var maxBredIrrelevant = random.Next(0, 3);
         var maxEffort = random.Next(6) == 0 ? TimeSpan.FromHours(random.Next(2, 48)) : TimeSpan.FromDays(7);
-        var cakes = random.Next(2) == 0 ? SpecialCakePolicy.Never : SpecialCakePolicy.AttackInheritanceOnly;
+        // Attack searches allow Special Cakes more often, since cakes only matter for attacks.
+        var cakes = (attacks ? random.Next(5) == 0 : random.Next(2) == 0) ? SpecialCakePolicy.Never : SpecialCakePolicy.AttackInheritanceOnly;
+        if (attacks && cakes != SpecialCakePolicy.Never && !target.DesiredPassives.Any() && random.Next(2) == 0)
+            cakes = SpecialCakePolicy.AttacksAndPassives;
         var trainPals = random.Next(2) == 0;
 
         return threads => new BreedingSolverRequest(target, new BreedingSolverSettings(
@@ -130,13 +166,38 @@ public sealed class SearchParityTests
     [TestMethod]
     public void RustMatchesTheCSharpSolver()
     {
-        var random = new Random(3303);
-        int scenarios = 0, withPaths = 0, withBredPaths = 0, bredChecked = 0, csharpVaries = 0;
+        var (scenarios, withPaths, withBredPaths, bredChecked, csharpVaries, _, problems) = Compare(new Random(3303), 100, attacks: false);
+        Assert.IsEmpty(problems, string.Join("\n", problems));
+        Assert.IsLessThanOrEqualTo(3, csharpVaries, $"C# itself gave a different best path with more threads in {csharpVaries} of {scenarios} searches.");
+        // Enough real breeding happened for this to mean something.
+        Assert.IsGreaterThan(30, withPaths, $"paths in {withPaths} of {scenarios}");
+        Assert.IsGreaterThan(25, withBredPaths, $"bred paths in {withBredPaths} of {scenarios}");
+        Assert.IsGreaterThan(200, bredChecked, $"bred Pals checked: {bredChecked}");
+    }
+
+    [TestMethod]
+    public void RustMatchesTheCSharpSolverWithRequiredAttacks()
+    {
+        // Also compares the fewest Special Cakes any path needs, and checks every parent's
+        // loadout uses attacks it knows.
+        var (scenarios, withPaths, withBredPaths, bredChecked, csharpVaries, withCakes, problems) = Compare(new Random(3401), 100, attacks: true);
+        Assert.IsEmpty(problems, string.Join("\n", problems));
+        Assert.IsLessThanOrEqualTo(3, csharpVaries, $"C# itself gave a different best path with more threads in {csharpVaries} of {scenarios} searches.");
+        Assert.IsGreaterThan(25, withPaths, $"paths in {withPaths} of {scenarios}");
+        Assert.IsGreaterThan(20, withBredPaths, $"bred paths in {withBredPaths} of {scenarios}");
+        Assert.IsGreaterThan(1000, bredChecked, $"bred Pals checked: {bredChecked}");
+        Assert.IsGreaterThan(3, withCakes, $"paths with Special Cakes in {withCakes} of {scenarios}");
+    }
+
+    private static (int Scenarios, int WithPaths, int WithBredPaths, int BredChecked, int CSharpVaries, int WithCakes, List<string> Problems) Compare(
+        Random random, int count, bool attacks)
+    {
+        int scenarios = 0, withPaths = 0, withBredPaths = 0, bredChecked = 0, csharpVaries = 0, withCakes = 0;
         var problems = new List<string>();
 
-        for (var s = 0; s < 100; s++)
+        for (var s = 0; s < count; s++)
         {
-            var scenario = RandomScenario(random);
+            var scenario = RandomScenario(random, attacks);
             var request = scenario(1);
             var target = request.Target;
             var settings = request.Settings;
@@ -150,11 +211,23 @@ public sealed class SearchParityTests
             if (rust.RawJson != again.RawJson)
                 problems.Add($"Scenario {s}: two identical Rust searches gave different lists.");
 
-            // 1. Same best path time; paths found exactly when C# finds them.
-            TimeSpan? Best(IEnumerable<IPalReference> results) =>
-                results.Any() ? results.Min(r => r.BreedingEffort) : null;
+            // 1. Same best path: its time, the fewest Special Cakes at that time, and the fewest
+            //    cakes any path needs. Paths are found exactly when C# finds them.
+            (TimeSpan, int, int)? Best(IEnumerable<IPalReference> results)
+            {
+                if (!results.Any())
+                    return null;
+                var fastest = results.Min(r => r.BreedingEffort);
+                return (fastest,
+                    results.Where(r => r.BreedingEffort == fastest).Min(r => r.ExpectedSpecialCakes),
+                    results.Min(r => r.ExpectedSpecialCakes));
+            }
             var (csharpBest, rustBest) = (Best(csharp), Best(rust.Results));
-            if (csharpBest != rustBest && Best(new BreedingSolver().Solve(scenario(0), new SolverStateController()).Results) == rustBest)
+            // C# breaks ties between equally good Pals in an order that changes with each launch
+            // and thread count, and with required attacks a tie can hide a path that turns out
+            // faster once loadouts are picked. Running C# on more threads reorders those ties.
+            if (csharpBest != rustBest && new[] { 2, 4, 0 }.Any(threads =>
+                    Best(new BreedingSolver().Solve(scenario(threads), new SolverStateController()).Results) == rustBest))
                 csharpVaries++;
             else if (csharpBest != rustBest)
                 problems.Add($"Scenario {s} ({target}): best path C# {csharpBest}, Rust {rustBest} (C# {csharp.Count} paths, Rust {rust.Results.Count}).");
@@ -163,6 +236,8 @@ public sealed class SearchParityTests
                 withPaths++;
             if (rust.Results.Any(r => r.NumTotalBreedingSteps > 0))
                 withBredPaths++;
+            if (rust.Results.Any(r => r.ExpectedSpecialCakes > 0))
+                withCakes++;
 
             // 2. Every result is real.
             using var doc = JsonDocument.Parse(rust.RawJson);
@@ -183,13 +258,7 @@ public sealed class SearchParityTests
             if (problems.Count >= 10)
                 break;
         }
-
-        Assert.IsEmpty(problems, string.Join("\n", problems));
-        Assert.IsLessThanOrEqualTo(3, csharpVaries, $"C# itself gave a different best path with more threads in {csharpVaries} of {scenarios} searches.");
-        // Enough real breeding happened for this to mean something.
-        Assert.IsGreaterThan(30, withPaths, $"paths in {withPaths} of {scenarios}");
-        Assert.IsGreaterThan(25, withBredPaths, $"bred paths in {withBredPaths} of {scenarios}");
-        Assert.IsGreaterThan(200, bredChecked, $"bred Pals checked: {bredChecked}");
+        return (scenarios, withPaths, withBredPaths, bredChecked, csharpVaries, withCakes, problems);
     }
 
     [TestMethod]
@@ -202,7 +271,8 @@ public sealed class SearchParityTests
         var problems = new List<string>();
         for (var s = 0; s < 40; s++)
         {
-            var scenario = RandomScenario(random);
+            // Every other search requires attacks.
+            var scenario = RandomScenario(random, attacks: s % 2 == 1);
             var one = new RustBreedingSolver().Solve(scenario(1), new SolverStateController());
             if (one.Results.Any(r => r.NumTotalBreedingSteps > 0))
                 withBred++;
@@ -230,6 +300,33 @@ public sealed class SearchParityTests
         var rustTicks = node.GetProperty("effortTicks").GetInt64();
         if (rebuilt.BreedingEffort.Ticks != rustTicks)
             problems.Add($"{where}: {rebuilt} takes {rebuilt.BreedingEffort} in C#, {TimeSpan.FromTicks(rustTicks)} in Rust.");
+        var rustCakes = node.GetProperty("expectedCakes").GetInt32();
+        if (rebuilt.ExpectedSpecialCakes != rustCakes)
+            problems.Add($"{where}: {rebuilt} needs {rebuilt.ExpectedSpecialCakes} Special Cakes in C#, {rustCakes} in Rust.");
+        // Each parent's loadout only uses attacks it knows, and the attack odds follow from
+        // the loadouts: a parent equipping one attack that can't be passed on makes the other
+        // parent's attack certain.
+        if (rebuilt is BredPalReference { MaterializedAttackInheritance: { } picked } bred)
+        {
+            if (picked.Mode == AttackInheritanceMode.Normal)
+            {
+                static bool Filler(IReadOnlyList<ActiveSkill> loadout) =>
+                    loadout is [{ } only] && only is not RandomActiveSkill && !only.CanInherit;
+                var odds = PalCalc.Solver.Probabilities.Attacks.ProbabilityInheritedTargetAttack(
+                    picked.Parent1Loadout.Any(picked.InheritedAttacks.Contains),
+                    picked.Parent2Loadout.Any(picked.InheritedAttacks.Contains),
+                    Filler(picked.Parent1Loadout),
+                    Filler(picked.Parent2Loadout));
+                if (odds != picked.AttackProbability)
+                    problems.Add($"{where}: {bred} loadouts [{string.Join(", ", picked.Parent1Loadout)}] + [{string.Join(", ", picked.Parent2Loadout)}] give odds {odds}, but Rust used {picked.AttackProbability}.");
+            }
+            foreach (var (parent, loadout) in new[] { (bred.Parent1, picked.Parent1Loadout), (bred.Parent2, picked.Parent2Loadout) })
+            {
+                var known = RustResultReader.LearnedAttacks(parent, settings).ToList();
+                if (loadout.Any(a => a is not RandomActiveSkill && !known.Contains(a)))
+                    problems.Add($"{where}: {parent} equips {string.Join(", ", loadout)} but knows {string.Join(", ", known)}.");
+            }
+        }
         return 1
             + CheckBredTimes(node.GetProperty("parent1"), target, settings, where, problems)
             + CheckBredTimes(node.GetProperty("parent2"), target, settings, where, problems);

@@ -8,10 +8,10 @@ use std::time::{Duration, Instant};
 
 use crate::game_data::{self, GameData};
 use crate::protocol::{
-    Gender, OwnedNode, ResultNode, SolveRequest, SolveResponse, attacks_json, iv_json,
-    training_json,
+    Gender, InheritanceJson, LoadoutSlot, OwnedNode, ResultNode, SolveRequest, SolveResponse,
+    attacks_json, iv_json, training_json,
 };
-use crate::search::{self, Kind, NodeId, Passive, Search};
+use crate::search::{self, Inheritance, Kind, NodeId, Passive, Search};
 
 /// C# `GameConstants.MaxTotalPassives`.
 const MAX_TOTAL_PASSIVES: usize = 4;
@@ -144,7 +144,10 @@ fn result_node(search: &Search, id: NodeId) -> ResultNode {
             parent2,
             passives_probability,
             ivs_probability,
+            avg_breedings,
             base_breedings,
+            method,
+            ref inheritance,
             ..
         } => ResultNode::Bred {
             pal: node.pal,
@@ -166,9 +169,53 @@ fn result_node(search: &Search, id: NodeId) -> ResultNode {
             ],
             passives_probability,
             ivs_probability,
-            avg_required_breedings: base_breedings,
+            avg_required_breedings: if inheritance.is_some() {
+                avg_breedings
+            } else {
+                base_breedings
+            },
+            method,
+            attacks: attacks_json(node.attacks),
+            inheritance: inheritance
+                .as_deref()
+                .map(|i| inheritance_json(search, node.pal, i)),
             effort_ticks: node.effort.0,
+            expected_cakes: node.expected_cakes,
         },
+    }
+}
+
+/// C# `AttackResultMaterializer.MaterializeChoice`'s loadouts and learned attacks.
+fn inheritance_json(search: &Search, child: u32, i: &Inheritance) -> InheritanceJson {
+    let targets = &search.attacks;
+    // C# `LoadoutFor`: the wanted attacks passed on, or a single filler.
+    let loadout = |mask: u8, noop: bool| -> Vec<LoadoutSlot> {
+        if mask != 0 {
+            targets
+                .attacks_of(mask)
+                .into_iter()
+                .map(LoadoutSlot::Attack)
+                .collect()
+        } else if noop {
+            vec![LoadoutSlot::Marker("noop")]
+        } else {
+            vec![LoadoutSlot::Marker("any")]
+        }
+    };
+    let inherited = targets.attacks_of(i.inherited);
+    let mut child_learned = inherited.clone();
+    for &a in &targets.level1[child as usize] {
+        if !child_learned.contains(&a) {
+            child_learned.push(a);
+        }
+    }
+    InheritanceJson {
+        mode: i.mode,
+        parent1_loadout: loadout(i.parent1_targets, i.parent1_noop),
+        parent2_loadout: loadout(i.parent2_targets, i.parent2_noop),
+        inherited,
+        child_learned,
+        attack_probability: i.attack_probability,
     }
 }
 
@@ -475,7 +522,7 @@ pub(crate) mod tests {
         let attacks = ANY_ANUBIS.replace(r#""requiredAttacks":[]"#, r#""requiredAttacks":[1]"#);
         let swift = ANY_ANUBIS.replace(r#""requiredPassives":[]"#, r#""requiredPassives":[0]"#);
 
-        let mut cases = vec![request(handle, &attacks, "[]")];
+        let mut cases = Vec::new();
         let mut reversers = request(handle, ANY_ANUBIS, "[]");
         reversers.settings.use_gender_reversers = true;
         cases.push(reversers);
@@ -499,7 +546,57 @@ pub(crate) mod tests {
         fine.settings.special_cake_policy = SpecialCakePolicy::AttacksAndPassives;
         fine.settings.surgery_passives = vec![0];
         assert!(solve(&fine, &host).is_ok());
+        // Required attacks are supported, with cakes for attacks and passives too when no
+        // passives are wanted (that acts as cakes for attacks only).
+        fine = request(handle, &attacks, "[]");
+        fine.settings.special_cake_policy = SpecialCakePolicy::AttacksAndPassives;
+        assert!(solve(&fine, &host).is_ok());
         game_data::remove(handle);
+    }
+
+    #[test]
+    fn required_attacks_pick_loadouts_at_the_end() {
+        let handle = game_data::store(GameData::from_json(&sample_json()).unwrap());
+        let parents = format!(
+            "[{},{}]",
+            owned(1, "male", "[]", 1, (0, 0, 0)),
+            owned(2, "female", "[]", 1, (0, 0, 0))
+        );
+        // Anubis learns Fire Ball at level 1, so every bred Anubis has it.
+        let fire_ball = ANY_ANUBIS.replace(r#""requiredAttacks":[]"#, r#""requiredAttacks":[0]"#);
+        let response = solve(
+            &request(handle, &fire_ball, &parents),
+            &ScriptedHost::new(vec![Control::Run]),
+        )
+        .unwrap();
+        assert!(!response.results.is_empty());
+        for result in &response.results {
+            let ResultNode::Bred {
+                attacks: Some(attacks),
+                inheritance: Some(inheritance),
+                method,
+                expected_cakes,
+                ..
+            } = result
+            else {
+                panic!("expected a bred Anubis with loadouts, got {result:?}");
+            };
+            assert_eq!(attacks.masks, vec![1]);
+            assert_eq!(inheritance.mode, crate::attacks::Mode::Baseline);
+            assert_eq!(inheritance.child_learned, vec![0]);
+            assert_eq!(*method, crate::attacks::Method::Ordinary);
+            assert_eq!(*expected_cakes, 0);
+        }
+
+        // Signature can't be passed on, and no parent could teach it anyway: nothing.
+        let signature = ANY_ANUBIS.replace(r#""requiredAttacks":[]"#, r#""requiredAttacks":[1]"#);
+        let response = solve(
+            &request(handle, &signature, &parents),
+            &ScriptedHost::new(vec![Control::Run]),
+        )
+        .unwrap();
+        game_data::remove(handle);
+        assert!(response.results.is_empty());
     }
 
     #[test]

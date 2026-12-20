@@ -15,6 +15,7 @@
 //!   `{"ok":false,"error":"..."}`, so a bad request never crashes the app.
 //!   A Rust panic is caught at the boundary and reported the same way.
 
+pub mod attacks;
 pub mod candidates;
 pub mod effort;
 pub mod game_data;

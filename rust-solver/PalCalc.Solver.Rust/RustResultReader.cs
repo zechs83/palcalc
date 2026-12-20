@@ -46,8 +46,9 @@ internal static class RustResultReader
         };
 
         // A gender other than "either" is applied the way the C# solver does, so C#
-        // works out the extra eggs or catches itself.
-        return kind != "owned" && ReadGender(node) is PalGender gender
+        // works out the extra eggs or catches itself. A bred Pal with picked attack
+        // loadouts already has its gender and exact eggs (see ReadBred).
+        return kind != "owned" && !node.TryGetProperty("inheritance", out _) && ReadGender(node) is PalGender gender
             ? reference.WithGuaranteedGender(settings.DB, gender, settings.UseGenderReversers)
             : reference;
     }
@@ -59,10 +60,28 @@ internal static class RustResultReader
 
     /// <summary>
     /// The <see cref="BredPalReference"/> for a bred node, as the C# solver builds it:
-    /// either gender first, with Rust's egg count; C# then works out the time.
+    /// either gender first, with Rust's egg count; C# then works out the time. With picked
+    /// attack loadouts (<c>inheritance</c>), as C#'s AttackResultMaterializer builds it:
+    /// its own gender and exact egg count at once.
     /// </summary>
     private static BredPalReference ReadBred(JsonElement node, PalSpecifier target, BreedingSolverSettings settings, RustGameData data)
     {
+        var parent1 = ReadNode(node.GetProperty("parent1"), target, settings, data);
+        var parent2 = ReadNode(node.GetProperty("parent2"), target, settings, data);
+        var method = node.GetProperty("method").GetString() switch
+        {
+            "ordinary" => BreedingMethod.Ordinary,
+            "specialCake" => BreedingMethod.SpecialCake,
+            var other => throw new RustSolverException($"The Rust solver sent an unknown breeding method '{other}'."),
+        };
+        MaterializedAttackInheritance? inheritance = null;
+        var gender = PalGender.WILDCARD;
+        if (node.TryGetProperty("inheritance", out var picked))
+        {
+            inheritance = ReadInheritance(picked, parent1, parent2, settings, data);
+            gender = ReadGender(node) ?? PalGender.WILDCARD;
+        }
+
         var passives = node.GetProperty("passives").EnumerateArray()
             .Select(p => p.ValueKind == JsonValueKind.Null ? new RandomPassiveSkill() : data.PassiveAt(p.GetInt32()))
             .ToList();
@@ -73,18 +92,80 @@ internal static class RustResultReader
         return new BredPalReference(
             settings.GameSettings,
             data.PalAt(node.GetProperty("pal").GetInt32()),
-            PalGender.WILDCARD,
-            ReadNode(node.GetProperty("parent1"), target, settings, data),
-            ReadNode(node.GetProperty("parent2"), target, settings, data),
+            gender,
+            parent1,
+            parent2,
             avgRequiredBreedings: node.GetProperty("avgRequiredBreedings").GetInt32(),
             passives,
-            new BreedingOutcome(BreedingMethod.Ordinary, node.GetProperty("passivesProbability").GetSingle()),
+            new BreedingOutcome(method, node.GetProperty("passivesProbability").GetSingle()),
             new IV_Set(ivs[0], ivs[1], ivs[2]),
             node.GetProperty("ivsProbability").GetSingle(),
-            AttackProfile.Inactive,
-            materializedAttackInheritance: null,
+            ReadAttacks(node),
+            materializedAttackInheritance: inheritance,
             recordedSpecialCakes: null);
     }
+
+    private static MaterializedAttackInheritance ReadInheritance(
+        JsonElement node, IPalReference parent1, IPalReference parent2, BreedingSolverSettings settings, RustGameData data)
+    {
+        List<ActiveSkill> Attacks(string name) =>
+            node.GetProperty(name).EnumerateArray().Select(a => data.AttackAt(a.GetInt32())).ToList();
+
+        IReadOnlyList<ActiveSkill> Loadout(string name, IPalReference parent) =>
+            node.GetProperty(name).EnumerateArray().Select(slot => slot.ValueKind switch
+            {
+                JsonValueKind.Number => data.AttackAt(slot.GetInt32()),
+                _ => slot.GetString() switch
+                {
+                    "any" => new RandomActiveSkill(),
+                    "noop" => NoopFiller(parent, settings),
+                    var other => throw new RustSolverException($"The Rust solver sent an unknown loadout entry '{other}'."),
+                },
+            }).ToList();
+
+        return new MaterializedAttackInheritance(
+            node.GetProperty("mode").GetString() switch
+            {
+                "baseline" => AttackInheritanceMode.Baseline,
+                "normal" => AttackInheritanceMode.Normal,
+                "inheritAll" => AttackInheritanceMode.InheritAll,
+                var other => throw new RustSolverException($"The Rust solver sent an unknown attack inheritance mode '{other}'."),
+            },
+            Loadout("parent1Loadout", parent1),
+            Loadout("parent2Loadout", parent2),
+            Attacks("inherited"),
+            Attacks("childLearned"),
+            node.GetProperty("attackProbability").GetSingle());
+    }
+
+    /// <summary>
+    /// The attack a parent equips so the other parent's attack is certain to pass on: one it
+    /// knows that can't be passed on, picked as C#'s AttackResultMaterializer.LoadoutFor does.
+    /// </summary>
+    private static ActiveSkill NoopFiller(IPalReference parent, BreedingSolverSettings settings) =>
+        LearnedAttacks(parent, settings)
+            .Where(attack => !attack.CanInherit)
+            .OrderBy(attack => attack.InternalName, StringComparer.Ordinal)
+            .FirstOrDefault()
+            ?? throw new RustSolverException("A parent should equip an attack that can't be passed on, but knows none.");
+
+    // C# AttackResultMaterializer.LearnedAttacks.
+    internal static IEnumerable<ActiveSkill> LearnedAttacks(IPalReference reference, BreedingSolverSettings settings) =>
+        reference switch
+        {
+            OwnedPalReference owned => owned.UnderlyingInstance.AvailableActiveSkills(settings.DB).Concat(TrainingAttacks(owned, settings)),
+            WildPalReference wild => wild.Pal.WildActiveSkills(settings.DB).Concat(TrainingAttacks(wild, settings)),
+            CompositeOwnedPalReference composite => composite.Male.UnderlyingInstance.AvailableActiveSkills(settings.DB),
+            BredPalReference { MaterializedAttackInheritance: not null } bred => bred.MaterializedAttackInheritance.ChildLearnedAttacks,
+            _ => reference.Pal.Level1ActiveSkills(settings.DB),
+        };
+
+    private static IEnumerable<ActiveSkill> TrainingAttacks(IPalReference reference, BreedingSolverSettings settings) =>
+        reference.LevelRequirements is { } levels
+            ? reference.Pal.AttackLeveling(settings.DB)
+                .Where(entry => entry.Level > levels.InitialLevel && entry.Level <= levels.FinalLevel)
+                .Select(entry => entry.Attack)
+            : [];
 
     private static OwnedPalReference ReadOwned(JsonElement node, PalSpecifier target, BreedingSolverSettings settings)
     {
