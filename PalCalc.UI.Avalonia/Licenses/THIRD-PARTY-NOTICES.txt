@@ -38,6 +38,31 @@ Reads Palworld saves that are compressed with Oodle.
       runtime: public domain, ZPL, and MIT-style terms).
 
 
+Rust solver (libpalcalc_solver)
+-------------------------------
+The breeding search, ported to Rust from PalCalc's C# solver (MIT License,
+Copyright (c) 2024 Tyler Camp). Source: the rust-solver folder of the PalCalc source,
+with crate versions locked in rust-solver/palcalc-solver-rs/Cargo.lock.
+It includes these Rust libraries, each used under the MIT License (they also offer
+Apache-2.0, and memchr also offers the Unlicense):
+
+  Rust standard library ...... MIT License ......... https://github.com/rust-lang/rust
+  rayon, rayon-core .......... MIT License ......... https://github.com/rayon-rs/rayon
+  crossbeam-deque, crossbeam-epoch, crossbeam-utils
+                               MIT License ......... https://github.com/crossbeam-rs/crossbeam
+  either ..................... MIT License ......... https://github.com/rayon-rs/either
+  serde, serde_core .......... MIT License ......... https://github.com/serde-rs/serde
+  serde_json ................. MIT License ......... https://github.com/serde-rs/json
+  itoa ....................... MIT License ......... https://github.com/dtolnay/itoa
+  zmij ....................... MIT License ......... https://github.com/dtolnay/zmij
+  memchr ..................... MIT License ......... https://github.com/BurntSushi/memchr
+
+The Windows build (palcalc_solver.dll) is cross-compiled with MinGW-w64 and includes
+parts of the MinGW-w64 runtime and GCC's libgcc, which are under licenses that allow
+this (GCC Runtime Library Exception; MinGW-w64 runtime: public domain, ZPL, and
+MIT-style terms).
+
+
 Other libraries
 ---------------
   .NET runtime ............... MIT License ......... https://github.com/dotnet/runtime

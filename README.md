@@ -108,6 +108,8 @@ To build the two downloads into `dist/` (the Windows file is cross-built, so thi
 bash packaging/build-local.sh 1.0.0
 ```
 
+The Windows file's Rust solver is cross-built with MinGW-w64 (`sudo pacman -S mingw-w64-gcc`). Without it the script still builds both files, and the Windows one uses the C# solver; release builds from GitHub always include it. <!-- RUST-SOLVER -->
+
 A downloaded file can test itself without opening a window: `--self-check` checks that the save decompressor loads and that the Rust solver gives the same answer as the C# one, and with a save folder after it, reads that save. Pushing a version tag such as `v1.0.0` runs [the release workflow](./.github/workflows/avalonia-release.yml), which builds both files, checks the Windows one on Windows, and creates the GitHub Release.
 
 The main projects:

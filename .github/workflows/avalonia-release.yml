@@ -1,4 +1,5 @@
 # Builds the PalCalc Avalonia Edition downloads and, for a version tag, publishes them.
+# Each download carries the Rust solver library, built and checked first (rust-solver job).
 #
 #   - Push a tag like v1.0.0  -> build, test, check both files, create the GitHub Release.
 #   - Run it by hand (Actions tab, "Run workflow") -> same build and checks, no release;
@@ -19,7 +20,53 @@ permissions:
   contents: read
 
 jobs:
+  # RUST-SOLVER: builds the Rust solver library each download carries, with
+  # rust-solver/packaging/build-library.sh, which also checks it: Linux on Ubuntu 22.04 so it
+  # runs on glibc 2.35 and newer, Windows cross-built with MinGW-w64 so it needs nothing beyond
+  # Windows itself. The Linux job also runs the Rust tests. Remove this job (and the build job's
+  # `needs`, download step, and RUST_SOLVER_LIBS) with rust-solver/.
+  rust-solver:
+    strategy:
+      matrix:
+        include:
+          - target: linux
+            image: ubuntu:22.04
+            packages: gcc
+          - target: windows
+            image: ubuntu:24.04
+            packages: gcc gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64
+    name: rust-solver (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    steps:
+      - name: Install build tools
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ${{ matrix.packages }} curl ca-certificates binutils
+          # rustup then installs the Rust version pinned in rust-toolchain.toml.
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Rust tests
+        if: matrix.target == 'linux'
+        working-directory: rust-solver/palcalc-solver-rs
+        run: cargo test --locked
+
+      - name: Build and check the library
+        run: bash rust-solver/packaging/build-library.sh ${{ matrix.target }} rust-libs
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rust-solver-${{ matrix.target }}
+          path: rust-libs/
+          if-no-files-found: error
+
   build:
+    needs: rust-solver # RUST-SOLVER
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -51,7 +98,16 @@ jobs:
           dotnet build PalCalc.UI.Avalonia/PalCalc.UI.Avalonia.csproj -warnaserror
           dotnet test PalCalc.UI.Avalonia.Tests/PalCalc.UI.Avalonia.Tests.csproj -warnaserror
 
+      # RUST-SOLVER: the libraries the rust-solver job built and checked.
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: rust-solver-*
+          path: rust-libs
+          merge-multiple: true
+
       - name: Build the downloads
+        env:
+          RUST_SOLVER_LIBS: rust-libs # RUST-SOLVER
         run: |
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then version="$GITHUB_REF_NAME"; else version="0.0.0-test.$GITHUB_RUN_NUMBER"; fi
           bash packaging/build-local.sh "$version"
