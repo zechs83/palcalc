@@ -1,7 +1,8 @@
 //! The breeding search: C# `SolverRun`, `SearchFrontier`, `CandidateExpander`,
 //! `CandidatePreFilter`, `DefaultCandidateSelectionPolicy`, `ResultAccumulator`, and
-//! `ResultPostProcessor.Finalize`, without attacks, Special Cakes, surgery, or Gender
-//! Reversers (those return "not supported yet").
+//! `ResultPostProcessor.Finalize`, with required attacks and Special Cakes for attacks
+//! (the end of such a search is in `search/finalize.rs`), but not Special Cakes for
+//! passives, surgery, or Gender Reversers (those return "not supported yet").
 //!
 //! The search keeps a *frontier*: for each kind of Pal (species, gender, wanted passives,
 //! wanted IVs) the best few ways found so far to get one. Each step breeds every new pair
@@ -17,6 +18,7 @@
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
+use crate::attacks::{self, Method, Mode};
 use crate::candidates::{self, AttackProfile, Candidate, IvSet, IvValue, OwnedCandidate, Training};
 use crate::effort::{self, ParentEffort};
 use crate::game_data::GameData;
@@ -25,6 +27,8 @@ use crate::probabilities::{self, RelevantIvs};
 use crate::protocol::{Gender, SolveRequest, SpecialCakePolicy};
 use crate::prune;
 use crate::ticks::Ticks;
+
+mod finalize;
 
 pub type NodeId = u32;
 
@@ -87,7 +91,26 @@ pub enum Kind {
         /// Eggs needed for either gender (what C# rebuilds before picking a gender).
         base_breedings: i32,
         parent_effort: Ticks,
+        method: Method,
+        /// The attack loadouts picked at the end of a search with required attacks
+        /// (C# `MaterializedAttackInheritance`); `None` while searching.
+        inheritance: Option<Box<Inheritance>>,
     },
+}
+
+/// The attacks each parent equips for a bred Pal, picked once the search is done.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Inheritance {
+    pub mode: Mode,
+    /// Wanted attacks each parent equips and passes on (masks).
+    pub parent1_targets: u8,
+    pub parent2_targets: u8,
+    /// The parent equips an attack that can't be passed on, so the other's is certain.
+    pub parent1_noop: bool,
+    pub parent2_noop: bool,
+    /// The wanted attacks the child inherits (mask).
+    pub inherited: u8,
+    pub attack_probability: f32,
 }
 
 /// One Pal reference (C# `IPalReference`).
@@ -106,6 +129,14 @@ pub struct Node {
     pub effort: Ticks,
     pub steps: i32,
     pub wild: i32,
+    /// Which sets of required attacks it can have (C# `AttackProfile`).
+    pub attacks: AttackProfile,
+    /// Special Cakes for the path (C# `BaseSpecialCakes`: eggs for either gender).
+    pub base_cakes: i32,
+    /// Special Cakes for the path with this gender (C# `ExpectedSpecialCakes`).
+    pub expected_cakes: i32,
+    /// Levels of training on the path (C# `TotalRequiredLevels`).
+    pub levels: i32,
     /// This Pal as male, female, and "opposite of the other parent", made when it
     /// joins the frontier. Only for either-gender Pals.
     pub variants: [Option<NodeId>; 3],
@@ -122,6 +153,11 @@ impl Node {
             _ => None,
         }
     }
+}
+
+/// C# `TotalRequiredLevels` of one owned or wild Pal.
+fn levels_of(training: Option<Training>) -> i32 {
+    training.map_or(0, |t| t.to as i32 - t.from as i32)
 }
 
 fn variant_slot(gender: Gender) -> usize {
@@ -165,6 +201,12 @@ enum NodeKey {
         passives_probability: u32,
         gender: Gender,
         ivs: IvSet,
+        method: Method,
+        base_cakes: i32,
+        self_cakes: i32,
+        attacks: AttackProfile,
+        /// C# doesn't tell these apart, but a search never mixes the two.
+        picked: bool,
     },
 }
 
@@ -200,6 +242,9 @@ fn key_of(node: &Node) -> NodeKey {
             parent1,
             parent2,
             passives_probability,
+            avg_breedings,
+            method,
+            ref inheritance,
             ..
         } => NodeKey::Bred {
             pal: node.pal,
@@ -210,6 +255,11 @@ fn key_of(node: &Node) -> NodeKey {
             passives_probability: passives_probability.to_bits(),
             gender: node.gender,
             ivs: node.ivs,
+            method,
+            base_cakes: node.base_cakes,
+            self_cakes: method.cakes_for(avg_breedings),
+            attacks: node.attacks,
+            picked: inheritance.is_some(),
         },
     }
 }
@@ -359,6 +409,22 @@ pub struct Draft {
     steps: i32,
     wild: i32,
     time_factor: f32,
+    method: Method,
+    attacks: AttackProfile,
+    base_cakes: i32,
+    expected_cakes: i32,
+    levels: i32,
+}
+
+impl Draft {
+    fn cost(&self) -> Cost {
+        Cost {
+            effort: self.effort,
+            cakes: self.base_cakes,
+            levels: self.levels,
+            tie: 0,
+        }
+    }
 }
 
 /// A bred child's passives (at most [`MAX_PASSIVES`]), kept inline. Children are made by
@@ -399,9 +465,6 @@ pub fn unsupported(request: &SolveRequest, data: &GameData) -> Option<&'static s
         .chain(&target.optional_passives)
         .copied()
         .collect();
-    if !target.required_attacks.is_empty() {
-        return Some("Searches with required attacks aren't supported by the Rust solver yet.");
-    }
     if settings.special_cake_policy == SpecialCakePolicy::AttacksAndPassives && !desired.is_empty()
     {
         return Some("Special Cakes for passives aren't supported by the Rust solver yet.");
@@ -444,6 +507,14 @@ pub struct Search<'a> {
     banned: HashSet<u32>,
     /// Worker threads (the request's `maxThreads`; 0 or less = every core).
     pool: rayon::ThreadPool,
+    /// The target's required attacks (C# `AttackTargetContext`).
+    pub attacks: attacks::Targets,
+    /// The Special Cake setting in effect: "attacks and passives" acts as "attacks only"
+    /// when no passives are wanted (C# `WithAttackOnlyCakes`).
+    pub cake_policy: SpecialCakePolicy,
+    /// Children made this step that meet the target, gendered as the target asks
+    /// (C# `CandidatePreFilter.TerminalCandidates`). Only with required attacks.
+    terminals: Vec<NodeId>,
 }
 
 /// C# `FrontierIndex`: kept candidates grouped by [`GroupKey`], in first-seen order.
@@ -575,6 +646,10 @@ type GroupTrim = (GroupKey, Vec<NodeId>, Option<(Vec<NodeId>, Vec<NodeId>)>);
 struct Kept {
     key: GroupKey,
     draft: Draft,
+    /// Passed the order-free checks, so it may join this step's candidates.
+    candidate: bool,
+    /// Meets the target (only tracked with required attacks; kept even if not a candidate).
+    terminal: bool,
 }
 
 /// What one step changed (C# `FrontierDelta`).
@@ -610,6 +685,17 @@ impl<'a> Search<'a> {
             results: Vec::new(),
             banned: request.settings.banned_bred_pals.iter().copied().collect(),
             pool: thread_pool(request.settings.max_threads),
+            attacks: attacks::Targets::new(request, data),
+            cake_policy: match request.settings.special_cake_policy {
+                SpecialCakePolicy::AttacksAndPassives
+                    if request.target.required_passives.is_empty()
+                        && request.target.optional_passives.is_empty() =>
+                {
+                    SpecialCakePolicy::AttackInheritanceOnly
+                }
+                policy => policy,
+            },
+            terminals: Vec::new(),
         }
     }
 
@@ -666,6 +752,10 @@ impl<'a> Search<'a> {
             effort: Ticks::ZERO,
             steps: 0,
             wild: 0,
+            attacks: c.attacks,
+            base_cakes: 0,
+            expected_cakes: 0,
+            levels: levels_of(c.training),
             variants: [None; 3],
         };
         self.arena.add(node)
@@ -707,6 +797,11 @@ impl<'a> Search<'a> {
             effort: Ticks::ZERO,
             steps: 0,
             wild: 0,
+            // C# uses the male's (both copies are alike).
+            attacks: male.attacks,
+            base_cakes: 0,
+            expected_cakes: 0,
+            levels: 0,
             variants: [None; 3],
         };
         self.arena.add(node)
@@ -736,6 +831,10 @@ impl<'a> Search<'a> {
             effort: w.effort.mul_f64(1.0),
             steps: 0,
             wild: 1,
+            attacks: w.attacks,
+            base_cakes: 0,
+            expected_cakes: 0,
+            levels: levels_of(w.training),
             variants: [None; 3],
         };
         self.arena.add(node)
@@ -753,6 +852,8 @@ impl<'a> Search<'a> {
                 avg_breedings: d.breedings,
                 base_breedings: d.breedings,
                 parent_effort: d.parent_effort,
+                method: d.method,
+                inheritance: None,
             },
             effective: d.effective.to_vec(),
             actual: d.effective.to_vec(),
@@ -762,6 +863,10 @@ impl<'a> Search<'a> {
             effort: d.effort,
             steps: d.steps,
             wild: d.wild,
+            attacks: d.attacks,
+            base_cakes: d.base_cakes,
+            expected_cakes: d.expected_cakes,
+            levels: d.levels,
             variants: [None; 3],
         };
         self.arena.add(node)
@@ -820,6 +925,8 @@ impl<'a> Search<'a> {
                     ivs_probability,
                     base_breedings,
                     parent_effort,
+                    method,
+                    ref inheritance,
                     ..
                 } => {
                     let data = &self.data.pals[node.pal as usize];
@@ -846,9 +953,15 @@ impl<'a> Search<'a> {
                         avg_breedings: breedings,
                         base_breedings,
                         parent_effort,
+                        method,
+                        inheritance: inheritance.clone(),
                     };
                     v.self_effort = self_effort;
                     v.effort = self_effort + parent_effort;
+                    // C# keeps the either-gender cake count and recounts this gender's.
+                    v.expected_cakes = self.arena.get(parent1).expected_cakes
+                        + self.arena.get(parent2).expected_cakes
+                        + method.cakes_for(breedings);
                     Some(self.arena.add(v))
                 }
             };
@@ -905,8 +1018,15 @@ impl<'a> Search<'a> {
 
     // ---- Target checks ---------------------------------------------------------
 
-    /// C# `PalSpecifier.IsSatisfiedBy` (no attacks in this phase).
-    fn satisfies(&self, pal: u32, gender: Gender, ivs: &IvSet, effective: &[Passive]) -> bool {
+    /// C# `PalSpecifier.IsSatisfiedBy`.
+    fn satisfies(
+        &self,
+        pal: u32,
+        gender: Gender,
+        ivs: &IvSet,
+        effective: &[Passive],
+        attacks: AttackProfile,
+    ) -> bool {
         let t = &self.request.target;
         let iv_ok = |min: i32, v: IvValue| min == 0 || v.min >= min;
         pal == t.pal
@@ -918,11 +1038,13 @@ impl<'a> Search<'a> {
                 .required
                 .iter()
                 .all(|r| effective.contains(&Passive::Known(*r)))
+            // C# `SatisfiesAttackRequirement`.
+            && (!self.attacks.active() || attacks::contains(attacks, self.attacks.full_mask))
     }
 
     fn node_satisfies(&self, id: NodeId) -> bool {
         let n = self.arena.get(id);
-        self.satisfies(n.pal, n.gender, &n.ivs, &n.effective)
+        self.satisfies(n.pal, n.gender, &n.ivs, &n.effective, n.attacks)
     }
 
     /// C# `SearchFrontier.IsCompletedTerminal`: a bred result with nothing left to add.
@@ -1018,12 +1140,16 @@ impl<'a> Search<'a> {
         }
     }
 
-    /// C# `FrontierIndex.CompareIncumbentPriority` (no attacks or cakes): faster first,
-    /// then higher IVs.
+    /// C# `FrontierIndex.CompareIncumbentPriority`: more attack options first, then
+    /// fewer cakes, faster, and higher IVs.
     fn incumbent_priority(&self, a: NodeId, b: NodeId) -> Ordering {
         let (a, b) = (self.arena.get(a), self.arena.get(b));
-        a.effort
-            .cmp(&b.effort)
+        b.attacks
+            .masks
+            .count_ones()
+            .cmp(&a.attacks.masks.count_ones())
+            .then(a.base_cakes.cmp(&b.base_cakes))
+            .then(a.effort.cmp(&b.effort))
             .then(total_max_iv(&b.ivs).cmp(&total_max_iv(&a.ivs)))
             .then(iv_total(&b.ivs, false).cmp(&iv_total(&a.ivs, false)))
     }
@@ -1053,7 +1179,13 @@ impl<'a> Search<'a> {
         let chunk = batch_size(work);
         let window = WINDOW_PER_THREAD * self.pool.current_num_threads();
         let mut filter = PreFilter::default();
+        let mut costs: HashMap<GroupKey, CostFrontier<usize>> = HashMap::new();
         let mut new_candidates = Vec::new();
+        // Candidates later beaten for every attack set they held (C# `IsOutdated`).
+        let mut outdated: Vec<bool> = Vec::new();
+        let mut dropped = Vec::new();
+        self.terminals.clear();
+        let mut terminal_seen = HashSet::new();
         let mut done = 0i64;
         let mut failure = None;
         let mut canceled = false;
@@ -1067,8 +1199,49 @@ impl<'a> Search<'a> {
                         match piece {
                             Ok(kept) => {
                                 for k in kept {
-                                    if filter.admit(k.key, k.draft.effort) {
-                                        new_candidates.push(self.bred_node(&k.draft));
+                                    if !self.attacks.active() {
+                                        if filter.admit(k.key, k.draft.effort) {
+                                            new_candidates.push(self.bred_node(&k.draft));
+                                            outdated.push(false);
+                                        }
+                                        continue;
+                                    }
+                                    let mut id = None;
+                                    if k.terminal {
+                                        let made = self.bred_node(&k.draft);
+                                        id = Some(made);
+                                        match self.retain_terminal(made) {
+                                            Ok(Some(t)) if terminal_seen.insert(t) => {
+                                                self.terminals.push(t);
+                                            }
+                                            Ok(_) => {}
+                                            Err(e) => {
+                                                failure = Some(e);
+                                                return false;
+                                            }
+                                        }
+                                    }
+                                    if !k.candidate {
+                                        continue;
+                                    }
+                                    let index = new_candidates.len();
+                                    dropped.clear();
+                                    let kept_here = costs
+                                        .entry(k.key)
+                                        .or_insert_with(|| CostFrontier::new(true))
+                                        .try_add(
+                                            index,
+                                            k.draft.attacks.masks,
+                                            k.draft.cost(),
+                                            &mut dropped,
+                                        );
+                                    if kept_here {
+                                        let id = id.unwrap_or_else(|| self.bred_node(&k.draft));
+                                        new_candidates.push(id);
+                                        outdated.push(false);
+                                        for &i in &dropped {
+                                            outdated[i] = true;
+                                        }
                                     }
                                 }
                             }
@@ -1103,7 +1276,10 @@ impl<'a> Search<'a> {
             let pal = &self.data.pals[self.arena.get(id).pal as usize];
             (pal.dex_no, pal.is_variant)
         });
-        let delta = self.merge(new_candidates);
+        // C# `ObserveTerminal`, before the step's candidates.
+        let terminals = std::mem::take(&mut self.terminals);
+        self.observe(&terminals);
+        let delta = self.merge(new_candidates, &outdated);
         retained.retain(|id| !delta.removed.contains(id));
         self.sort_by_effort(&mut retained);
         *schedule = vec![
@@ -1153,7 +1329,9 @@ impl<'a> Search<'a> {
     fn expand_piece(&self, step: i32, pairs: &[(NodeId, NodeId)]) -> Result<Vec<Kept>, String> {
         let mut drafts = Vec::new();
         let mut local = PreFilter::default();
+        let mut local_costs: HashMap<GroupKey, CostFrontier<()>> = HashMap::new();
         let mut kept = Vec::new();
+        let by_cost = self.attacks.active();
         for &(a, b) in pairs {
             drafts.clear();
             self.expand_pair(step, a, b, &mut drafts)?;
@@ -1161,33 +1339,61 @@ impl<'a> Search<'a> {
                 if d.effort > Ticks(self.request.settings.max_effort_ticks) {
                     continue;
                 }
-                let terminal = self.satisfies(d.pal, Gender::Wildcard, &d.ivs, &d.effective);
+                let terminal =
+                    self.satisfies(d.pal, Gender::Wildcard, &d.ivs, &d.effective, d.attacks);
                 let key = group_key(d.pal, Gender::Wildcard, &d.effective, &d.ivs);
-                if !terminal && self.inferior_to_frontier(&key, &d) {
-                    continue;
+                let mut candidate = terminal || !self.inferior_to_frontier(&key, &d);
+                if candidate {
+                    candidate = if by_cost {
+                        // Not the fastest or fewest-cakes child so far in this piece for any
+                        // of its attack sets: one thread would drop it too.
+                        local_costs
+                            .entry(key.clone())
+                            .or_insert_with(|| CostFrontier::new(true))
+                            .try_add((), d.attacks.masks, d.cost(), &mut Vec::new())
+                    } else {
+                        local.admit(key.clone(), d.effort)
+                    };
                 }
-                if local.admit(key.clone(), d.effort) {
-                    kept.push(Kept { key, draft: d });
+                // With required attacks, C# keeps every child that meets the target as a
+                // result, even one it doesn't keep searching from.
+                let terminal = by_cost && terminal;
+                if candidate || terminal {
+                    kept.push(Kept {
+                        key,
+                        draft: d,
+                        candidate,
+                        terminal,
+                    });
                 }
             }
         }
         Ok(kept)
     }
 
-    /// C# `SearchFrontier.AssessCandidate` == `Inferior` (no attacks, cakes, or cost).
+    /// C# `SearchFrontier.AssessCandidate` == `Inferior` (no gold cost without surgery).
     fn inferior_to_frontier(&self, key: &GroupKey, d: &Draft) -> bool {
         let Some(group) = self.frontier.group(key) else {
             return false;
         };
         group.iter().any(|&id| {
             let inc = self.arena.get(id);
+            // C# `CoversCandidate(incumbent, candidate)`.
+            let covered = inc.base_cakes <= d.base_cakes
+                && (!self.attacks.active()
+                    || inc.attacks.masks & d.attacks.masks == d.attacks.masks);
             match d.effort.cmp(&inc.effort) {
                 Ordering::Less => false,
-                Ordering::Greater => true,
+                Ordering::Greater => covered,
                 Ordering::Equal => match total_max_iv(&d.ivs).cmp(&total_max_iv(&inc.ivs)) {
                     Ordering::Greater => false,
-                    Ordering::Less => true,
-                    Ordering::Equal => iv_total(&d.ivs, false) <= iv_total(&inc.ivs, false),
+                    Ordering::Less => covered,
+                    Ordering::Equal => {
+                        let (dmin, imin) = (iv_total(&d.ivs, false), iv_total(&inc.ivs, false));
+                        let better = dmin > imin
+                            || (self.attacks.active() && dmin == imin && d.levels < inc.levels);
+                        !better && covered
+                    }
                 },
             }
         })
@@ -1282,6 +1488,53 @@ impl<'a> Search<'a> {
             };
             let parent_effort = self.combine(p1, p2);
             let child_data = &self.data.pals[child as usize];
+            // C# `BuildChildPal`: one child for a passive count and breeding method.
+            let mut build = |wanted: &[Passive], count: usize, method: Method, probability: f32| {
+                if probability * ivs_probability <= 0.0 {
+                    return;
+                }
+                let breedings = effort::avg_required_breedings(probability, ivs_probability);
+                let self_effort = effort::self_breeding_effort(
+                    &settings.game_settings,
+                    child_data.egg_size,
+                    n1.time_factor,
+                    n2.time_factor,
+                    breedings,
+                );
+                let total = parent_effort + self_effort;
+                if total > Ticks(settings.max_effort_ticks) {
+                    return;
+                }
+                let attacks =
+                    self.attacks
+                        .compose(child, n1.attacks, n2.attacks, method, self.cake_policy);
+                if self.attacks.active() && attacks.masks == 0 {
+                    return;
+                }
+                let self_cakes = method.cakes_for(breedings);
+                let effective = ChildPassives::new(wanted, count);
+                out.push(Draft {
+                    pal: child,
+                    parent1: p1,
+                    parent2: p2,
+                    time_factor: self.time_factor(&effective),
+                    effective,
+                    ivs,
+                    passives_probability: probability,
+                    ivs_probability,
+                    breedings,
+                    parent_effort,
+                    self_effort,
+                    effort: total,
+                    steps: 1 + n1.steps + n2.steps,
+                    wild: n1.wild + n2.wild,
+                    method,
+                    attacks,
+                    base_cakes: n1.base_cakes + n2.base_cakes + self_cakes,
+                    expected_cakes: n1.expected_cakes + n2.expected_cakes + self_cakes,
+                    levels: n1.levels + n2.levels,
+                });
+            };
             for wanted in &perms {
                 let mut probability = 0.0f32;
                 let limit = MAX_PASSIVES.min(
@@ -1300,38 +1553,22 @@ impl<'a> Search<'a> {
                     if probability <= 0.0 {
                         continue;
                     }
-                    if probability * ivs_probability <= 0.0 {
-                        continue;
+                    build(wanted, count, Method::Ordinary, probability);
+                }
+
+                // With required attacks and cakes allowed, a Special Cake is also tried.
+                // It forces four inherited passives, so it has its own passive odds.
+                if self.attacks.active() && self.cake_policy != SpecialCakePolicy::Never {
+                    let probability = probabilities::passives_for_override(
+                        self.mechanics,
+                        parent_passives.len(),
+                        wanted.len(),
+                        MAX_PASSIVES,
+                        MAX_PASSIVES,
+                    )?;
+                    if probability > 0.0 {
+                        build(wanted, MAX_PASSIVES, Method::SpecialCake, probability);
                     }
-                    let breedings = effort::avg_required_breedings(probability, ivs_probability);
-                    let self_effort = effort::self_breeding_effort(
-                        &settings.game_settings,
-                        child_data.egg_size,
-                        n1.time_factor,
-                        n2.time_factor,
-                        breedings,
-                    );
-                    let total = parent_effort + self_effort;
-                    if total > Ticks(settings.max_effort_ticks) {
-                        continue;
-                    }
-                    let effective = ChildPassives::new(wanted, count);
-                    out.push(Draft {
-                        pal: child,
-                        parent1: p1,
-                        parent2: p2,
-                        time_factor: self.time_factor(&effective),
-                        effective,
-                        ivs,
-                        passives_probability: probability,
-                        ivs_probability,
-                        breedings,
-                        parent_effort,
-                        self_effort,
-                        effort: total,
-                        steps: 1 + n1.steps + n2.steps,
-                        wild: n1.wild + n2.wild,
-                    });
                 }
             }
         }
@@ -1394,8 +1631,14 @@ impl<'a> Search<'a> {
     }
 
     /// C# `SearchFrontier.MergeCandidates`.
-    fn merge(&mut self, new_candidates: Vec<NodeId>) -> Delta {
+    fn merge(&mut self, new_candidates: Vec<NodeId>, outdated: &[bool]) -> Delta {
         self.observe(&new_candidates);
+        let new_candidates: Vec<NodeId> = new_candidates
+            .into_iter()
+            .zip(outdated)
+            .filter(|&(_, &gone)| !gone)
+            .map(|(id, _)| id)
+            .collect();
 
         // Pre-trim in batches, then trim the combined result (as C# does in parallel).
         // Batches are the same size on every machine and come back in order.
@@ -1428,7 +1671,7 @@ impl<'a> Search<'a> {
                                         combined.push(id);
                                     }
                                 }
-                                (existing.clone(), prune::select_retained(self, &combined))
+                                (existing.clone(), self.select_retained(&combined))
                             });
                     (key, new_alts, trimmed)
                 })
@@ -1498,11 +1741,65 @@ impl<'a> Search<'a> {
         groups
     }
 
+    /// C# `CandidatePreFilter.RetainTerminal` for an either-gender child: the version
+    /// with the target's gender.
+    fn retain_terminal(&mut self, id: NodeId) -> Result<Option<NodeId>, String> {
+        let gender = self.request.target.gender;
+        if gender == Gender::Wildcard || self.arena.get(id).gender == gender {
+            return Ok(Some(id));
+        }
+        if self.arena.get(id).gender != Gender::Wildcard {
+            return Ok(None);
+        }
+        self.ensure_variants(id);
+        self.with_gender(id, gender).map(Some)
+    }
+
+    /// C# `DefaultCandidateSelectionPolicy.SelectRetainedAlternatives`: the pruning rules'
+    /// choice, plus (with required attacks) the fewest-cakes and fastest path for each
+    /// set of attacks unless a kept path already covers it.
+    pub fn select_retained(&self, ids: &[NodeId]) -> Vec<NodeId> {
+        let ids = distinct(ids.iter().copied());
+        if ids.is_empty() {
+            return ids;
+        }
+        let mut providers = prune::select_retained(self, &ids);
+        if !self.attacks.active() {
+            return providers;
+        }
+        let mut costs = CostFrontier::new(true);
+        for &id in &ids {
+            let n = self.arena.get(id);
+            let cost = Cost {
+                effort: n.effort,
+                cakes: n.base_cakes,
+                levels: n.levels,
+                // C# breaks ties by hash code; Rust by creation order.
+                tie: u64::from(id),
+            };
+            costs.try_add(id, n.attacks.masks, cost, &mut Vec::new());
+        }
+        for candidate in costs.holders().collect::<Vec<_>>() {
+            let c = self.arena.get(candidate);
+            let covered = providers.iter().any(|&p| {
+                let p = self.arena.get(p);
+                p.base_cakes <= c.base_cakes
+                    && p.attacks.masks & c.attacks.masks == c.attacks.masks
+                    // Across cake counts, a cheaper path must also be as fast.
+                    && (p.base_cakes == c.base_cakes || p.effort <= c.effort)
+            });
+            if !covered {
+                providers.push(candidate);
+            }
+        }
+        providers
+    }
+
     /// C# `SearchFrontier.SelectCandidates`: the best few per group.
     fn select_candidates(&self, ids: &[NodeId]) -> Vec<NodeId> {
         self.group_by_key(ids)
             .into_iter()
-            .flat_map(|(_, group)| prune::select_retained(self, &group))
+            .flat_map(|(_, group)| self.select_retained(&group))
             .collect()
     }
 
@@ -1525,6 +1822,9 @@ impl<'a> Search<'a> {
             if self.node_satisfies(id) {
                 candidates.push(id);
             }
+        }
+        if self.attacks.active() {
+            return self.finalize_with_attacks(candidates);
         }
 
         let mut groups: Vec<(Ticks, Vec<NodeId>)> = Vec::new();
@@ -1670,5 +1970,186 @@ mod tests {
             });
             assert_eq!(seen.len(), 23 * 7);
         }
+    }
+}
+
+/// What [`CostFrontier`] compares: time, cakes, training, then a tie-break (smaller wins;
+/// 0 for children not made yet, so the first one stays).
+#[derive(Debug, Clone, Copy)]
+pub struct Cost {
+    pub effort: Ticks,
+    pub cakes: i32,
+    pub levels: i32,
+    pub tie: u64,
+}
+
+/// C# `CandidateCostFrontier.ComparePreference`: `Greater` when the candidate is better
+/// than the current holder. (Gold cost is always 0 without surgery.)
+fn candidate_is_better(holder: Cost, candidate: Cost, prefer_cakes: bool) -> bool {
+    let (first, second) = if prefer_cakes {
+        (
+            holder.cakes.cmp(&candidate.cakes),
+            holder.effort.cmp(&candidate.effort),
+        )
+    } else {
+        (
+            holder.effort.cmp(&candidate.effort),
+            holder.cakes.cmp(&candidate.cakes),
+        )
+    };
+    first
+        .then(second)
+        .then(holder.levels.cmp(&candidate.levels))
+        .then(holder.tie.cmp(&candidate.tie))
+        == Ordering::Greater
+}
+
+/// C# `CandidateCostFrontier`: per exact attack mask, the path with the fewest cakes
+/// and the fastest path. Holders are handles of type `H`.
+#[derive(Debug)]
+pub struct CostFrontier<H> {
+    by_mask: bool,
+    cheapest: Vec<Option<(H, Cost)>>,
+    fastest: Vec<Option<(H, Cost)>>,
+    counts: DotnetCounts<H>,
+}
+
+impl<H: Copy + Eq> CostFrontier<H> {
+    /// `by_mask`: whether required attacks are tracked (otherwise one slot).
+    pub fn new(by_mask: bool) -> Self {
+        let slots = if by_mask { 64 } else { 1 };
+        CostFrontier {
+            by_mask,
+            cheapest: vec![None; slots],
+            fastest: vec![None; slots],
+            counts: DotnetCounts::default(),
+        }
+    }
+
+    /// C# `ImprovedMasks`: the slots where this candidate would be the cheapest or fastest.
+    pub fn improved(&self, masks: u64, cost: Cost) -> (u64, u64) {
+        let mut masks = if self.by_mask { masks } else { 1 };
+        let (mut cheap, mut fast) = (0u64, 0u64);
+        while masks != 0 {
+            let slot = masks.trailing_zeros() as usize;
+            masks &= masks - 1;
+            if self.cheapest[slot].is_none_or(|(_, c)| candidate_is_better(c, cost, true)) {
+                cheap |= 1 << slot;
+            }
+            if self.fastest[slot].is_none_or(|(_, c)| candidate_is_better(c, cost, false)) {
+                fast |= 1 << slot;
+            }
+        }
+        (cheap, fast)
+    }
+
+    /// C# `TryAdd`. Returns whether it was kept, and pushes onto `dropped` any holder
+    /// that no longer holds a slot (C# marks those outdated).
+    pub fn try_add(&mut self, handle: H, masks: u64, cost: Cost, dropped: &mut Vec<H>) -> bool {
+        let (cheap, fast) = self.improved(masks, cost);
+        if cheap | fast == 0 {
+            return false;
+        }
+        Self::take_slots(
+            &mut self.cheapest,
+            &mut self.counts,
+            handle,
+            cost,
+            cheap,
+            dropped,
+        );
+        Self::take_slots(
+            &mut self.fastest,
+            &mut self.counts,
+            handle,
+            cost,
+            fast,
+            dropped,
+        );
+        true
+    }
+
+    fn take_slots(
+        holders: &mut [Option<(H, Cost)>],
+        counts: &mut DotnetCounts<H>,
+        handle: H,
+        cost: Cost,
+        mut masks: u64,
+        dropped: &mut Vec<H>,
+    ) {
+        while masks != 0 {
+            let slot = masks.trailing_zeros() as usize;
+            masks &= masks - 1;
+            if let Some((previous, _)) = holders[slot]
+                && counts.decrement(previous)
+            {
+                dropped.push(previous);
+            }
+            holders[slot] = Some((handle, cost));
+            counts.increment(handle);
+        }
+    }
+
+    /// Every holder, in C#'s `Dictionary.Keys` order.
+    pub fn holders(&self) -> impl Iterator<Item = H> + '_ {
+        self.counts.keys()
+    }
+}
+
+/// A count per key that lists its keys in the order a .NET `Dictionary` would: a removed
+/// key's slot is reused by the next new key (most recently freed first).
+#[derive(Debug)]
+struct DotnetCounts<H> {
+    entries: Vec<Option<(H, i32)>>,
+    free: Vec<usize>,
+}
+
+impl<H> Default for DotnetCounts<H> {
+    fn default() -> Self {
+        DotnetCounts {
+            entries: Vec::new(),
+            free: Vec::new(),
+        }
+    }
+}
+
+impl<H: Copy + Eq> DotnetCounts<H> {
+    fn position(&self, key: H) -> Option<usize> {
+        self.entries
+            .iter()
+            .position(|e| e.is_some_and(|(k, _)| k == key))
+    }
+
+    fn increment(&mut self, key: H) {
+        if let Some(i) = self.position(key) {
+            if let Some((_, count)) = &mut self.entries[i] {
+                *count += 1;
+            }
+            return;
+        }
+        match self.free.pop() {
+            Some(i) => self.entries[i] = Some((key, 1)),
+            None => self.entries.push(Some((key, 1))),
+        }
+    }
+
+    /// Returns true when the count reaches 0 and the key is removed.
+    fn decrement(&mut self, key: H) -> bool {
+        let Some(i) = self.position(key) else {
+            return false;
+        };
+        if let Some((_, count)) = &mut self.entries[i] {
+            *count -= 1;
+            if *count == 0 {
+                self.entries[i] = None;
+                self.free.push(i);
+                return true;
+            }
+        }
+        false
+    }
+
+    fn keys(&self) -> impl Iterator<Item = H> + '_ {
+        self.entries.iter().filter_map(|e| e.map(|(k, _)| k))
     }
 }
