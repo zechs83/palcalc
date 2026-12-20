@@ -62,6 +62,7 @@ internal static class RustResultReader
                 ReadOwned(node.GetProperty("female"), target, settings)),
             "wild" => ReadWild(node, settings, data),
             "bred" => ReadBred(node, built, settings, data),
+            "surgery" => ReadSurgery(node, built, data),
             _ => throw new RustSolverException($"The Rust solver sent a result of an unknown kind '{kind}'."),
         };
 
@@ -71,6 +72,34 @@ internal static class RustResultReader
         return kind != "owned" && !node.TryGetProperty("inheritance", out _) && ReadGender(node) is PalGender gender
             ? reference.WithGuaranteedGender(settings.DB, gender, settings.UseGenderReversers)
             : reference;
+    }
+
+    /// <summary>
+    /// The <see cref="SurgeryTablePalReference"/> for a surgery node, built as the C# solver
+    /// builds it: on the Pal it names (which may itself be a surgery Pal), with each swapped
+    /// passive taken from that Pal's actual passives.
+    /// </summary>
+    private static SurgeryTablePalReference ReadSurgery(JsonElement node, IReadOnlyList<IPalReference> built, RustGameData data)
+    {
+        var index = node.GetProperty("input").GetInt32();
+        var input = index >= 0 && index < built.Count
+            ? built[index]
+            : throw new RustSolverException($"The Rust solver sent a surgery Pal whose input (#{index}) isn't listed before it.");
+        var operations = new List<ISurgeryOperation>();
+        foreach (var op in node.GetProperty("operations").EnumerateArray())
+        {
+            var added = data.PassiveAt(op.GetProperty("add").GetInt32());
+            if (!op.TryGetProperty("replace", out var replace))
+            {
+                operations.Add(new AddPassiveSurgeryOperation(added));
+                continue;
+            }
+            var slot = replace.GetInt32();
+            if (slot < 0 || slot >= input.ActualPassives.Count)
+                throw new RustSolverException($"The Rust solver sent a surgery that swaps passive #{slot} of a Pal with {input.ActualPassives.Count}.");
+            operations.Add(new ReplacePassiveSurgeryOperation(input.ActualPassives[slot], added));
+        }
+        return new SurgeryTablePalReference(input, operations);
     }
 
     private static PalGender? ReadGender(JsonElement node) =>

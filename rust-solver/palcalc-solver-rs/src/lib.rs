@@ -2,9 +2,9 @@
 //!
 //! The original solver (C#, `PalCalc.Solver`) is by Tyler Camp, MIT License.
 //! Game data is loaded once and kept under a handle, and `pcs_solve` runs a search with
-//! live progress and Pause/Cancel. The breeding search is ported (on every core; attacks,
-//! surgery, and Gender Reversers come later). `rust-solver/PROTOCOL.md` describes the
-//! JSON formats.
+//! live progress and Pause/Cancel. The whole breeding search is ported (on every core,
+//! with required attacks, Special Cakes, Gender Reversers, and surgery).
+//! `rust-solver/PROTOCOL.md` describes the JSON formats.
 //!
 //! # How C# talks to this library
 //! - Every function is `extern "C"` and named `pcs_*` (PalCalc solver).
