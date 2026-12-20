@@ -2,7 +2,7 @@
 
 A port of the PalCalc breeding solver (`PalCalc.Solver`, originally by Tyler Camp, MIT License) to Rust, loaded by PalCalc Avalonia Edition. Save reading, game data, and the app's screens stay in C#.
 
-**Status:** Phase 3.4a of 5. `RustBreedingSolver` runs the breeding search in Rust on every core (or the "max threads" setting) with live progress, Pause, and Cancel, and its results come back as the same objects the C# solver returns. Unlike C#, the result list is the same whatever the thread count. Required attacks work, with Special Cakes for attacks: paths come back with each parent's attack loadout and their cake count. Checked against C#: the breeding math bit for bit, the starting list entry for entry, and the search's best path and every bred Pal's time and cakes over random searches. Not supported yet (refused with an error saying so): Special Cakes for passives, surgery, and Gender Reversers; those come in Phase 3.4b–3.5. The app doesn't use this folder yet.
+**Status:** Phase 3.4b of 5. `RustBreedingSolver` runs the breeding search in Rust on every core (or the "max threads" setting) with live progress, Pause, and Cancel, and its results come back as the same objects the C# solver returns. Unlike C#, the result list is the same whatever the thread count. Required attacks and Special Cakes (for attacks, and for passives) work: paths come back with each parent's attack loadout and their cake count. Checked against C#: the breeding math bit for bit, the starting list entry for entry, and the search's best path and every bred Pal's time and cakes over random searches. Not supported yet (refused with an error saying so): surgery and Gender Reversers; those come in Phase 3.5. The app doesn't use this folder yet.
 
 ## What's here
 
