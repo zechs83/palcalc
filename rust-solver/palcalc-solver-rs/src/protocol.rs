@@ -146,15 +146,27 @@ pub enum Location {
     GlobalPalStorage,
 }
 
-#[derive(Debug, Serialize)]
+/// The paths found. Paths share most of their Pals, so each Pal is sent once in `nodes`
+/// (parents before children) and referred to by its place in that list.
+#[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SolveResponse {
-    pub results: Vec<ResultNode>,
+    pub nodes: Vec<ResultNode>,
+    /// The paths, best first, as indexes into `nodes`.
+    pub results: Vec<usize>,
     pub is_canceled: bool,
 }
 
-/// One node of a breeding path. A result is a tree of these. `surgery` (see
-/// PROTOCOL.md) comes later. `gender` is left out for "either gender".
+impl SolveResponse {
+    /// The last Pal of each path.
+    pub fn result_nodes(&self) -> impl Iterator<Item = &ResultNode> {
+        self.results.iter().map(|&i| &self.nodes[i])
+    }
+}
+
+/// One node of a breeding path. A result is a tree of these, linked by indexes into
+/// `SolveResponse::nodes`. `surgery` (see PROTOCOL.md) comes later. `gender` is left
+/// out for "either gender".
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ResultNode {
@@ -186,8 +198,9 @@ pub enum ResultNode {
         pal: u32,
         #[serde(skip_serializing_if = "Option::is_none")]
         gender: Option<Gender>,
-        parent1: Box<ResultNode>,
-        parent2: Box<ResultNode>,
+        /// Indexes into `SolveResponse::nodes`, always earlier than this node.
+        parent1: usize,
+        parent2: usize,
         /// Wanted passives; `null` is a random one.
         passives: Vec<Option<u32>>,
         /// HP, ATK, DEF as `[relevant (0/1), min, max]`.

@@ -3,7 +3,7 @@
 //! Settings the Rust port doesn't handle yet are refused with a "not supported yet" error
 //! (`search::unsupported`) rather than answered differently from C#.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use crate::game_data::{self, GameData};
@@ -84,8 +84,9 @@ pub fn solve(request: &SolveRequest, host: &dyn Host) -> Result<SolveResponse, S
     run.report(true);
     // Like the C# solver, a canceled search returns no paths.
     let is_canceled = run.canceled || found.is_none();
+    let mut table = NodeTable::default();
     let results = match found {
-        Some(ids) if !is_canceled => ids.iter().map(|&id| result_node(&search, id)).collect(),
+        Some(ids) if !is_canceled => ids.iter().map(|&id| table.add(&search, id)).collect(),
         _ => Vec::new(),
     };
     run.canceled = is_canceled;
@@ -93,9 +94,31 @@ pub fn solve(request: &SolveRequest, host: &dyn Host) -> Result<SolveResponse, S
     run.report(true);
 
     Ok(SolveResponse {
+        nodes: table.nodes,
         results,
         is_canceled,
     })
+}
+
+/// Each Pal of the paths once, parents before children (`SolveResponse::nodes`).
+#[derive(Default)]
+struct NodeTable {
+    index: HashMap<NodeId, usize>,
+    nodes: Vec<ResultNode>,
+}
+
+impl NodeTable {
+    /// The Pal's place in the list, adding it (and its parents first) if it's new.
+    fn add(&mut self, search: &Search, id: NodeId) -> usize {
+        if let Some(&i) = self.index.get(&id) {
+            return i;
+        }
+        let node = result_node(search, id, |parent| self.add(search, parent));
+        self.nodes.push(node);
+        let i = self.nodes.len() - 1;
+        self.index.insert(id, i);
+        i
+    }
 }
 
 fn owned_json(search: &Search, id: NodeId) -> OwnedNode {
@@ -117,8 +140,9 @@ fn gender_json(gender: Gender) -> Option<Gender> {
     (gender != Gender::Wildcard).then_some(gender)
 }
 
-/// Turns a path into the JSON tree C# rebuilds (`RustResultReader`).
-fn result_node(search: &Search, id: NodeId) -> ResultNode {
+/// Turns one Pal of a path into the JSON C# rebuilds (`RustResultReader`); `parent` gives
+/// a bred Pal's parents' places in the node list.
+fn result_node(search: &Search, id: NodeId, mut parent: impl FnMut(NodeId) -> usize) -> ResultNode {
     let node = search.node(id);
     match node.kind {
         Kind::Owned { .. } => ResultNode::Owned(owned_json(search, id)),
@@ -152,8 +176,8 @@ fn result_node(search: &Search, id: NodeId) -> ResultNode {
         } => ResultNode::Bred {
             pal: node.pal,
             gender: gender_json(node.gender),
-            parent1: Box::new(result_node(search, parent1)),
-            parent2: Box::new(result_node(search, parent2)),
+            parent1: parent(parent1),
+            parent2: parent(parent2),
             passives: node
                 .effective
                 .iter()
@@ -444,8 +468,7 @@ pub(crate) mod tests {
 
     fn owned_indexes(response: &SolveResponse) -> Vec<usize> {
         response
-            .results
-            .iter()
+            .result_nodes()
             .map(|node| match node {
                 ResultNode::Owned(node) => node.owned,
                 other => panic!("unexpected {other:?}"),
@@ -570,7 +593,7 @@ pub(crate) mod tests {
         )
         .unwrap();
         assert!(!response.results.is_empty());
-        for result in &response.results {
+        for result in response.result_nodes() {
             let ResultNode::Bred {
                 attacks: Some(attacks),
                 inheritance: Some(inheritance),
@@ -617,7 +640,7 @@ pub(crate) mod tests {
 
         // One path per accepted passive count (0, or 1 random), each from the same parents.
         assert!(!response.results.is_empty());
-        for result in &response.results {
+        for result in response.result_nodes() {
             let ResultNode::Bred {
                 pal,
                 parent1,
@@ -634,7 +657,7 @@ pub(crate) mod tests {
             assert!(*effort_ticks > 0);
             let mut parents: Vec<usize> = [parent1, parent2]
                 .iter()
-                .map(|p| match p.as_ref() {
+                .map(|&&p| match &response.nodes[p] {
                     ResultNode::Owned(o) => o.owned,
                     other => panic!("expected owned parents, got {other:?}"),
                 })
@@ -661,13 +684,13 @@ pub(crate) mod tests {
         let first = solve(&req, &ScriptedHost::new(vec![Control::Run])).unwrap();
         let second = solve(&req, &ScriptedHost::new(vec![Control::Run])).unwrap();
         assert!(!first.results.is_empty());
-        assert_eq!(first.results, second.results);
+        assert_eq!(first, second);
         // Any number of threads gives the same list. (The bridge tests check this on
         // real game data.)
         for threads in [1, 2, 3, 0] {
             req.settings.max_threads = threads;
             let other = solve(&req, &ScriptedHost::new(vec![Control::Run])).unwrap();
-            assert_eq!(first.results, other.results, "{threads} threads");
+            assert_eq!(first, other, "{threads} threads");
         }
         game_data::remove(handle);
     }
