@@ -30,6 +30,9 @@ pub struct GameData {
     /// `min_breeding_steps[a][b]`: fewest breedings from Pal `a` to Pal `b`
     /// (C# `PalBreedingDB.MinBreedingSteps`; 10000 when unreachable).
     pub min_breeding_steps: Vec<Vec<i32>>,
+    /// Breeding rows by parent pair, built on load (C# `PalBreedingDB.BreedingByParent`).
+    #[serde(skip)]
+    by_parents: HashMap<(u32, u32), Vec<usize>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -37,6 +40,8 @@ pub struct GameData {
 pub struct PalData {
     pub internal_name: String,
     pub name: String,
+    /// Paldeck number; with `is_variant` it orders Pals like C# `PalId`.
+    pub dex_no: i32,
     /// Attacks learned by leveling: (attack index, level).
     pub attack_leveling: Vec<(u32, u32)>,
     pub guaranteed_passives: Vec<u32>,
@@ -95,6 +100,31 @@ pub struct BreedingRow {
     pub child: u32,
 }
 
+impl BreedingRow {
+    /// C# `BreedingResult.RequiredGenderOf`: the gender this row asks of `parent`.
+    pub fn gender_of(&self, parent: u32) -> Gender {
+        if parent == self.parent1 {
+            self.parent1_gender
+        } else {
+            self.parent2_gender
+        }
+    }
+
+    /// C# `BreedingResult.Matches`: whether these parents, in either order, fit the row.
+    pub fn matches(&self, a: u32, a_gender: Gender, b: u32, b_gender: Gender) -> bool {
+        let fits = |row: Gender, actual: Gender| {
+            matches!(row, Gender::Wildcard | Gender::OppositeWildcard) || row == actual
+        };
+        if self.parent1 == a && self.parent2 == b {
+            fits(self.parent1_gender, a_gender) && fits(self.parent2_gender, b_gender)
+        } else if self.parent1 == b && self.parent2 == a {
+            fits(self.parent1_gender, b_gender) && fits(self.parent2_gender, a_gender)
+        } else {
+            false
+        }
+    }
+}
+
 impl GameData {
     /// Parses and checks game data. Every index must point at a real entry, so later
     /// code can index the lists without bounds surprises.
@@ -103,7 +133,25 @@ impl GameData {
             serde_json::from_str(json).map_err(|e| format!("The game data isn't valid: {e}"))?;
         data.validate()?;
         data.mechanics = Some(Mechanics::new(&data.mechanics_data)?);
+        // Rows for a pair, in table order, whichever parent is listed first.
+        for (i, row) in data.breeding.iter().enumerate() {
+            data.by_parents
+                .entry((row.parent1, row.parent2))
+                .or_default()
+                .push(i);
+            if row.parent1 != row.parent2 {
+                data.by_parents
+                    .entry((row.parent2, row.parent1))
+                    .or_default()
+                    .push(i);
+            }
+        }
         Ok(data)
+    }
+
+    /// The breeding rows for two parent species, in table order (empty if none).
+    pub fn rows_for(&self, a: u32, b: u32) -> &[usize] {
+        self.by_parents.get(&(a, b)).map_or(&[], Vec::as_slice)
     }
 
     /// Inheritance odds, derived once when the data was loaded.
@@ -195,9 +243,9 @@ pub(crate) mod tests {
         r#"{
           "mechanics": {"ivInheritanceWeights":[50,40,10],"passiveInheritanceWeights":[[1,40],[2,30],[3,20],[4,10]],"passiveRandomWeights":[[0,40],[1,30],[2,20],[3,10]]},
           "pals": [
-            {"internalName":"Anubis","name":"Anubis","attackLeveling":[[0,1],[1,30]],"guaranteedPassives":[],"minWildLevel":null,"price":4000,"isVariant":false,"eggSize":"huge","maleProbability":0.5,"femaleProbability":0.5},
-            {"internalName":"SheepBall","name":"Lamball","attackLeveling":[],"guaranteedPassives":[],"minWildLevel":1,"price":1000,"isVariant":false,"eggSize":"normal","maleProbability":0.5,"femaleProbability":0.5},
-            {"internalName":"ChickenPal","name":"Chikipi","attackLeveling":[],"guaranteedPassives":[2],"minWildLevel":1,"price":1000,"isVariant":false,"eggSize":"normal","maleProbability":0.5,"femaleProbability":0.5}
+            {"internalName":"Anubis","name":"Anubis","dexNo":100,"attackLeveling":[[0,1],[1,30]],"guaranteedPassives":[],"minWildLevel":null,"price":4000,"isVariant":false,"eggSize":"huge","maleProbability":0.5,"femaleProbability":0.5},
+            {"internalName":"SheepBall","name":"Lamball","dexNo":1,"attackLeveling":[],"guaranteedPassives":[],"minWildLevel":1,"price":1000,"isVariant":false,"eggSize":"normal","maleProbability":0.5,"femaleProbability":0.5},
+            {"internalName":"ChickenPal","name":"Chikipi","dexNo":2,"attackLeveling":[],"guaranteedPassives":[2],"minWildLevel":1,"price":1000,"isVariant":false,"eggSize":"normal","maleProbability":0.5,"femaleProbability":0.5}
           ],
           "passives": [
             {"internalName":"MoveSpeed_up_2","name":"Swift","supportsSurgery":true,"surgeryCost":10000,"effects":[]},

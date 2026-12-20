@@ -9,7 +9,8 @@ namespace PalCalc.Solver.Rust;
 /// <summary>
 /// Runs a search in the Rust solver. Used like the C# <see cref="BreedingSolver"/>: same
 /// request, same <see cref="SolverStateController"/> for Pause/Cancel, same progress events.
-/// So far it finds only Pals the save already has (0-step paths); breeding comes later in Phase 3.
+/// Runs the breeding search; settings Rust can't handle yet (required attacks, surgery,
+/// Gender Reversers, Special Cakes for passives) throw a <see cref="RustSolverException"/> saying so.
 /// </summary>
 public sealed class RustBreedingSolver
 {
@@ -104,6 +105,9 @@ public sealed class RustSolverResult
 {
     public required IReadOnlyList<IPalReference> Results { get; init; }
     public required bool IsCanceled { get; init; }
+
+    /// <summary>Rust's reply as sent, so tests can compare its numbers with C#'s.</summary>
+    internal string RawJson { get; init; } = "";
 }
 
 /// <summary>
