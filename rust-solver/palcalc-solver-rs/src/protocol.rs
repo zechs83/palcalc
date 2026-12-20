@@ -48,7 +48,7 @@ pub struct Target {
 }
 
 /// C# `BreedingSolverSettings`. Owned-Pal matching and the starting list read some of
-/// it; the breeding search (Phase 3.3–3.5) reads the rest.
+/// it; the breeding search reads the rest (some settings are refused until later phases).
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Settings {
@@ -117,6 +117,13 @@ pub struct OwnedPal {
     pub has_unlisted_attack: bool,
     /// Where it is; used to prefer the handiest of several look-alike Pals.
     pub location: Location,
+    /// Who owns it (any id); paths that borrow from fewer players are preferred.
+    #[serde(default)]
+    pub owner: String,
+    /// Names of the `null` passives, in order, so two Pals with the same unknown
+    /// passive count it once when bred together (C# compares passives by name).
+    #[serde(default)]
+    pub unknown_passives: Vec<String>,
     pub level: u32,
     pub iv_hp: i32,
     pub iv_attack: i32,
@@ -143,16 +150,21 @@ pub struct SolveResponse {
     pub is_canceled: bool,
 }
 
-/// One node of a breeding path. A result is a tree of these. `bred` and `surgery`
-/// (see PROTOCOL.md) come with the breeding search.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// One node of a breeding path. A result is a tree of these. `surgery` (see
+/// PROTOCOL.md) comes later. `gender` is left out for "either gender".
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ResultNode {
     /// A Pal already in the save.
     Owned(OwnedNode),
     /// A male and a female copy usable as either gender.
     #[serde(rename_all = "camelCase")]
-    CompositeOwned { male: OwnedNode, female: OwnedNode },
+    CompositeOwned {
+        male: OwnedNode,
+        female: OwnedNode,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        gender: Option<Gender>,
+    },
     /// A wild Pal to catch.
     #[serde(rename_all = "camelCase")]
     Wild {
@@ -162,6 +174,27 @@ pub enum ResultNode {
         attacks: Option<AttacksJson>,
         #[serde(skip_serializing_if = "Option::is_none")]
         training: Option<TrainingJson>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        gender: Option<Gender>,
+    },
+    /// A Pal bred from two parents.
+    #[serde(rename_all = "camelCase")]
+    Bred {
+        pal: u32,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        gender: Option<Gender>,
+        parent1: Box<ResultNode>,
+        parent2: Box<ResultNode>,
+        /// Wanted passives; `null` is a random one.
+        passives: Vec<Option<u32>>,
+        /// HP, ATK, DEF as `[relevant (0/1), min, max]`.
+        ivs: [[i32; 3]; 3],
+        passives_probability: f32,
+        ivs_probability: f32,
+        /// Eggs needed for either gender; C# adjusts it for `gender`.
+        avg_required_breedings: i32,
+        /// Rust's total time for this Pal, so tests can check C# gets the same.
+        effort_ticks: i64,
     },
 }
 
@@ -190,14 +223,14 @@ pub struct TrainingJson {
     pub to: u32,
 }
 
-fn attacks_json(profile: AttackProfile) -> Option<AttacksJson> {
+pub(crate) fn attacks_json(profile: AttackProfile) -> Option<AttacksJson> {
     (profile != AttackProfile::INACTIVE).then(|| AttacksJson {
         noop: profile.noop,
         masks: profile.mask_list(),
     })
 }
 
-fn training_json(training: Option<Training>) -> Option<TrainingJson> {
+pub(crate) fn training_json(training: Option<Training>) -> Option<TrainingJson> {
     training.map(|t| TrainingJson {
         from: t.from,
         to: t.to,
@@ -219,12 +252,14 @@ impl From<&Candidate> for ResultNode {
             Candidate::Composite { male, female } => ResultNode::CompositeOwned {
                 male: owned_node(male),
                 female: owned_node(female),
+                gender: None,
             },
             Candidate::Wild(w) => ResultNode::Wild {
                 pal: w.pal,
                 random_passives: w.num_random,
                 attacks: attacks_json(w.attacks),
                 training: training_json(w.training),
+                gender: None,
             },
         }
     }
@@ -244,7 +279,7 @@ pub struct CandidateDebug {
     pub ivs: [[i32; 3]; 3],
 }
 
-fn iv_json(v: IvValue) -> [i32; 3] {
+pub(crate) fn iv_json(v: IvValue) -> [i32; 3] {
     [i32::from(v.relevant), v.min, v.max]
 }
 

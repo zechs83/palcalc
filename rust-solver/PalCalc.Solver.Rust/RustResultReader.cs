@@ -27,21 +27,63 @@ internal static class RustResultReader
         {
             Results = results,
             IsCanceled = root.GetProperty("isCanceled").GetBoolean(),
+            RawJson = json,
         };
     }
 
     internal static IPalReference ReadNode(JsonElement node, PalSpecifier target, BreedingSolverSettings settings, RustGameData data)
     {
         var kind = node.GetProperty("kind").GetString();
-        return kind switch
+        IPalReference reference = kind switch
         {
             "owned" => ReadOwned(node, target, settings),
             "compositeOwned" => new CompositeOwnedPalReference(
                 ReadOwned(node.GetProperty("male"), target, settings),
                 ReadOwned(node.GetProperty("female"), target, settings)),
             "wild" => ReadWild(node, settings, data),
+            "bred" => ReadBred(node, target, settings, data),
             _ => throw new RustSolverException($"The Rust solver sent a result of an unknown kind '{kind}'."),
         };
+
+        // A gender other than "either" is applied the way the C# solver does, so C#
+        // works out the extra eggs or catches itself.
+        return kind != "owned" && ReadGender(node) is PalGender gender
+            ? reference.WithGuaranteedGender(settings.DB, gender, settings.UseGenderReversers)
+            : reference;
+    }
+
+    private static PalGender? ReadGender(JsonElement node) =>
+        node.TryGetProperty("gender", out var gender)
+            ? ProtocolNames.ParseGender(gender.GetString())
+            : null;
+
+    /// <summary>
+    /// The <see cref="BredPalReference"/> for a bred node, as the C# solver builds it:
+    /// either gender first, with Rust's egg count; C# then works out the time.
+    /// </summary>
+    private static BredPalReference ReadBred(JsonElement node, PalSpecifier target, BreedingSolverSettings settings, RustGameData data)
+    {
+        var passives = node.GetProperty("passives").EnumerateArray()
+            .Select(p => p.ValueKind == JsonValueKind.Null ? new RandomPassiveSkill() : data.PassiveAt(p.GetInt32()))
+            .ToList();
+        var ivs = node.GetProperty("ivs").EnumerateArray()
+            .Select(iv => iv.EnumerateArray().Select(x => x.GetInt32()).ToArray())
+            .Select(iv => new IV_Value(iv[0] != 0, iv[1], iv[2]))
+            .ToArray();
+        return new BredPalReference(
+            settings.GameSettings,
+            data.PalAt(node.GetProperty("pal").GetInt32()),
+            PalGender.WILDCARD,
+            ReadNode(node.GetProperty("parent1"), target, settings, data),
+            ReadNode(node.GetProperty("parent2"), target, settings, data),
+            avgRequiredBreedings: node.GetProperty("avgRequiredBreedings").GetInt32(),
+            passives,
+            new BreedingOutcome(BreedingMethod.Ordinary, node.GetProperty("passivesProbability").GetSingle()),
+            new IV_Set(ivs[0], ivs[1], ivs[2]),
+            node.GetProperty("ivsProbability").GetSingle(),
+            AttackProfile.Inactive,
+            materializedAttackInheritance: null,
+            recordedSpecialCakes: null);
     }
 
     private static OwnedPalReference ReadOwned(JsonElement node, PalSpecifier target, BreedingSolverSettings settings)

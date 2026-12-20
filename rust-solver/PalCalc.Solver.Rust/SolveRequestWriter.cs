@@ -67,14 +67,26 @@ internal static class SolveRequestWriter
                 json.WriteNumber("pal", data.IndexOf(pal.Pal));
                 json.WriteString("gender", ProtocolNames.Gender(pal.Gender));
                 json.WriteStartArray("passives");
+                var unknownPassives = new List<string>();
                 foreach (var passive in pal.PassiveSkills ?? [])
                 {
                     // Unknown passives still count against the extra-passive limit.
                     if (data.IndexOf(passive) is int p)
+                    {
                         json.WriteNumberValue(p);
+                    }
                     else
+                    {
                         json.WriteNullValue();
+                        // C# compares passives by name, so two Pals sharing an unknown
+                        // passive pass it on as one.
+                        unknownPassives.Add(passive?.InternalName ?? "");
+                    }
                 }
+                json.WriteEndArray();
+                json.WriteStartArray("unknownPassives");
+                foreach (var name in unknownPassives)
+                    json.WriteStringValue(name);
                 json.WriteEndArray();
                 json.WriteStartArray("activeSkills");
                 var hasUnlistedAttack = false;
@@ -88,6 +100,8 @@ internal static class SolveRequestWriter
                 json.WriteEndArray();
                 json.WriteBoolean("hasUnlistedAttack", hasUnlistedAttack);
                 json.WriteString("location", ProtocolNames.Location(pal.Location?.Type ?? LocationType.Custom));
+                // Paths borrowing from fewer players are preferred.
+                json.WriteString("owner", pal.OwnerPlayerId ?? "");
                 json.WriteNumber("level", Math.Max(0, pal.Level));
                 json.WriteNumber("ivHp", pal.IV_HP);
                 json.WriteNumber("ivAttack", pal.IV_Attack);

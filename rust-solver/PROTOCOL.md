@@ -41,7 +41,7 @@ Sent once per game database and reused by every search (the breeding table alone
     "passiveRandomWeights": [[count, weight], ...]
   },
   "pals": [
-    { "internalName": "Anubis", "name": "Anubis",
+    { "internalName": "Anubis", "name": "Anubis", "dexNo": 100,
       "attackLeveling": [[attackIndex, level], ...],
       "guaranteedPassives": [passiveIndex, ...],
       "minWildLevel": 1,
@@ -86,7 +86,8 @@ Sent once per game database and reused by every search (the breeding table alone
   },
   "ownedPals": [
     { "pal": 0, "gender": "male", "passives": [0, null], "activeSkills": [],
-      "hasUnlistedAttack": false, "location": "palbox", "level": 12, "ivHp": 50, "ivAttack": 30, "ivDefense": 70 }
+      "hasUnlistedAttack": false, "location": "palbox", "owner": "player-id",
+      "unknownPassives": ["SomeNewPassive"], "level": 12, "ivHp": 50, "ivAttack": 30, "ivDefense": 70 }
   ],
   "statusIntervalMs": 100
 }
@@ -96,6 +97,8 @@ Sent once per game database and reused by every search (the breeding table alone
 - The target is already normalized by C#: no duplicates, and optional passives exclude required ones. An IV of 0 means "any".
 - In `ownedPals[].passives`, `null` is a passive the game data doesn't know. It can't match the target, but it still counts toward `maxInputIrrelevantPassives`.
 - `hasUnlistedAttack` is true when the Pal knows an attack the game data doesn't list. Like C#, it counts as an attack that can't be passed on.
+- `owner` is the owning player's id; paths that borrow Pals from fewer players are preferred.
+- `unknownPassives` names the `null` passives, in order. Two Pals with the same unknown passive pass it on as one, as in C# (which compares passives by name).
 - `location` is `"playerParty"`, `"palbox"`, `"base"`, `"viewingCage"`, `"custom"`, `"dimensionalPalStorage"`, or `"globalPalStorage"`. Of several look-alike Pals, the search keeps the one that's easiest to get to.
 - `specialCakePolicy` is `"never"`, `"attackInheritanceOnly"`, or `"attacksAndPassives"`.
 - Settings mirror C# `BreedingSolverSettings`. Result pruning always uses the C# default policy.
@@ -134,13 +137,15 @@ Each result is a tree of nodes. C# rebuilds each node into the matching `IPalRef
 | `kind` | Fields | C# type | Phase |
 |---|---|---|---|
 | `owned` | `owned`: index into `ownedPals`; `attacks`, `training` | `OwnedPalReference` | 2, 3.2 |
-| `compositeOwned` | `male`, `female`: two `owned` nodes (without `kind`) | `CompositeOwnedPalReference` | 3.2 |
-| `wild` | `pal`, `randomPassives`; `attacks`, `training` | `WildPalReference` | 3.2 |
-| `bred` | `pal`, `gender`, `parent1`, `parent2` (nodes), passives, IVs, probabilities, attack inheritance | `BredPalReference` | 3.3 (planned) |
+| `compositeOwned` | `male`, `female`: two `owned` nodes (without `kind`); `gender` | `CompositeOwnedPalReference` | 3.2, 3.3 |
+| `wild` | `pal`, `randomPassives`; `attacks`, `training`, `gender` | `WildPalReference` | 3.2, 3.3 |
+| `bred` | `pal`, `gender`, `parent1`, `parent2` (nodes), `passives`, `ivs`, `passivesProbability`, `ivsProbability`, `avgRequiredBreedings`, `effortTicks` | `BredPalReference` | 3.3 |
 | `surgery` | `input` (node), operations | `SurgeryTablePalReference` | 3.5 (planned) |
 
 - `attacks` (C# `AttackProfile`) is left out when the target has no required attacks. `masks` lists which sets of the required attacks the Pal can pass on (bit N = the target's Nth required attack); `noop` is true when it also knows an attack that can't be passed on.
 - `training` (C# `LevelRequirements`) is `{ "from": 10, "to": 30 }` for a Pal that must be leveled up to learn a required attack; left out otherwise.
+- `gender` is left out for "either gender". Otherwise C# rebuilds the either-gender Pal and calls `WithGuaranteedGender`, so it works out the extra eggs or catches itself. A pair's gender is only ever `"oppositeWildcard"`.
+- In `bred`, `passives` lists the child's wanted passives, `null` for a random one; `ivs` is HP, ATK, DEF as `[relevant (0/1), min, max]`; `avgRequiredBreedings` is the egg count for either gender. `effortTicks` is Rust's total time for the node; C# doesn't use it, but `SearchParityTests` checks C#'s own time for the rebuilt Pal equals it.
 - The planned rows are a sketch; their exact fields are settled when those steps add them.
 
 ## Formula checks (`pcs_check_math`, test-only)
@@ -164,6 +169,10 @@ Rust matches C# to the bit: `f32` math in the same order as C#, LINQ float sums 
 
 ## What the search does so far
 
-`pcs_solve` finds Pals the save already has that meet the target. It uses the same rules as the C# solver's `InitialPalBuilder` (extra-passive limit) and `PalSpecifier.IsSatisfiedBy`: species, gender, minimum IVs, required passives, and required attacks (learned, or learned by the Pal's current level).
+`pcs_solve` runs the C# solver's breeding search (`search.rs`, `prune.rs`): it starts from the starting list (`candidates.rs`), breeds each new pair of kept Pals step by step, keeps the best few per kind of Pal with the C# trimming rules, and finishes with the C# final selection.
 
-The full starting list (`candidates.rs`, Phase 3.2) is built and checked against C# through `pcs_start_candidates`: owned Pals within the step and extra-passive limits, level-up training variants, look-alikes merged, male/female pairs, and wild Pals to catch. The breeding search that starts from it comes in Phase 3.3.
+Not supported yet, so refused with an error saying so: required attacks, Special Cakes for passives, surgery (any wanted passive allowed for surgery), and Gender Reversers.
+
+Where C# breaks a tie by hash code (which changes each time a program starts), Rust uses the order Pals were created in, so the same search always gives the same list. Work is split into chunks as if on a 16-core machine, whatever the real machine, for the same reason.
+
+How it's checked (`SearchParityTests`): the C# solver's own result list changes between launches, and its best path can change with its thread count. So Rust is checked on its best path against one-thread C#, on every bred Pal's time being the one C# works out for it, and on giving the same list twice.
