@@ -199,7 +199,7 @@ public sealed class RememberedSettings
             SetText(solver.MaxBredIrrelevantPassives, text => target.MaxBredIrrelevantPassivesText = text);
             if (solver.AllowSpecialCakesForPassives is bool cakes)
                 target.AllowSpecialCakesForPassives = cakes;
-            // RUST-SOLVER: remove with rust-solver/.
+            // RUST-SOLVER: remove with the C# bridge (see rust/README.md).
             if (solver.Solver is { } solverName)
             {
                 target.SolverIndex = string.Equals(solverName, "CSharp", StringComparison.OrdinalIgnoreCase)

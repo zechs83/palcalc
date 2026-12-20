@@ -88,7 +88,7 @@ public partial class SolverSettingsViewModel : ViewModelBase
     [ObservableProperty]
     public partial bool AllowSpecialCakesForPassives { get; set; }
 
-    // RUST-SOLVER: the Solver choice. Remove with rust-solver/ (see rust-solver/README.md).
+    // RUST-SOLVER: the Solver choice. Remove with the C# bridge (see rust/README.md).
     public const int RustSolverIndex = 0;
     public const int CSharpSolverIndex = 1;
 
