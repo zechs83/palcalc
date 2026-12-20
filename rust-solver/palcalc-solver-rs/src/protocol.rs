@@ -257,6 +257,9 @@ pub struct OwnedNode {
     pub attacks: Option<AttacksJson>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub training: Option<TrainingJson>,
+    /// The gender a Gender Reverser gives it; left out when it keeps its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gender: Option<Gender>,
 }
 
 /// C# `AttackProfile`; left out when attacks aren't part of the search.
@@ -292,6 +295,7 @@ pub fn owned_node(c: &OwnedCandidate) -> OwnedNode {
         owned: c.owned,
         attacks: attacks_json(c.attacks),
         training: training_json(c.training),
+        gender: None,
     }
 }
 

@@ -138,7 +138,7 @@ Paths share most of their Pals (a big search can return tens of thousands of pat
 
 | `kind` | Fields | C# type | Phase |
 |---|---|---|---|
-| `owned` | `owned`: index into `ownedPals`; `attacks`, `training` | `OwnedPalReference` | 2, 3.2 |
+| `owned` | `owned`: index into `ownedPals`; `attacks`, `training`, `gender` | `OwnedPalReference` | 2, 3.2, 3.5a |
 | `compositeOwned` | `male`, `female`: two `owned` nodes (without `kind`); `gender` | `CompositeOwnedPalReference` | 3.2, 3.3 |
 | `wild` | `pal`, `randomPassives`; `attacks`, `training`, `gender` | `WildPalReference` | 3.2, 3.3 |
 | `bred` | `pal`, `gender`, `parent1`, `parent2` (indexes into `nodes`), `passives`, `ivs`, `passivesProbability`, `ivsProbability`, `avgRequiredBreedings`, `method`, `attacks`, `inheritance`, `effortTicks`, `expectedCakes` | `BredPalReference` | 3.3, 3.4 |
@@ -146,7 +146,7 @@ Paths share most of their Pals (a big search can return tens of thousands of pat
 
 - `attacks` (C# `AttackProfile`) is left out when the target has no required attacks. `masks` lists which sets of the required attacks the Pal can pass on (bit N = the target's Nth required attack); `noop` is true when it also knows an attack that can't be passed on.
 - `training` (C# `LevelRequirements`) is `{ "from": 10, "to": 30 }` for a Pal that must be leveled up to learn a required attack; left out otherwise.
-- `gender` is left out for "either gender". Otherwise C# rebuilds the either-gender Pal and calls `WithGuaranteedGender`, so it works out the extra eggs or catches itself. A pair's gender is only ever `"oppositeWildcard"`.
+- On an `owned` node, `gender` is only there when a Gender Reverser changes it (it can be `"wildcard"` or `"oppositeWildcard"` too); C# calls `WithGuaranteedGender` with the reverser. On other nodes `gender` is left out for "either gender"; when it is there, C# rebuilds the either-gender Pal and calls `WithGuaranteedGender`, so it works out the extra eggs or catches itself. A pair's gender is only ever `"oppositeWildcard"`.
 - In `bred`, `passives` lists the child's wanted passives, `null` for a random one; `ivs` is HP, ATK, DEF as `[relevant (0/1), min, max]`; `avgRequiredBreedings` is the egg count for either gender. `method` is `"ordinary"` or `"specialCake"` (one Special Cake per egg). `effortTicks` and `expectedCakes` are Rust's total time and Special Cake count for the node; C# doesn't use them, but `SearchParityTests` checks C#'s own numbers for the rebuilt Pal equal them.
 - `inheritance` (C# `MaterializedAttackInheritance`) is on bred Pals of a search with required attacks, once their loadouts are picked: `mode` (`"baseline"`, `"normal"`, `"inheritAll"`), `parent1Loadout`/`parent2Loadout` (attack indexes, `"any"` for any attack, or `"noop"` for one the parent knows that can't be passed on; C# picks which, like its own solver), `inherited` and `childLearned` (attack indexes), and `attackProbability`. Such a node already has its own `gender` and its exact `avgRequiredBreedings` for that gender, so C# builds it with them instead of calling `WithGuaranteedGender`.
 - The planned rows are a sketch; their exact fields are settled when those steps add them.
@@ -178,7 +178,9 @@ With required attacks (`attacks.rs`), each Pal also tracks which sets of them it
 
 With Special Cakes for passives ("attacks and passives" with wanted passives), every pair also tries a Special Cake child, which inherits four passives and so has its own passive odds, and the fastest and fewest-cakes options are kept as with required attacks. At the end, paths alike in everything but time and cakes are trimmed to their best tradeoffs before the final selection.
 
-Not supported yet, so refused with an error saying so: surgery (any wanted passive allowed for surgery) and Gender Reversers.
+With Gender Reversers, any two Pals can pair (never a Pal with itself): for each breeding recipe each parent is given the gender it needs, and the faster arrangement is kept. An owned Pal can take any gender, a wild Pal of a set gender needs one catch, and a bred Pal of a set gender needs no extra eggs.
+
+Not supported yet, so refused with an error saying so: surgery (any wanted passive allowed for surgery).
 
 Where C# breaks a tie by hash code (which changes each time a program starts), Rust uses the order Pals were created in, so the same search always gives the same list. Work is split into chunks as if on a 16-core machine, whatever the real machine, for the same reason.
 

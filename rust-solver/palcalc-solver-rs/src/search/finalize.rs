@@ -183,7 +183,7 @@ impl Evaluator<'_, '_> {
                 self.search.data.pals[n.pal as usize].gender_odds(),
                 base,
                 n.gender,
-                false,
+                self.search.reversers,
             )
         }
     }
@@ -531,7 +531,7 @@ impl Search<'_> {
             base_cakes: n1.base_cakes + n2.base_cakes + self_cakes,
             expected_cakes: n1.expected_cakes + n2.expected_cakes + self_cakes,
             levels: n1.levels + n2.levels,
-            variants: [None; 3],
+            variants: [None; 4],
             ..source
         };
         let id = self.arena.add(node);
