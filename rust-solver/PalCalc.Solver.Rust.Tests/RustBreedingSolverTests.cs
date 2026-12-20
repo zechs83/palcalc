@@ -43,7 +43,8 @@ public sealed class RustBreedingSolverTests
 
     private static BreedingSolverSettings Settings(
         IEnumerable<PalInstance> owned, int maxInputIrrelevantPassives = 2, bool trainPals = false,
-        SpecialCakePolicy specialCakePolicy = SpecialCakePolicy.Never, bool useGenderReversers = false) =>
+        SpecialCakePolicy specialCakePolicy = SpecialCakePolicy.Never, bool useGenderReversers = false,
+        IEnumerable<PassiveSkill>? surgeryPassives = null) =>
         new(
             db: DB,
             breedingDB: BreedingDB,
@@ -59,8 +60,8 @@ public sealed class RustBreedingSolverTests
             maxBredIrrelevantPassives: 0,
             maxEffort: TimeSpan.FromDays(7),
             maxThreads: 1,
-            maxSurgeryCost: 0,
-            allowedSurgeryPassives: [],
+            maxSurgeryCost: surgeryPassives is null ? 0 : 100_000,
+            allowedSurgeryPassives: surgeryPassives ?? [],
             skipSurgeryPassivesDuringSearch: false,
             useGenderReversers: useGenderReversers,
             specialCakePolicy: specialCakePolicy,
@@ -108,11 +109,11 @@ public sealed class RustBreedingSolverTests
         new RustBreedingSolver().Solve(request, new SolverStateController()).RawJson;
 
     [TestMethod]
-    public void GenderReversersAreRefusedNotAnsweredDifferently()
+    public void SurgeryIsRefusedNotAnsweredDifferently()
     {
-        // Gender Reversers come in a later phase; until then Rust says so instead of guessing.
-        var target = new PalSpecifier { Pal = "Anubis".ToPal(DB), RequiredGender = PalGender.FEMALE };
-        var settings = Settings(MixedSave(), useGenderReversers: true);
+        // Surgery comes in a later phase; until then Rust says so instead of guessing.
+        var target = new PalSpecifier { Pal = "Anubis".ToPal(DB), RequiredPassives = [Passive("Swift")] };
+        var settings = Settings(MixedSave(), surgeryPassives: [Passive("Swift")]);
         var ex = Assert.ThrowsExactly<RustSolverException>(() =>
             new RustBreedingSolver().Solve(new BreedingSolverRequest(target, settings), new SolverStateController()));
         StringAssert.Contains(ex.Message, "supported by the Rust solver yet");
