@@ -118,7 +118,8 @@ impl Inputs {
 }
 
 /// C# `FinalizationAlternatives`: per key, the paths no other path beats on both time
-/// and cakes, in first-seen order.
+/// and cakes, in first-seen order. Entries are evaluation indexes (with required attacks)
+/// or node ids (Special Cakes for passives only).
 #[derive(Default)]
 struct Alternatives {
     keys: Vec<FinalKey>,
@@ -380,6 +381,27 @@ impl Evaluator<'_, '_> {
 const UNRECONSTRUCTABLE: &str = "The selected attack mask cannot be reconstructed.";
 
 impl Search<'_> {
+    /// C# `ResultPostProcessor.Finalize` with Special Cakes for passives but no required
+    /// attacks: per kind of path, the best time-vs-cakes tradeoffs, then the final
+    /// selection. `candidates` are the finalists (already gendered and meeting the target).
+    pub(super) fn finalize_with_passive_cakes(&self, candidates: Vec<NodeId>) -> Vec<NodeId> {
+        let max_effort = Ticks(self.request.settings.max_effort_ticks);
+        let mut inputs = Inputs::default();
+        let mut alternatives = Alternatives::default();
+        for id in candidates {
+            let n = self.node(id);
+            if n.effort <= max_effort {
+                let metrics = Metrics {
+                    effort: n.effort,
+                    cakes: n.expected_cakes,
+                };
+                alternatives.add(inputs.key(self, id), metrics, id as usize);
+            }
+        }
+        let paths = alternatives.results().into_iter().map(|id| id as NodeId);
+        self.select_final_with_cakes(paths.collect())
+    }
+
     /// C# `ResultPostProcessor.Finalize` with required attacks, from the finalists
     /// (already gendered and meeting the target).
     pub(super) fn finalize_with_attacks(

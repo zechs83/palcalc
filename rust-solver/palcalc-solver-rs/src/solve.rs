@@ -553,9 +553,6 @@ pub(crate) mod tests {
         let mut surgery = request(handle, &swift, "[]");
         surgery.settings.surgery_passives = vec![0];
         cases.push(surgery);
-        let mut cakes = request(handle, &swift, "[]");
-        cakes.settings.special_cake_policy = SpecialCakePolicy::AttacksAndPassives;
-        cases.push(cakes);
 
         for req in &cases {
             let error = solve(req, &host).unwrap_err();
@@ -569,9 +566,11 @@ pub(crate) mod tests {
         fine.settings.special_cake_policy = SpecialCakePolicy::AttacksAndPassives;
         fine.settings.surgery_passives = vec![0];
         assert!(solve(&fine, &host).is_ok());
-        // Required attacks are supported, with cakes for attacks and passives too when no
-        // passives are wanted (that acts as cakes for attacks only).
+        // Required attacks and Special Cakes for passives are supported.
         fine = request(handle, &attacks, "[]");
+        fine.settings.special_cake_policy = SpecialCakePolicy::AttacksAndPassives;
+        assert!(solve(&fine, &host).is_ok());
+        fine = request(handle, &swift, "[]");
         fine.settings.special_cake_policy = SpecialCakePolicy::AttacksAndPassives;
         assert!(solve(&fine, &host).is_ok());
         game_data::remove(handle);
@@ -620,6 +619,53 @@ pub(crate) mod tests {
         .unwrap();
         game_data::remove(handle);
         assert!(response.results.is_empty());
+    }
+
+    #[test]
+    fn special_cakes_for_passives_add_faster_cake_paths() {
+        let handle = game_data::store(GameData::from_json(&sample_json()).unwrap());
+        // Both parents have Swift; a Special Cake passes on every passive, so Swift is certain.
+        let parents = format!(
+            "[{},{}]",
+            owned(1, "male", "[0]", 1, (0, 0, 0)),
+            owned(2, "female", "[0]", 1, (0, 0, 0))
+        );
+        let swift = ANY_ANUBIS.replace(r#""requiredPassives":[]"#, r#""requiredPassives":[0]"#);
+        let mut req = request(handle, &swift, &parents);
+        let host = ScriptedHost::new(vec![Control::Run]);
+        let without = solve(&req, &host).unwrap();
+        req.settings.special_cake_policy = SpecialCakePolicy::AttacksAndPassives;
+        let with = solve(&req, &host).unwrap();
+        game_data::remove(handle);
+
+        let cakes = |r: &SolveResponse| -> Vec<(i32, i64)> {
+            r.result_nodes()
+                .filter_map(|n| match n {
+                    ResultNode::Bred {
+                        method: crate::attacks::Method::SpecialCake,
+                        expected_cakes,
+                        effort_ticks,
+                        ..
+                    } => Some((*expected_cakes, *effort_ticks)),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert!(cakes(&without).is_empty());
+        let fastest_without = without
+            .result_nodes()
+            .filter_map(|n| match n {
+                ResultNode::Bred { effort_ticks, .. } => Some(*effort_ticks),
+                _ => None,
+            })
+            .min()
+            .unwrap();
+        let with_cakes = cakes(&with);
+        assert!(!with_cakes.is_empty(), "{with:?}");
+        for (count, effort) in with_cakes {
+            assert!(count > 0);
+            assert!(effort < fastest_without);
+        }
     }
 
     #[test]

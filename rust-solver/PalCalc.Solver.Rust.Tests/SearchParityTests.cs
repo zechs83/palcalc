@@ -31,13 +31,14 @@ public sealed class SearchParityTests
     private static readonly LocationType[] Locations = Enum.GetValues<LocationType>();
 
     /// <summary>
-    /// A random save, target, and settings the Rust search supports (no Special Cakes for
-    /// passives, surgery, or Gender Reversers). Owned Pals are mostly a step or two from
-    /// the target so searches find something. With <paramref name="attacks"/>, the target
-    /// also requires attacks, and owned Pals know some (without, the random numbers drawn
-    /// are the same as before attacks were supported).
+    /// A random save, target, and settings the Rust search supports (no surgery or Gender
+    /// Reversers). Owned Pals are mostly a step or two from the target so searches find
+    /// something. With <paramref name="attacks"/>, the target also requires attacks, and
+    /// owned Pals know some (without, the random numbers drawn are the same as before
+    /// attacks were supported). With <paramref name="passiveCakes"/>, Special Cakes for
+    /// passives are allowed and the target wants at least one passive.
     /// </summary>
-    private static Func<int, BreedingSolverRequest> RandomScenario(Random random, bool attacks = false)
+    private static Func<int, BreedingSolverRequest> RandomScenario(Random random, bool attacks = false, bool passiveCakes = false)
     {
         var pals = DB.Pals.Where(p => BreedingDB.MinBreedingSteps.ContainsKey(p)).ToList();
         var targetPal = pals[random.Next(pals.Count)];
@@ -75,8 +76,8 @@ public sealed class SearchParityTests
                 .Select(_ => random.Next(6) == 0 ? attackPool[random.Next(attackPool.Count)] : inheritable[random.Next(inheritable.Count)])
                 .Distinct()
                 .ToList();
-            // Passive cakes aren't supported yet; without wanted passives they act as attack cakes.
-            if (random.Next(3) == 0)
+            // Without wanted passives, cakes for passives act as cakes for attacks only.
+            if (random.Next(3) == 0 && !passiveCakes)
             {
                 target.RequiredPassives = [];
                 target.OptionalPassives = [];
@@ -134,6 +135,12 @@ public sealed class SearchParityTests
         var cakes = (attacks ? random.Next(5) == 0 : random.Next(2) == 0) ? SpecialCakePolicy.Never : SpecialCakePolicy.AttackInheritanceOnly;
         if (attacks && cakes != SpecialCakePolicy.Never && !target.DesiredPassives.Any() && random.Next(2) == 0)
             cakes = SpecialCakePolicy.AttacksAndPassives;
+        if (passiveCakes)
+        {
+            cakes = SpecialCakePolicy.AttacksAndPassives;
+            if (!target.DesiredPassives.Any())
+                target.RequiredPassives = [wanted[0]];
+        }
         var trainPals = random.Next(2) == 0;
 
         return threads => new BreedingSolverRequest(target, new BreedingSolverSettings(
@@ -189,15 +196,29 @@ public sealed class SearchParityTests
         Assert.IsGreaterThan(3, withCakes, $"paths with Special Cakes in {withCakes} of {scenarios}");
     }
 
+    [TestMethod]
+    public void RustMatchesTheCSharpSolverWithSpecialCakesForPassives()
+    {
+        // Every search allows Special Cakes for passives; every other one also requires attacks.
+        var (scenarios, withPaths, withBredPaths, bredChecked, csharpVaries, withCakes, problems) =
+            Compare(new Random(3501), 60, attacks: false, passiveCakes: true, alternateAttacks: true);
+        Assert.IsEmpty(problems, string.Join("\n", problems));
+        Assert.IsLessThanOrEqualTo(3, csharpVaries, $"C# itself gave a different best path with more threads in {csharpVaries} of {scenarios} searches.");
+        Assert.IsGreaterThan(15, withPaths, $"paths in {withPaths} of {scenarios}");
+        Assert.IsGreaterThan(12, withBredPaths, $"bred paths in {withBredPaths} of {scenarios}");
+        Assert.IsGreaterThan(1000, bredChecked, $"bred Pals checked: {bredChecked}");
+        Assert.IsGreaterThan(10, withCakes, $"paths with Special Cakes in {withCakes} of {scenarios}");
+    }
+
     private static (int Scenarios, int WithPaths, int WithBredPaths, int BredChecked, int CSharpVaries, int WithCakes, List<string> Problems) Compare(
-        Random random, int count, bool attacks)
+        Random random, int count, bool attacks, bool passiveCakes = false, bool alternateAttacks = false)
     {
         int scenarios = 0, withPaths = 0, withBredPaths = 0, bredChecked = 0, csharpVaries = 0, withCakes = 0;
         var problems = new List<string>();
 
         for (var s = 0; s < count; s++)
         {
-            var scenario = RandomScenario(random, attacks);
+            var scenario = RandomScenario(random, attacks || (alternateAttacks && s % 2 == 1), passiveCakes);
             var request = scenario(1);
             var target = request.Target;
             var settings = request.Settings;
@@ -269,8 +290,8 @@ public sealed class SearchParityTests
         var problems = new List<string>();
         for (var s = 0; s < 40; s++)
         {
-            // Every other search requires attacks.
-            var scenario = RandomScenario(random, attacks: s % 2 == 1);
+            // A third of the searches require attacks, a third allow Special Cakes for passives.
+            var scenario = RandomScenario(random, attacks: s % 3 == 1, passiveCakes: s % 3 == 2);
             var one = new RustBreedingSolver().Solve(scenario(1), new SolverStateController());
             if (one.Results.Any(r => r.NumTotalBreedingSteps > 0))
                 withBred++;
