@@ -1,6 +1,6 @@
 //! The Slint trial: the screens in `ui/app.slint`, fed from Rust. Pal names come from the
-//! game data (`PalCalc.Model/db.json`) and portraits from `PalCalc.UI/Resources/Pals`, both
-//! packed into the program. [`headless`] draws the window without a screen, for
+//! `palcalc-data` crate (upstream's game data) and portraits from `PalCalc.UI/Resources/Pals`,
+//! both packed into the program. [`headless`] draws the window without a screen, for
 //! screenshots and tests.
 
 use std::cell::RefCell;
@@ -15,9 +15,6 @@ mod portraits {
     include!(concat!(env!("OUT_DIR"), "/portraits.rs"));
 }
 
-/// The game data file the real app will read too.
-const DB_JSON: &str = include_str!("../../../../PalCalc.Model/db.json");
-
 /// Card size and spacing in unzoomed pixels; the card size matches `TreeMetrics` in app.slint.
 pub const CARD_WIDTH: f32 = 220.0;
 pub const CARD_HEIGHT: f32 = 76.0;
@@ -31,29 +28,14 @@ pub struct PalEntry {
     pub internal: String,
 }
 
-#[derive(serde::Deserialize)]
-struct Db {
-    #[serde(rename = "Pals")]
-    pals: Vec<DbPal>,
-}
-
-#[derive(serde::Deserialize)]
-struct DbPal {
-    #[serde(rename = "Name")]
-    name: String,
-    #[serde(rename = "InternalName")]
-    internal: String,
-}
-
 /// Every Pal in the game data, sorted by name.
 pub fn pals() -> Vec<PalEntry> {
-    let db: Db = serde_json::from_str(DB_JSON).expect("db.json parses");
-    let mut pals: Vec<PalEntry> = db
+    let mut pals: Vec<PalEntry> = palcalc_data::GameData::embedded()
         .pals
-        .into_iter()
+        .iter()
         .map(|pal| PalEntry {
-            name: pal.name,
-            internal: pal.internal,
+            name: pal.name.clone(),
+            internal: pal.internal_name.clone(),
         })
         .collect();
     pals.sort_by_key(|pal| pal.name.to_lowercase());
@@ -440,7 +422,7 @@ mod tests {
     #[test]
     fn every_pal_has_a_portrait() {
         let pals = pals();
-        assert!(pals.len() > 200, "db.json has {} Pals", pals.len());
+        assert!(pals.len() > 200, "the game data has {} Pals", pals.len());
         let missing: Vec<&str> = pals
             .iter()
             .filter(|pal| {

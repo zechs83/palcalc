@@ -1,8 +1,9 @@
-# The Rust side of PalCalc Avalonia Edition. The whole app is moving to Rust one section at a
-# time (see README.md); each section is a crate here, checked against the C# version.
+# Rusty PalCalc: PalCalc Avalonia Edition rewritten in Rust, one section at a time (see
+# README.md). Each section is a crate here, checked against the C# version.
 [workspace]
 resolver = "3"
 members = [
+    "crates/palcalc-data",
     "crates/palcalc-solver",
     "prototypes/slint-trial",
 ]
