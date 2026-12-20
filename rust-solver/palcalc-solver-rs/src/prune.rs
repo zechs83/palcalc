@@ -27,7 +27,7 @@ pub fn select_retained(search: &Search, ids: &[NodeId]) -> Vec<NodeId> {
     r = min_group(r, |id| node(id).effort);
     r = min_group(r, |id| node(id).steps);
     r = optimal_ivs(search, r);
-    // Gold cost is always 0 without surgery (C# MinimumCostPruning).
+    r = min_group(r, |id| node(id).gold);
     r = min_group(r, |id| training_of(search, &refs[&id]));
     r = min_group(r, |id| node(id).wild);
     // Preference rules.
@@ -68,15 +68,19 @@ fn min_group<T: Ord>(ids: Vec<NodeId>, value: impl Fn(NodeId) -> T) -> Vec<NodeI
     out
 }
 
-/// C# `SolverExtensions.AllReferences`: the Pal itself, then each parent's tree.
+/// C# `SolverExtensions.AllReferences`: the Pal itself, then each parent's tree (for
+/// surgery, the Pal operated on).
 fn all_references(search: &Search, id: NodeId) -> Vec<NodeId> {
     let mut out = vec![id];
-    if let Kind::Bred {
-        parent1, parent2, ..
-    } = search.node(id).kind
-    {
-        out.extend(all_references(search, parent1));
-        out.extend(all_references(search, parent2));
+    match search.node(id).kind {
+        Kind::Bred {
+            parent1, parent2, ..
+        } => {
+            out.extend(all_references(search, parent1));
+            out.extend(all_references(search, parent2));
+        }
+        Kind::Surgery { input, .. } => out.extend(all_references(search, input)),
+        _ => {}
     }
     out
 }

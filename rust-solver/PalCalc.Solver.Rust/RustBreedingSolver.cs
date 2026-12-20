@@ -9,7 +9,7 @@ namespace PalCalc.Solver.Rust;
 /// <summary>
 /// Runs a search in the Rust solver. Used like the C# <see cref="BreedingSolver"/>: same
 /// request, same <see cref="SolverStateController"/> for Pause/Cancel, same progress events.
-/// Runs the breeding search; settings Rust can't handle yet (surgery) throw a <see cref="RustSolverException"/> saying so.
+/// A request Rust can't read (for example, unknown game data) throws a <see cref="RustSolverException"/>.
 /// </summary>
 public sealed class RustBreedingSolver
 {

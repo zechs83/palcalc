@@ -1,7 +1,5 @@
 //! One search: checks the request, runs the breeding search (`search.rs`), and turns the
 //! paths it finds into result nodes, reporting progress and obeying Pause/Cancel on the way.
-//! Settings the Rust port doesn't handle yet are refused with a "not supported yet" error
-//! (`search::unsupported`) rather than answered differently from C#.
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -9,7 +7,7 @@ use std::time::{Duration, Instant};
 use crate::game_data::{self, GameData};
 use crate::protocol::{
     Gender, InheritanceJson, LoadoutSlot, OwnedNode, ResultNode, SolveRequest, SolveResponse,
-    attacks_json, iv_json, training_json,
+    SurgeryOpJson, attacks_json, iv_json, training_json,
 };
 use crate::search::{self, Inheritance, Kind, NodeId, Passive, Search};
 
@@ -65,9 +63,6 @@ pub fn solve(request: &SolveRequest, host: &dyn Host) -> Result<SolveResponse, S
     let data = game_data::get(request.game_data)
         .ok_or("The game data for this search isn't loaded (it may have been unloaded).")?;
     validate(request, &data)?;
-    if let Some(reason) = search::unsupported(request, &data) {
-        return Err(reason.to_owned());
-    }
 
     let mut run = Run::new(request, host);
     run.report(true);
@@ -210,6 +205,25 @@ fn result_node(search: &Search, id: NodeId, mut parent: impl FnMut(NodeId) -> us
             effort_ticks: node.effort.0,
             expected_cakes: node.expected_cakes,
         },
+        Kind::Surgery { .. } => {
+            let (base, ops) = search.surgery_ops_on_base(id);
+            ResultNode::Surgery {
+                input: parent(base),
+                operations: ops
+                    .into_iter()
+                    .map(|(replace, add)| SurgeryOpJson { replace, add })
+                    .collect(),
+                passives: node
+                    .effective
+                    .iter()
+                    .map(|p| match p {
+                        Passive::Known(i) => Some(*i),
+                        _ => None,
+                    })
+                    .collect(),
+                gold: node.gold,
+            }
+        }
     }
 }
 
@@ -541,43 +555,147 @@ pub(crate) mod tests {
         assert_eq!(found, vec![1]);
     }
 
-    /// Settings the Rust port can't handle yet are refused, never answered differently.
+    /// Every feature the C# solver has runs (nothing is refused any more).
     #[test]
-    fn unsupported_settings_are_refused() {
+    fn every_feature_is_accepted() {
         let handle = game_data::store(GameData::from_json(&sample_json()).unwrap());
         let host = ScriptedHost::new(vec![Control::Run]);
         let attacks = ANY_ANUBIS.replace(r#""requiredAttacks":[]"#, r#""requiredAttacks":[1]"#);
-        let swift = ANY_ANUBIS.replace(r#""requiredPassives":[]"#, r#""requiredPassives":[0]"#);
-
-        let mut cases = Vec::new();
-        // Swift supports surgery; allowing it turns surgery on.
-        let mut surgery = request(handle, &swift, "[]");
-        surgery.settings.surgery_passives = vec![0];
-        cases.push(surgery);
-
-        for req in &cases {
-            let error = solve(req, &host).unwrap_err();
-            assert!(
-                error.contains("aren't supported") || error.contains("isn't supported"),
-                "{error}"
-            );
-        }
-        // Allowed when there's nothing for those features to do.
-        let mut fine = request(handle, ANY_ANUBIS, "[]");
-        fine.settings.special_cake_policy = SpecialCakePolicy::AttacksAndPassives;
-        fine.settings.surgery_passives = vec![0];
-        assert!(solve(&fine, &host).is_ok());
-        // Required attacks and Special Cakes for passives are supported.
-        fine = request(handle, &attacks, "[]");
-        fine.settings.special_cake_policy = SpecialCakePolicy::AttacksAndPassives;
-        assert!(solve(&fine, &host).is_ok());
-        fine = request(handle, &swift, "[]");
-        fine.settings.special_cake_policy = SpecialCakePolicy::AttacksAndPassives;
-        assert!(solve(&fine, &host).is_ok());
-        fine = request(handle, ANY_ANUBIS, "[]");
-        fine.settings.use_gender_reversers = true;
-        assert!(solve(&fine, &host).is_ok());
+        let mut req = request(handle, &attacks, "[]");
+        req.settings.special_cake_policy = SpecialCakePolicy::AttacksAndPassives;
+        req.settings.use_gender_reversers = true;
+        req.settings.surgery_passives = vec![0];
+        req.settings.max_surgery_cost = 50_000;
+        assert!(solve(&req, &host).is_ok());
         game_data::remove(handle);
+    }
+
+    /// Anubis that must have Swift (passive 0, 10,000 gold at the surgery table).
+    const SWIFT_ANUBIS: &str = r#"{"pal":0,"gender":"wildcard","requiredPassives":[0],"optionalPassives":[],"requiredAttacks":[],"ivHp":0,"ivAttack":0,"ivDefense":0}"#;
+
+    fn surgery_results(owned_json: &str, max_cost: i32) -> SolveResponse {
+        surgery_results_with(owned_json, max_cost, |_| {})
+    }
+
+    fn surgery_results_with(
+        owned_json: &str,
+        max_cost: i32,
+        change: impl FnOnce(&mut SolveRequest),
+    ) -> SolveResponse {
+        let handle = game_data::store(GameData::from_json(&sample_json()).unwrap());
+        let mut req = request(handle, SWIFT_ANUBIS, owned_json);
+        change(&mut req);
+        req.settings.surgery_passives = vec![0];
+        req.settings.max_surgery_cost = max_cost;
+        // Owned Pals may have four unwanted passives (for a swap).
+        req.settings.max_input_irrelevant_passives = 4;
+        let response = solve(&req, &ScriptedHost::new(vec![Control::Run])).unwrap();
+        game_data::remove(handle);
+        response
+    }
+
+    #[test]
+    fn surgery_adds_a_missing_required_passive() {
+        let owned_json = format!("[{}]", owned(0, "male", "[1]", 1, (0, 0, 0)));
+        let response = surgery_results(&owned_json, 10_000);
+        let [
+            ResultNode::Surgery {
+                input,
+                operations,
+                passives,
+                gold,
+            },
+        ] = response.result_nodes().collect::<Vec<_>>()[..]
+        else {
+            panic!("expected one surgery result, got {response:?}");
+        };
+        assert!(matches!(&response.nodes[*input], ResultNode::Owned(o) if o.owned == 0));
+        assert_eq!(
+            operations,
+            &vec![SurgeryOpJson {
+                replace: None,
+                add: 0
+            }]
+        );
+        assert!(passives.contains(&Some(0)));
+        assert_eq!(*gold, 10_000);
+
+        // Not enough gold: no way to get Swift.
+        assert!(surgery_results(&owned_json, 9_999).results.is_empty());
+    }
+
+    #[test]
+    fn surgery_swaps_a_passive_when_all_slots_are_full() {
+        // Legend, Lucky, and two passives the game data doesn't know; none is wanted, so
+        // the first (Legend, slot 0) is swapped for Swift.
+        let owned_json = format!("[{}]", owned(0, "female", "[1,2,null,null]", 1, (0, 0, 0)));
+        let response = surgery_results(&owned_json, 10_000);
+        let [ResultNode::Surgery { operations, .. }] =
+            response.result_nodes().collect::<Vec<_>>()[..]
+        else {
+            panic!("expected one surgery result, got {response:?}");
+        };
+        assert_eq!(
+            operations,
+            &vec![SurgeryOpJson {
+                replace: Some(0),
+                add: 0
+            }]
+        );
+    }
+
+    #[test]
+    fn surgery_finishes_a_bred_pal() {
+        // Nobody has Swift, so breeding alone can't make the target; a bred Anubis kept
+        // for surgery gets it at the end.
+        let owned_json = format!(
+            "[{},{}]",
+            owned(1, "male", "[]", 1, (0, 0, 0)),
+            owned(2, "female", "[]", 1, (0, 0, 0))
+        );
+        assert!(surgery_results(&owned_json, 0).results.is_empty());
+        let response = surgery_results(&owned_json, 10_000);
+        assert!(!response.results.is_empty());
+        for result in response.result_nodes() {
+            let ResultNode::Surgery { input, gold, .. } = result else {
+                panic!("expected surgery, got {result:?}");
+            };
+            assert!(matches!(response.nodes[*input], ResultNode::Bred { .. }));
+            assert_eq!(*gold, 10_000);
+        }
+    }
+
+    #[test]
+    fn surgery_also_finishes_pals_the_search_dropped() {
+        // An owned male and female Anubis act as one either-gender Anubis that takes no
+        // time, so a bred Anubis (with no extra passives allowed, exactly like the pair) is
+        // no better and never joins the frontier. It's still kept for surgery (C#
+        // `SurgeryFinalistAccumulator`), so a path through it is offered too.
+        let owned_json = format!(
+            "[{},{},{},{}]",
+            owned(0, "male", "[]", 1, (0, 0, 0)),
+            owned(0, "female", "[]", 1, (0, 0, 0)),
+            owned(1, "male", "[]", 1, (0, 0, 0)),
+            owned(2, "female", "[]", 1, (0, 0, 0))
+        );
+        let response = surgery_results_with(&owned_json, 10_000, |req| {
+            req.settings.max_bred_irrelevant_passives = 0;
+        });
+        let inputs: Vec<&ResultNode> = response
+            .result_nodes()
+            .map(|n| match n {
+                ResultNode::Surgery { input, .. } => &response.nodes[*input],
+                other => panic!("expected surgery, got {other:?}"),
+            })
+            .collect();
+        assert!(
+            inputs.iter().any(|n| matches!(n, ResultNode::Owned(_))),
+            "{inputs:?}"
+        );
+        assert!(
+            inputs.iter().any(|n| matches!(n, ResultNode::Bred { .. })),
+            "{inputs:?}"
+        );
     }
 
     #[test]

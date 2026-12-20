@@ -165,8 +165,7 @@ impl SolveResponse {
 }
 
 /// One node of a breeding path. A result is a tree of these, linked by indexes into
-/// `SolveResponse::nodes`. `surgery` (see PROTOCOL.md) comes later. `gender` is left
-/// out for "either gender".
+/// `SolveResponse::nodes`. `gender` is left out for "either gender".
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ResultNode {
@@ -223,6 +222,28 @@ pub enum ResultNode {
         /// `ExpectedSpecialCakes`), for the same check.
         expected_cakes: i32,
     },
+    /// A Pal given passives at the surgery table (C# `SurgeryTablePalReference`).
+    #[serde(rename_all = "camelCase")]
+    Surgery {
+        /// Index into `SolveResponse::nodes` of the Pal operated on, which may itself be a
+        /// surgery Pal; C# builds `new SurgeryTablePalReference(input, operations)`.
+        input: usize,
+        operations: Vec<SurgeryOpJson>,
+        /// Rust's effective passives and gold (C# `TotalCost`), so tests can check C# gets
+        /// the same; C# doesn't use them.
+        passives: Vec<Option<u32>>,
+        gold: i32,
+    },
+}
+
+/// One surgery operation: adds passive `add`, taking off the passive at place `replace`
+/// in the input's actual passives (C# `ActualPassives`) if given.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SurgeryOpJson {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replace: Option<usize>,
+    pub add: u32,
 }
 
 /// C# `MaterializedAttackInheritance`.

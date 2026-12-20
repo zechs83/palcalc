@@ -1,8 +1,7 @@
 //! The breeding search: C# `SolverRun`, `SearchFrontier`, `CandidateExpander`,
 //! `CandidatePreFilter`, `DefaultCandidateSelectionPolicy`, `ResultAccumulator`, and
-//! `ResultPostProcessor.Finalize`, with required attacks and Special Cakes (the end of
-//! such a search is in `search/finalize.rs`) and Gender Reversers, but not surgery (that
-//! returns "not supported yet").
+//! `ResultPostProcessor`, with required attacks and Special Cakes (the end of such a
+//! search is in `search/finalize.rs`), Gender Reversers, and surgery (`search/surgery.rs`).
 //!
 //! The search keeps a *frontier*: for each kind of Pal (species, gender, wanted passives,
 //! wanted IVs) the best few ways found so far to get one. Each step breeds every new pair
@@ -29,6 +28,9 @@ use crate::prune;
 use crate::ticks::Ticks;
 
 mod finalize;
+mod surgery;
+
+pub use surgery::SurgeryOp;
 
 pub type NodeId = u32;
 
@@ -96,6 +98,18 @@ pub enum Kind {
         /// (C# `MaterializedAttackInheritance`); `None` while searching.
         inheritance: Option<Box<Inheritance>>,
     },
+    /// A Pal given passives at the surgery table once the search is done (C#
+    /// `SurgeryTablePalReference`). Surgery on a surgery Pal is one surgery on the
+    /// first Pal with every operation, as in C#.
+    Surgery {
+        /// The Pal operated on (C# `Input`).
+        input: NodeId,
+        /// The Pal this surgery was built on: `input`, or a surgery Pal on it. It sets the
+        /// gold (see `Search::surgery_node`) and is what C# rebuilds this one from.
+        base: NodeId,
+        /// Every operation, `base`'s first.
+        ops: Vec<SurgeryOp>,
+    },
 }
 
 /// The attacks each parent equips for a bred Pal, picked once the search is done.
@@ -137,6 +151,9 @@ pub struct Node {
     pub expected_cakes: i32,
     /// Levels of training on the path (C# `TotalRequiredLevels`).
     pub levels: i32,
+    /// Gold for surgery on the path (C# `TotalCost`). Only surgery Pals, made after the
+    /// search, have any, so it's 0 for every Pal the search breeds from.
+    pub gold: i32,
     /// This Pal as male, female, and "opposite of the other parent", made when it
     /// joins the frontier. Only for either-gender Pals.
     pub variants: [Option<NodeId>; 4],
@@ -209,6 +226,14 @@ enum NodeKey {
         /// C# doesn't tell these apart, but a search never mixes the two.
         picked: bool,
     },
+    Surgery {
+        input: NodeId,
+        /// Sorted: C# compares the operations as a set.
+        ops: Vec<SurgeryOp>,
+        /// C# doesn't compare gold, but two surgeries alike in all else only differ in
+        /// gold when built in different ways; kept apart so each keeps its own.
+        gold: i32,
+    },
 }
 
 fn key_of(node: &Node) -> NodeKey {
@@ -262,6 +287,15 @@ fn key_of(node: &Node) -> NodeKey {
             attacks: node.attacks,
             picked: inheritance.is_some(),
         },
+        Kind::Surgery { input, ref ops, .. } => {
+            let mut ops = ops.clone();
+            ops.sort_unstable();
+            NodeKey::Surgery {
+                input,
+                ops,
+                gold: node.gold,
+            }
+        }
     }
 }
 
@@ -422,6 +456,8 @@ impl Draft {
         Cost {
             effort: self.effort,
             cakes: self.base_cakes,
+            // Bred while searching, so no surgery on the path.
+            gold: 0,
             levels: self.levels,
             tie: 0,
         }
@@ -456,25 +492,6 @@ impl std::ops::Deref for ChildPassives {
     }
 }
 
-/// Why a search can't run in Rust yet. Never answer differently from C#; say so instead.
-pub fn unsupported(request: &SolveRequest, data: &GameData) -> Option<&'static str> {
-    let settings = &request.settings;
-    let target = &request.target;
-    let desired: Vec<u32> = target
-        .required_passives
-        .iter()
-        .chain(&target.optional_passives)
-        .copied()
-        .collect();
-    // C# runs surgery whenever a wanted passive is allowed for surgery (ResultPostProcessor.ApplySurgery).
-    if desired.iter().any(|p| {
-        data.passives[*p as usize].supports_surgery && settings.surgery_passives.contains(p)
-    }) {
-        return Some("Surgery isn't supported by the Rust solver yet.");
-    }
-    None
-}
-
 /// Called between pieces of work: progress and Pause/Cancel. Returns false to stop.
 pub trait Progress {
     /// A breeding step starts with `work` parent pairs.
@@ -491,8 +508,18 @@ pub struct Search<'a> {
     data: &'a GameData,
     mechanics: &'a Mechanics,
     pub arena: Arena,
+    /// The target's required passives (no repeats).
     required: Vec<u32>,
+    /// The required passives bred for. With "skip surgery passives during search", those
+    /// surgery adds at the end are left out (C# `SolverRunContext.BreedingTarget`).
+    breeding_required: Vec<u32>,
     optional: Vec<u32>,
+    /// What surgery may add, when the target wants a passive allowed for surgery.
+    surgery: Option<surgery::Plan>,
+    /// Pals that would meet the target after surgery, in the order found (C#
+    /// `SurgeryFinalistAccumulator`, whose order varies; Rust keeps the order found).
+    finalists: Vec<NodeId>,
+    finalist_seen: HashSet<NodeId>,
     /// Unknown passive names, numbered (`Passive::Unknown`).
     unknown_names: HashMap<String, u32>,
     frontier: Frontier,
@@ -504,7 +531,7 @@ pub struct Search<'a> {
     /// The target's required attacks (C# `AttackTargetContext`).
     pub attacks: attacks::Targets,
     /// The Special Cake setting in effect: "attacks and passives" acts as "attacks only"
-    /// when no passives are wanted (C# `WithAttackOnlyCakes`).
+    /// when no passives are bred for (C# `WithAttackOnlyCakes`).
     pub cake_policy: SpecialCakePolicy,
     /// Whether the fewest-cakes options are kept next to the fastest ones: with required
     /// attacks or with Special Cakes for passives (C# `PreservesAttackAndCakeOptions`).
@@ -649,6 +676,8 @@ struct Kept {
     candidate: bool,
     /// Meets the target (only tracked with required attacks; kept even if not a candidate).
     terminal: bool,
+    /// Would meet the target after surgery (kept even if not a candidate).
+    finalist: bool,
 }
 
 /// What one step changed (C# `FrontierDelta`).
@@ -672,13 +701,20 @@ impl<'a> Search<'a> {
                 optional.push(p);
             }
         }
+        let breeding_required = surgery::breeding_required(request, data, &required);
+        // C# `WithAttackOnlyCakes`: with no passives left to breed for, cakes only help attacks.
+        let breeds_for_passives = !breeding_required.is_empty() || !optional.is_empty();
         let mut search = Search {
             request,
             data,
             mechanics: data.mechanics(),
             arena: Arena::default(),
+            surgery: surgery::Plan::new(request, data, &required, &optional),
             required,
+            breeding_required,
             optional,
+            finalists: Vec::new(),
+            finalist_seen: HashSet::new(),
             unknown_names: HashMap::new(),
             frontier: Frontier::default(),
             results: Vec::new(),
@@ -686,10 +722,7 @@ impl<'a> Search<'a> {
             pool: thread_pool(request.settings.max_threads),
             attacks: attacks::Targets::new(request, data),
             cake_policy: match request.settings.special_cake_policy {
-                SpecialCakePolicy::AttacksAndPassives
-                    if request.target.required_passives.is_empty()
-                        && request.target.optional_passives.is_empty() =>
-                {
+                SpecialCakePolicy::AttacksAndPassives if !breeds_for_passives => {
                     SpecialCakePolicy::AttackInheritanceOnly
                 }
                 policy => policy,
@@ -760,6 +793,7 @@ impl<'a> Search<'a> {
             base_cakes: 0,
             expected_cakes: 0,
             levels: levels_of(c.training),
+            gold: 0,
             variants: [None; 4],
         };
         self.arena.add(node)
@@ -806,6 +840,7 @@ impl<'a> Search<'a> {
             base_cakes: 0,
             expected_cakes: 0,
             levels: 0,
+            gold: 0,
             variants: [None; 4],
         };
         self.arena.add(node)
@@ -839,6 +874,7 @@ impl<'a> Search<'a> {
             base_cakes: 0,
             expected_cakes: 0,
             levels: levels_of(w.training),
+            gold: 0,
             variants: [None; 4],
         };
         self.arena.add(node)
@@ -871,6 +907,8 @@ impl<'a> Search<'a> {
             base_cakes: d.base_cakes,
             expected_cakes: d.expected_cakes,
             levels: d.levels,
+            // The search never breeds from a surgery Pal, so parents cost no gold.
+            gold: 0,
             variants: [None; 4],
         };
         self.arena.add(node)
@@ -915,7 +953,8 @@ impl<'a> Search<'a> {
         let mut variants = [None; 4];
         for gender in [Gender::Male, Gender::Female, Gender::OppositeWildcard] {
             let variant = match node.kind {
-                Kind::Owned { .. } => None,
+                // Surgery Pals get their gender in `gendered`.
+                Kind::Owned { .. } | Kind::Surgery { .. } => None,
                 Kind::Composite { male, female } => Some(match gender {
                     Gender::Male => male,
                     Gender::Female => female,
@@ -1075,12 +1114,9 @@ impl<'a> Search<'a> {
         attacks: AttackProfile,
     ) -> bool {
         let t = &self.request.target;
-        let iv_ok = |min: i32, v: IvValue| min == 0 || v.min >= min;
         pal == t.pal
             && (t.gender == Gender::Wildcard || gender == Gender::Wildcard || gender == t.gender)
-            && iv_ok(t.iv_hp, ivs.hp)
-            && iv_ok(t.iv_attack, ivs.attack)
-            && iv_ok(t.iv_defense, ivs.defense)
+            && self.meets_ivs(ivs)
             && self
                 .required
                 .iter()
@@ -1135,6 +1171,9 @@ impl<'a> Search<'a> {
         }
         let all = self.frontier.all();
         self.observe(&all);
+        for &id in &all {
+            self.retain_finalist(id);
+        }
 
         let mut schedule = vec![Pairs::Same(initial)];
         let settings = &self.request.settings;
@@ -1146,6 +1185,7 @@ impl<'a> Search<'a> {
                 break;
             }
         }
+        self.apply_surgery();
         Ok(Some(self.finalize()?))
     }
 
@@ -1246,8 +1286,12 @@ impl<'a> Search<'a> {
                         match piece {
                             Ok(kept) => {
                                 for k in kept {
+                                    if k.finalist {
+                                        let id = self.bred_node(&k.draft);
+                                        self.retain_finalist(id);
+                                    }
                                     if !self.preserve {
-                                        if filter.admit(k.key, k.draft.effort) {
+                                        if k.candidate && filter.admit(k.key, k.draft.effort) {
                                             new_candidates.push(self.bred_node(&k.draft));
                                             outdated.push(false);
                                         }
@@ -1405,12 +1449,25 @@ impl<'a> Search<'a> {
                 // While keeping cake options, C# keeps every child that meets the target as a
                 // result, even one it doesn't keep searching from.
                 let terminal = by_cost && terminal;
-                if candidate || terminal {
+                // So does surgery, for a child that would meet it after surgery.
+                let finalist = self.surgery.as_ref().is_some_and(|plan| {
+                    plan.is_finalist(
+                        self,
+                        d.pal,
+                        Gender::Wildcard,
+                        &d.ivs,
+                        &d.effective,
+                        d.attacks,
+                        0,
+                    )
+                });
+                if candidate || terminal || finalist {
                     kept.push(Kept {
                         key,
                         draft: d,
                         candidate,
                         terminal,
+                        finalist,
                     });
                 }
             }
@@ -1418,7 +1475,8 @@ impl<'a> Search<'a> {
         Ok(kept)
     }
 
-    /// C# `SearchFrontier.AssessCandidate` == `Inferior` (no gold cost without surgery).
+    /// C# `SearchFrontier.AssessCandidate` == `Inferior`. (Gold doesn't come into it: no Pal
+    /// costs gold until surgery, after the search.)
     fn inferior_to_frontier(&self, key: &GroupKey, d: &Draft) -> bool {
         let Some(group) = self.frontier.group(key) else {
             return false;
@@ -1462,8 +1520,7 @@ impl<'a> Search<'a> {
         }
         if pa.wild + pb.wild > settings.max_wild_pals
             || pa.steps + pb.steps >= settings.max_breeding_steps
-            // Owned, wild, and bred Pals cost no gold without surgery.
-            || 0 > settings.max_surgery_cost
+            || i64::from(pa.gold) + i64::from(pb.gold) > i64::from(settings.max_surgery_cost)
         {
             return Ok(());
         }
@@ -1486,11 +1543,12 @@ impl<'a> Search<'a> {
                 parent_passives.push(p);
             }
         }
+        // Passives surgery adds at the end aren't bred for (C# `context.Target`).
         let mut available_required = Vec::new();
         let mut available_optional = Vec::new();
         for &p in &parent_passives {
             if let Passive::Known(i) = p {
-                if self.required.contains(&i) {
+                if self.breeding_required.contains(&i) {
                     available_required.push(p);
                 }
                 if self.optional.contains(&i) {
@@ -1806,6 +1864,15 @@ impl<'a> Search<'a> {
         self.with_gender(id, gender).map(Some)
     }
 
+    /// C# `WithGuaranteedGender` for a finalist, surgery Pals included.
+    fn gendered(&mut self, id: NodeId, gender: Gender) -> Result<NodeId, String> {
+        if let Kind::Surgery { .. } = self.arena.get(id).kind {
+            return self.surgery_with_gender(id, gender);
+        }
+        self.ensure_variants(id);
+        self.with_gender(id, gender)
+    }
+
     /// C# `DefaultCandidateSelectionPolicy.SelectRetainedAlternatives`: the pruning rules'
     /// choice, plus (with required attacks) the fewest-cakes and fastest path for each
     /// set of attacks unless a kept path already covers it.
@@ -1824,6 +1891,7 @@ impl<'a> Search<'a> {
             let cost = Cost {
                 effort: n.effort,
                 cakes: n.base_cakes,
+                gold: n.gold,
                 levels: n.levels,
                 // C# breaks ties by hash code; Rust by creation order.
                 tie: u64::from(id),
@@ -1865,8 +1933,7 @@ impl<'a> Search<'a> {
                 if gender != Gender::Wildcard && !self.reversers {
                     continue;
                 }
-                self.ensure_variants(id);
-                self.with_gender(id, required_gender)?
+                self.gendered(id, required_gender)?
             } else {
                 id
             };
@@ -2027,18 +2094,19 @@ mod tests {
     }
 }
 
-/// What [`CostFrontier`] compares: time, cakes, training, then a tie-break (smaller wins;
+/// What [`CostFrontier`] compares: time, cakes, surgery gold, training, then a tie-break (smaller wins;
 /// 0 for children not made yet, so the first one stays).
 #[derive(Debug, Clone, Copy)]
 pub struct Cost {
     pub effort: Ticks,
     pub cakes: i32,
+    pub gold: i32,
     pub levels: i32,
     pub tie: u64,
 }
 
 /// C# `CandidateCostFrontier.ComparePreference`: `Greater` when the candidate is better
-/// than the current holder. (Gold cost is always 0 without surgery.)
+/// than the current holder.
 fn candidate_is_better(holder: Cost, candidate: Cost, prefer_cakes: bool) -> bool {
     let (first, second) = if prefer_cakes {
         (
@@ -2053,6 +2121,7 @@ fn candidate_is_better(holder: Cost, candidate: Cost, prefer_cakes: bool) -> boo
     };
     first
         .then(second)
+        .then(holder.gold.cmp(&candidate.gold))
         .then(holder.levels.cmp(&candidate.levels))
         .then(holder.tie.cmp(&candidate.tie))
         == Ordering::Greater
