@@ -44,7 +44,7 @@ public sealed class RustBreedingSolverTests
     private static BreedingSolverSettings Settings(
         IEnumerable<PalInstance> owned, int maxInputIrrelevantPassives = 2, bool trainPals = false,
         SpecialCakePolicy specialCakePolicy = SpecialCakePolicy.Never, bool useGenderReversers = false,
-        IEnumerable<PassiveSkill>? surgeryPassives = null) =>
+        IEnumerable<PassiveSkill>? surgeryPassives = null, bool skipSurgeryPassives = false, int maxBredIrrelevantPassives = 0) =>
         new(
             db: DB,
             breedingDB: BreedingDB,
@@ -57,12 +57,12 @@ public sealed class RustBreedingSolverTests
             allowedWildPals: [],
             bannedBredPals: [],
             maxInputIrrelevantPassives: maxInputIrrelevantPassives,
-            maxBredIrrelevantPassives: 0,
+            maxBredIrrelevantPassives: maxBredIrrelevantPassives,
             maxEffort: TimeSpan.FromDays(7),
             maxThreads: 1,
             maxSurgeryCost: surgeryPassives is null ? 0 : 100_000,
             allowedSurgeryPassives: surgeryPassives ?? [],
-            skipSurgeryPassivesDuringSearch: false,
+            skipSurgeryPassivesDuringSearch: skipSurgeryPassives,
             useGenderReversers: useGenderReversers,
             specialCakePolicy: specialCakePolicy,
             trainPals: trainPals);
@@ -109,14 +109,53 @@ public sealed class RustBreedingSolverTests
         new RustBreedingSolver().Solve(request, new SolverStateController()).RawJson;
 
     [TestMethod]
-    public void SurgeryIsRefusedNotAnsweredDifferently()
+    public void SurgeryGivesTheSameBestPathAsCSharp()
     {
-        // Surgery comes in a later phase; until then Rust says so instead of guessing.
+        // Swift can be added at the surgery table, so some paths end with surgery.
         var target = new PalSpecifier { Pal = "Anubis".ToPal(DB), RequiredPassives = [Passive("Swift")] };
         var settings = Settings(MixedSave(), surgeryPassives: [Passive("Swift")]);
-        var ex = Assert.ThrowsExactly<RustSolverException>(() =>
-            new RustBreedingSolver().Solve(new BreedingSolverRequest(target, settings), new SolverStateController()));
-        StringAssert.Contains(ex.Message, "supported by the Rust solver yet");
+        var request = new BreedingSolverRequest(target, settings);
+
+        var rust = new RustBreedingSolver().Solve(request, new SolverStateController()).Results;
+        var csharp = new BreedingSolver().Solve(request, new SolverStateController()).Results;
+        Assert.IsNotEmpty(rust);
+        Assert.IsTrue(rust.Any(r => r is SurgeryTablePalReference), "no path uses surgery");
+        Assert.IsTrue(rust.All(target.IsSatisfiedBy));
+        var best = csharp.Min(r => r.BreedingEffort);
+        Assert.AreEqual(best, rust.Min(r => r.BreedingEffort));
+        Assert.AreEqual(
+            csharp.Where(r => r.BreedingEffort == best).Min(r => r.TotalCost),
+            rust.Where(r => r.BreedingEffort == best).Min(r => r.TotalCost));
+    }
+
+    [TestMethod]
+    public void SkippingSurgeryPassivesDuringTheSearchMatchesCSharp()
+    {
+        // Only one parent has Swift. Skipped, the child doesn't aim for it (one passive from a
+        // parent is certain, so one unwanted one is allowed) and surgery adds Swift at the end.
+        // That changes the best path (here it's slower: aiming for Swift also accepts eggs with
+        // Swift and an extra passive), and Rust must follow C# either way.
+        var target = new PalSpecifier { Pal = "Anubis".ToPal(DB), RequiredPassives = [Passive("Swift")] };
+        var row = BreedingDB.BreedingRowsByChild["Anubis".ToPal(DB)].First();
+        List<PalInstance> save =
+        [
+            Owned(row.Parent1.Pal.Name, PalGender.MALE, ["Swift"]),
+            Owned(row.Parent2.Pal.Name, PalGender.FEMALE),
+        ];
+        TimeSpan Best(IEnumerable<IPalReference> results) => results.Min(r => r.BreedingEffort);
+
+        var times = new Dictionary<bool, TimeSpan>();
+        foreach (var skip in new[] { false, true })
+        {
+            var request = new BreedingSolverRequest(target, Settings(save, surgeryPassives: [Passive("Swift")], skipSurgeryPassives: skip, maxBredIrrelevantPassives: 1));
+            var csharp = new BreedingSolver().Solve(request, new SolverStateController()).Results;
+            var rust = new RustBreedingSolver().Solve(request, new SolverStateController()).Results;
+            Assert.IsNotEmpty(rust, $"skip {skip}");
+            Assert.AreEqual(Best(csharp), Best(rust), $"skip {skip}");
+            Assert.AreEqual(skip, rust.Any(r => r is SurgeryTablePalReference), $"skip {skip}");
+            times[skip] = Best(rust);
+        }
+        Assert.AreNotEqual(times[false], times[true]);
     }
 
     [TestMethod]

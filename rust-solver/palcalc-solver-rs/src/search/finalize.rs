@@ -37,6 +37,8 @@ struct Eval {
     breedings: i32,
     attack_probability: f32,
     parents: Option<(usize, usize)>,
+    /// For a surgery Pal, the evaluation of the Pal operated on (C# `OriginalResult`).
+    input: Option<usize>,
 }
 
 /// One owned or wild Pal at the start of a path (C# `FinalizationComparison.InputChoice`).
@@ -57,6 +59,7 @@ struct FinalKey {
     actual: Vec<i64>,
     ivs: IvSet,
     steps: i32,
+    gold: i32,
     wild: i32,
     levels: i32,
     /// The starting Pals, as numbers in a sorted list (so order doesn't matter).
@@ -82,6 +85,7 @@ impl Inputs {
             actual: names_of(&n.actual),
             ivs: n.ivs,
             steps: n.steps,
+            gold: n.gold,
             wild: n.wild,
             levels: n.levels,
             inputs,
@@ -96,6 +100,10 @@ impl Inputs {
             } => {
                 self.collect(search, parent1, out);
                 self.collect(search, parent2, out);
+                return;
+            }
+            Kind::Surgery { input, .. } => {
+                self.collect(search, input, out);
                 return;
             }
             Kind::Owned {
@@ -232,6 +240,7 @@ impl Evaluator<'_, '_> {
                 self.combine(parent1, b1, parent2, b2)
                     + self.self_effort(id, self.required_breedings(id, 1.0))
             }
+            Kind::Surgery { input, .. } => self.lower_bound(input),
             _ => n.effort,
         };
         self.bounds.insert(id, bound);
@@ -261,6 +270,23 @@ impl Evaluator<'_, '_> {
                 ivs_probability,
                 method,
             )?,
+            // Surgery only changes passives: the Pal operated on decides the attacks.
+            Kind::Surgery { input, .. } => {
+                let mut result = Vec::new();
+                for e in self.evaluate(input, mask)? {
+                    self.evals.push(Eval {
+                        source: id,
+                        metrics: self.evals[e].metrics,
+                        choice: None,
+                        breedings: 0,
+                        attack_probability: 1.0,
+                        parents: None,
+                        input: Some(e),
+                    });
+                    result.push(self.evals.len() - 1);
+                }
+                result
+            }
             _ => {
                 if n.attacks.masks & (1u64 << mask) == 0 {
                     return Err(UNRECONSTRUCTABLE.to_owned());
@@ -275,6 +301,7 @@ impl Evaluator<'_, '_> {
                     breedings: 0,
                     attack_probability: 1.0,
                     parents: None,
+                    input: None,
                 });
                 vec![self.evals.len() - 1]
             }
@@ -346,6 +373,7 @@ impl Evaluator<'_, '_> {
                         breedings,
                         attack_probability,
                         parents: Some((e1, e2)),
+                        input: None,
                     };
                     // Same time and cakes: keep the first choice in C#'s order.
                     if let Some(i) = alternatives
@@ -467,6 +495,17 @@ impl Search<'_> {
             return id;
         }
         let eval = &evals[e];
+        if let Some(input) = eval.input {
+            // The same surgery on the rebuilt Pal (C# builds it from all the operations).
+            let Kind::Surgery { ref ops, .. } = self.node(eval.source).kind else {
+                unreachable!("only surgery Pals have an input evaluation");
+            };
+            let ops = ops.clone();
+            let base = self.materialize(evals, input, made);
+            let id = self.surgery_node(base, ops);
+            made.insert(e, id);
+            return id;
+        }
         let (Some(choice), Some((e1, e2))) = (eval.choice, eval.parents) else {
             made.insert(e, eval.source);
             return eval.source;
