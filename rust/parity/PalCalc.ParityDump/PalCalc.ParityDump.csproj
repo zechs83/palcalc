@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    Writes what the C# engine reads (game data now; saves in a later phase) as plain JSON, so
+    Writes what the C# engine reads (game data, and unpacked saves as hashes) as plain JSON, so
     the Rust crates in rust/ can be checked against it (rust/crates/*/tests/csharp_parity.rs
     runs it). Not shipped. It stays when the C# app is removed, as long as Rust is checked
     against upstream's C# code.
@@ -19,5 +19,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\..\PalCalc.Model\PalCalc.Model.csproj" />
+    <ProjectReference Include="..\..\..\PalCalc.SaveReader\PalCalc.SaveReader.csproj" />
   </ItemGroup>
 </Project>

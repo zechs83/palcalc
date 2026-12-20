@@ -8,7 +8,7 @@ Rusty PalCalc is PalCalc Avalonia Edition rewritten in Rust, one section at a ti
 |---|---|---|
 | 0 | Cargo workspace + Slint trial app | **Done** (this layout, `prototypes/slint-trial`) |
 | 1 | Game data (`PalCalc.Model`): read `db.json`/`breeding.json` directly | **Done** (`crates/palcalc-data`) |
-| 2 | Save reader (`PalCalc.SaveReader`): first look for a pure-Rust Oodle/Kraken decoder, then the save parser | Next |
+| 2 | Save reader (`PalCalc.SaveReader`): 2a Oodle decoder and save files (`crates/palcalc-ooz`, `crates/palcalc-save`), 2b the save data format (GVAS), 2c Pals, players, and guilds | 2a **Done**, 2b next |
 | 3 | Solver cleanup: a Rust-native API and the path text the screens show | |
 | 4 | App logic without screens: settings, Target Pals, presets (same `data/*.json` files), log, self-check | |
 | 5 | GUI in Slint, tab by tab | |
@@ -22,9 +22,11 @@ Until step 6 the app players download is still the C# Avalonia app, which alread
 |---|---|
 | `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml` | The workspace: its members, locked crate versions, and the pinned Rust version (installs itself on first use). Everything builds into `target/`. |
 | `crates/palcalc-data/` | The game data: every Pal, passive, attack, and element, and the breeding table, read from upstream's `PalCalc.Model/db.json` and `breeding.json` (packed into the program), with the lookups the C# `PalDB` and `PalBreedingDB` offer. The solver doesn't use it yet (step 3). |
+| `crates/palcalc-ooz/` | Unpacks Oodle Kraken and Mermaid data (Palworld's `PlM` saves): a Rust translation of ooz, the code behind the `libooz` library the C# app uses. **GPL-3.0-or-later** (see Licenses). `make-samples.sh` remakes its test samples. |
+| `crates/palcalc-save/` | Opens save files: reads the header and unpacks the data (Oodle through `palcalc-ooz`, or zlib), like the C# `CompressedSAV`. Xbox / Game Pass saves aren't supported. |
 | `crates/palcalc-solver/` | The breeding solver. Builds `libpalcalc_solver.so` (Linux) or `palcalc_solver.dll` (Windows) for the C# app, and a Rust library for the Rust app. |
 | `prototypes/slint-trial/` | A small Slint app that tries what the real screens need: dark theme, a searchable Pal dropdown, a zoomable breeding tree with portraits, one-file builds. Not shipped. |
-| `parity/PalCalc.ParityDump/` | A small C# program that writes what the C# engine reads as plain JSON. Each crate's `tests/csharp_parity.rs` runs it and compares. It stays after the C# app is removed. |
+| `parity/PalCalc.ParityDump/` | A small C# program that writes what the C# engine reads as plain JSON (game data; unpacked saves as lengths and hashes). Each crate's `tests/csharp_parity.rs` runs it and compares. It stays after the C# app is removed. |
 | `bridge/PalCalc.Solver.Rust/` | The C# bridge. `RustBreedingSolver` is used like the C# `BreedingSolver`. `dotnet build` runs `cargo build` for you. |
 | `bridge/PalCalc.Solver.Rust.Tests/` | Tests: the Rust solver's answers against the C# solver's (whole searches and single formulas), plus progress, Pause, Cancel, and errors. |
 | `bridge/PROTOCOL.md` | The JSON formats and C functions the bridge uses. |
@@ -35,6 +37,12 @@ CI: `.github/workflows/rust.yml` runs format, lint, and tests (including the C# 
 ## Build and test (fish)
 
 You need Rust (`sudo pacman -S rustup`, then `rustup default stable`) and the .NET SDK: the comparison tests run the C# program in `parity/`. To run the Rust tests without .NET, set `PALCALC_SKIP_CSHARP_PARITY=1` (CI never skips them).
+
+To also compare real saves with the C# reader, point `PALCALC_TEST_SAVES` at a folder of them (every `.sav` file under it is checked; saves stay on your computer and are never committed):
+
+```fish
+PALCALC_TEST_SAVES=~/Games/PalCalc-test/saves cargo test --release -p palcalc-save
+```
 
 ```fish
 cd ~/Documents/Projects/palcalc/rust
@@ -68,6 +76,9 @@ What the trial found:
 
 ## Licenses
 
+The code in this workspace is MIT, except `crates/palcalc-ooz`, which is **GPL-3.0-or-later** because it's translated from ooz. So the Rusty PalCalc download, which includes it, is covered by the GPL-3.0 as a whole: each release must offer its source (this repository at the release's tag) and carry the GPL text. That's the same deal the C# download already has for `libooz`; there the library is a separate file, here it's built in. The MIT code stays MIT on its own.
+
+- **Save files** (`palcalc-save`) use `flate2` with `miniz_oxide`, `adler2`, `simd-adler32`, `crc32fast`, and `cfg-if` for zlib, all usable under the MIT License. They go in the Rusty PalCalc download's notices at step 6.
 - **Slint** is used under its Royalty-free License 2.0, which asks for the "Made with Slint" credit (the `AboutSlint` widget) in the app.
 - The solver ships these crates inside its library, all used under the MIT License: `serde`, `serde_core`, `serde_json`, `itoa`, `zmij`, `memchr`, `rayon`, `rayon-core`, `crossbeam-deque`, `crossbeam-epoch`, `crossbeam-utils`, `either`. They're listed in the Avalonia download's `THIRD-PARTY-NOTICES.txt`; when the solver gains a crate, add it there too. (`serde_derive`, `syn`, `quote`, `proc-macro2`, and `unicode-ident` run only while building.)
 
