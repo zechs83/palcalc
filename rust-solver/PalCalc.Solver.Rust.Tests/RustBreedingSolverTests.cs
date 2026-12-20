@@ -41,7 +41,9 @@ public sealed class RustBreedingSolverTests
             EquippedActiveSkills = [],
         };
 
-    private static BreedingSolverSettings Settings(IEnumerable<PalInstance> owned, int maxInputIrrelevantPassives = 2, bool trainPals = false) =>
+    private static BreedingSolverSettings Settings(
+        IEnumerable<PalInstance> owned, int maxInputIrrelevantPassives = 2, bool trainPals = false,
+        SpecialCakePolicy specialCakePolicy = SpecialCakePolicy.Never) =>
         new(
             db: DB,
             breedingDB: BreedingDB,
@@ -61,7 +63,7 @@ public sealed class RustBreedingSolverTests
             allowedSurgeryPassives: [],
             skipSurgeryPassivesDuringSearch: false,
             useGenderReversers: false,
-            specialCakePolicy: SpecialCakePolicy.Never,
+            specialCakePolicy: specialCakePolicy,
             trainPals: trainPals);
 
     /// <summary>Anubis that learns an attack after level 1, for attack tests.</summary>
@@ -96,6 +98,7 @@ public sealed class RustBreedingSolverTests
         yield return new PalSpecifier { Pal = anubis, RequiredPassives = [Passive("Legend")], OptionalPassives = [Passive("Swift")] };
         yield return new PalSpecifier { Pal = anubis, IV_HP = 70, IV_Defense = 90 };
         yield return new PalSpecifier { Pal = anubis, IV_Attack = 50 };
+        yield return new PalSpecifier { Pal = anubis, RequiredAttacks = [AnubisLaterAttack().Attack] };
         yield return new PalSpecifier { Pal = "Lamball".ToPal(DB), RequiredPassives = [Passive("Swift")] };
         yield return new PalSpecifier { Pal = "Jetragon".ToPal(DB) };
     }
@@ -105,12 +108,14 @@ public sealed class RustBreedingSolverTests
         new RustBreedingSolver().Solve(request, new SolverStateController()).RawJson;
 
     [TestMethod]
-    public void RequiredAttacksAreRefusedNotAnsweredDifferently()
+    public void PassiveCakesAreRefusedNotAnsweredDifferently()
     {
-        // Attacks come in a later phase; until then Rust says so instead of guessing.
-        var target = new PalSpecifier { Pal = "Anubis".ToPal(DB), RequiredAttacks = [AnubisLaterAttack().Attack] };
+        // Special Cakes for passives come in a later phase; until then Rust says so instead
+        // of guessing.
+        var target = new PalSpecifier { Pal = "Anubis".ToPal(DB), RequiredPassives = [Passive("Swift")] };
+        var settings = Settings(MixedSave(), specialCakePolicy: SpecialCakePolicy.AttacksAndPassives);
         var ex = Assert.ThrowsExactly<RustSolverException>(() =>
-            new RustBreedingSolver().Solve(new BreedingSolverRequest(target, Settings(MixedSave())), new SolverStateController()));
+            new RustBreedingSolver().Solve(new BreedingSolverRequest(target, settings), new SolverStateController()));
         StringAssert.Contains(ex.Message, "supported by the Rust solver yet");
     }
 

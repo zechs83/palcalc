@@ -24,13 +24,15 @@ public sealed class RustGameData : IDisposable
 
     private readonly List<Pal> palList;
     private readonly List<PassiveSkill> passiveList;
+    private readonly List<ActiveSkill> attackList;
 
-    private RustGameData(PalDB db, long handle, List<Pal> pals, List<PassiveSkill> passives, Dictionary<string, int> passiveIndex, Dictionary<string, int> attackIndex)
+    private RustGameData(PalDB db, long handle, List<Pal> pals, List<PassiveSkill> passives, List<ActiveSkill> attacks, Dictionary<string, int> passiveIndex, Dictionary<string, int> attackIndex)
     {
         DB = db;
         this.handle = handle;
         palList = pals;
         passiveList = passives;
+        attackList = attacks;
         palIndex = pals.Select((pal, i) => (pal, i)).ToDictionary(x => x.pal, x => x.i);
         this.passiveIndex = passiveIndex;
         this.attackIndex = attackIndex;
@@ -236,7 +238,7 @@ public sealed class RustGameData : IDisposable
 
         using var doc = JsonDocument.Parse(reply.Json!);
         var handle = doc.RootElement.GetProperty("handle").GetUInt64();
-        return new RustGameData(db, (long)handle, pals, passives, passiveIndex, attackIndex);
+        return new RustGameData(db, (long)handle, pals, passives, attacks, passiveIndex, attackIndex);
     }
 
     private static void WriteWeights(Utf8JsonWriter json, string name, Dictionary<int, int> weights)
@@ -261,6 +263,8 @@ public sealed class RustGameData : IDisposable
     internal Pal PalAt(int index) => palList[index];
 
     internal PassiveSkill PassiveAt(int index) => passiveList[index];
+
+    internal ActiveSkill AttackAt(int index) => attackList[index];
 
     /// <summary>Null for a passive the game data doesn't list (e.g. from a newer game version).</summary>
     internal int? IndexOf(PassiveSkill passive) =>
