@@ -62,7 +62,8 @@ pub struct Settings {
     pub max_bred_irrelevant_passives: i32,
     /// Paths slower than this are dropped (.NET ticks).
     pub max_effort_ticks: i64,
-    /// 0 means every core.
+    /// Worker threads; 0 or less means every core, and more than the cores is capped.
+    /// The results are the same whatever the number.
     pub max_threads: i32,
     pub max_surgery_cost: i32,
     pub surgery_passives: Vec<u32>,

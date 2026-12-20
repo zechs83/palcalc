@@ -548,7 +548,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn same_search_same_results() {
+    fn same_search_same_results_on_any_thread_count() {
         let handle = game_data::store(GameData::from_json(&sample_json()).unwrap());
         let owned_pals = format!(
             "[{},{},{},{}]",
@@ -563,9 +563,16 @@ pub(crate) mod tests {
         req.settings.allowed_wild_pals = vec![1, 2];
         let first = solve(&req, &ScriptedHost::new(vec![Control::Run])).unwrap();
         let second = solve(&req, &ScriptedHost::new(vec![Control::Run])).unwrap();
-        game_data::remove(handle);
         assert!(!first.results.is_empty());
         assert_eq!(first.results, second.results);
+        // Any number of threads gives the same list. (The bridge tests check this on
+        // real game data.)
+        for threads in [1, 2, 3, 0] {
+            req.settings.max_threads = threads;
+            let other = solve(&req, &ScriptedHost::new(vec![Control::Run])).unwrap();
+            assert_eq!(first.results, other.results, "{threads} threads");
+        }
+        game_data::remove(handle);
     }
 
     #[test]
