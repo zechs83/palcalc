@@ -43,7 +43,7 @@ public sealed class RustBreedingSolverTests
 
     private static BreedingSolverSettings Settings(
         IEnumerable<PalInstance> owned, int maxInputIrrelevantPassives = 2, bool trainPals = false,
-        SpecialCakePolicy specialCakePolicy = SpecialCakePolicy.Never) =>
+        SpecialCakePolicy specialCakePolicy = SpecialCakePolicy.Never, bool useGenderReversers = false) =>
         new(
             db: DB,
             breedingDB: BreedingDB,
@@ -62,7 +62,7 @@ public sealed class RustBreedingSolverTests
             maxSurgeryCost: 0,
             allowedSurgeryPassives: [],
             skipSurgeryPassivesDuringSearch: false,
-            useGenderReversers: false,
+            useGenderReversers: useGenderReversers,
             specialCakePolicy: specialCakePolicy,
             trainPals: trainPals);
 
@@ -108,12 +108,11 @@ public sealed class RustBreedingSolverTests
         new RustBreedingSolver().Solve(request, new SolverStateController()).RawJson;
 
     [TestMethod]
-    public void PassiveCakesAreRefusedNotAnsweredDifferently()
+    public void GenderReversersAreRefusedNotAnsweredDifferently()
     {
-        // Special Cakes for passives come in a later phase; until then Rust says so instead
-        // of guessing.
-        var target = new PalSpecifier { Pal = "Anubis".ToPal(DB), RequiredPassives = [Passive("Swift")] };
-        var settings = Settings(MixedSave(), specialCakePolicy: SpecialCakePolicy.AttacksAndPassives);
+        // Gender Reversers come in a later phase; until then Rust says so instead of guessing.
+        var target = new PalSpecifier { Pal = "Anubis".ToPal(DB), RequiredGender = PalGender.FEMALE };
+        var settings = Settings(MixedSave(), useGenderReversers: true);
         var ex = Assert.ThrowsExactly<RustSolverException>(() =>
             new RustBreedingSolver().Solve(new BreedingSolverRequest(target, settings), new SolverStateController()));
         StringAssert.Contains(ex.Message, "supported by the Rust solver yet");

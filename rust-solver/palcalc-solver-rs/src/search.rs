@@ -1,8 +1,8 @@
 //! The breeding search: C# `SolverRun`, `SearchFrontier`, `CandidateExpander`,
 //! `CandidatePreFilter`, `DefaultCandidateSelectionPolicy`, `ResultAccumulator`, and
-//! `ResultPostProcessor.Finalize`, with required attacks and Special Cakes for attacks
-//! (the end of such a search is in `search/finalize.rs`), but not Special Cakes for
-//! passives, surgery, or Gender Reversers (those return "not supported yet").
+//! `ResultPostProcessor.Finalize`, with required attacks and Special Cakes (the end of
+//! such a search is in `search/finalize.rs`), but not surgery or Gender Reversers (those
+//! return "not supported yet").
 //!
 //! The search keeps a *frontier*: for each kind of Pal (species, gender, wanted passives,
 //! wanted IVs) the best few ways found so far to get one. Each step breeds every new pair
@@ -465,10 +465,6 @@ pub fn unsupported(request: &SolveRequest, data: &GameData) -> Option<&'static s
         .chain(&target.optional_passives)
         .copied()
         .collect();
-    if settings.special_cake_policy == SpecialCakePolicy::AttacksAndPassives && !desired.is_empty()
-    {
-        return Some("Special Cakes for passives aren't supported by the Rust solver yet.");
-    }
     if settings.use_gender_reversers {
         return Some("Gender Reversers aren't supported by the Rust solver yet.");
     }
@@ -512,8 +508,11 @@ pub struct Search<'a> {
     /// The Special Cake setting in effect: "attacks and passives" acts as "attacks only"
     /// when no passives are wanted (C# `WithAttackOnlyCakes`).
     pub cake_policy: SpecialCakePolicy,
+    /// Whether the fewest-cakes options are kept next to the fastest ones: with required
+    /// attacks or with Special Cakes for passives (C# `PreservesAttackAndCakeOptions`).
+    pub preserve: bool,
     /// Children made this step that meet the target, gendered as the target asks
-    /// (C# `CandidatePreFilter.TerminalCandidates`). Only with required attacks.
+    /// (C# `CandidatePreFilter.TerminalCandidates`). Only when `preserve` is on.
     terminals: Vec<NodeId>,
 }
 
@@ -673,7 +672,7 @@ impl<'a> Search<'a> {
                 optional.push(p);
             }
         }
-        Search {
+        let mut search = Search {
             request,
             data,
             mechanics: data.mechanics(),
@@ -695,8 +694,12 @@ impl<'a> Search<'a> {
                 }
                 policy => policy,
             },
+            preserve: false,
             terminals: Vec::new(),
-        }
+        };
+        search.preserve =
+            search.attacks.active() || search.cake_policy == SpecialCakePolicy::AttacksAndPassives;
+        search
     }
 
     pub fn node(&self, id: NodeId) -> &Node {
@@ -1199,7 +1202,7 @@ impl<'a> Search<'a> {
                         match piece {
                             Ok(kept) => {
                                 for k in kept {
-                                    if !self.attacks.active() {
+                                    if !self.preserve {
                                         if filter.admit(k.key, k.draft.effort) {
                                             new_candidates.push(self.bred_node(&k.draft));
                                             outdated.push(false);
@@ -1228,7 +1231,7 @@ impl<'a> Search<'a> {
                                     dropped.clear();
                                     let kept_here = costs
                                         .entry(k.key)
-                                        .or_insert_with(|| CostFrontier::new(true))
+                                        .or_insert_with(|| CostFrontier::new(self.attacks.active()))
                                         .try_add(
                                             index,
                                             k.draft.attacks.masks,
@@ -1331,7 +1334,7 @@ impl<'a> Search<'a> {
         let mut local = PreFilter::default();
         let mut local_costs: HashMap<GroupKey, CostFrontier<()>> = HashMap::new();
         let mut kept = Vec::new();
-        let by_cost = self.attacks.active();
+        let by_cost = self.preserve;
         for &(a, b) in pairs {
             drafts.clear();
             self.expand_pair(step, a, b, &mut drafts)?;
@@ -1349,13 +1352,13 @@ impl<'a> Search<'a> {
                         // of its attack sets: one thread would drop it too.
                         local_costs
                             .entry(key.clone())
-                            .or_insert_with(|| CostFrontier::new(true))
+                            .or_insert_with(|| CostFrontier::new(self.attacks.active()))
                             .try_add((), d.attacks.masks, d.cost(), &mut Vec::new())
                     } else {
                         local.admit(key.clone(), d.effort)
                     };
                 }
-                // With required attacks, C# keeps every child that meets the target as a
+                // While keeping cake options, C# keeps every child that meets the target as a
                 // result, even one it doesn't keep searching from.
                 let terminal = by_cost && terminal;
                 if candidate || terminal {
@@ -1390,8 +1393,8 @@ impl<'a> Search<'a> {
                     Ordering::Less => covered,
                     Ordering::Equal => {
                         let (dmin, imin) = (iv_total(&d.ivs, false), iv_total(&inc.ivs, false));
-                        let better = dmin > imin
-                            || (self.attacks.active() && dmin == imin && d.levels < inc.levels);
+                        let better =
+                            dmin > imin || (self.preserve && dmin == imin && d.levels < inc.levels);
                         !better && covered
                     }
                 },
@@ -1556,9 +1559,12 @@ impl<'a> Search<'a> {
                     build(wanted, count, Method::Ordinary, probability);
                 }
 
-                // With required attacks and cakes allowed, a Special Cake is also tried.
-                // It forces four inherited passives, so it has its own passive odds.
-                if self.attacks.active() && self.cake_policy != SpecialCakePolicy::Never {
+                // With cakes for passives, or required attacks and cakes allowed, a Special
+                // Cake is also tried. It forces four inherited passives, so it has its own
+                // passive odds.
+                if self.cake_policy == SpecialCakePolicy::AttacksAndPassives
+                    || (self.attacks.active() && self.cake_policy != SpecialCakePolicy::Never)
+                {
                     let probability = probabilities::passives_for_override(
                         self.mechanics,
                         parent_passives.len(),
@@ -1764,10 +1770,10 @@ impl<'a> Search<'a> {
             return ids;
         }
         let mut providers = prune::select_retained(self, &ids);
-        if !self.attacks.active() {
+        if !self.preserve {
             return providers;
         }
-        let mut costs = CostFrontier::new(true);
+        let mut costs = CostFrontier::new(self.attacks.active());
         for &id in &ids {
             let n = self.arena.get(id);
             let cost = Cost {
@@ -1825,6 +1831,9 @@ impl<'a> Search<'a> {
         }
         if self.attacks.active() {
             return self.finalize_with_attacks(candidates);
+        }
+        if self.cake_policy == SpecialCakePolicy::AttacksAndPassives {
+            return Ok(self.finalize_with_passive_cakes(candidates));
         }
 
         let mut groups: Vec<(Ticks, Vec<NodeId>)> = Vec::new();

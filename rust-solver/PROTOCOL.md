@@ -176,7 +176,9 @@ Rust matches C# to the bit: `f32` math in the same order as C#, LINQ float sums 
 
 With required attacks (`attacks.rs`), each Pal also tracks which sets of them it could pass on, with or without Special Cakes, and for each kind of Pal the fastest and the fewest-cakes options are kept. At the end (`search/finalize.rs`) each path gets its actual loadouts, its egg count and time with the attack odds, and its cake count; slower paths that need fewer cakes are kept next to the fastest. "Special Cakes for attacks and passives" with no wanted passives works like cakes for attacks only, as in C#.
 
-Not supported yet, so refused with an error saying so: Special Cakes for passives (with wanted passives), surgery (any wanted passive allowed for surgery), and Gender Reversers.
+With Special Cakes for passives ("attacks and passives" with wanted passives), every pair also tries a Special Cake child, which inherits four passives and so has its own passive odds, and the fastest and fewest-cakes options are kept as with required attacks. At the end, paths alike in everything but time and cakes are trimmed to their best tradeoffs before the final selection.
+
+Not supported yet, so refused with an error saying so: surgery (any wanted passive allowed for surgery) and Gender Reversers.
 
 Where C# breaks a tie by hash code (which changes each time a program starts), Rust uses the order Pals were created in, so the same search always gives the same list. Work is split into chunks as if on a 16-core machine, whatever the real machine, for the same reason.
 
