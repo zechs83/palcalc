@@ -152,7 +152,7 @@ public static partial class RustSolverLibrary
     }
 
     /// <summary>
-    /// Raw imports. Names match the <c>pcs_*</c> functions in palcalc-solver-rs/src/lib.rs.
+    /// Raw imports. Names match the <c>pcs_*</c> functions in crates/palcalc-solver/src/lib.rs.
     /// .NET finds <c>palcalc_solver</c> as libpalcalc_solver.so or palcalc_solver.dll beside the app.
     /// </summary>
     private static partial class Native

@@ -1,0 +1,35 @@
+# A small Slint app that tries the pieces the real PalCalc screens need (dark theme, a
+# searchable Pal dropdown, a zoomable breeding tree with portraits, one-file builds)
+# before the GUI is built for real. See README.md. Not shipped to players.
+[package]
+name = "slint-trial"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# No Qt backend: winit opens the window and femtovg (OpenGL) draws it. The software
+# renderer draws screenshots and the headless tests; systemfonts lets it draw text.
+slint = { version = "1.19.1", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "backend-winit",
+    "renderer-femtovg",
+    "renderer-software",
+    "software-renderer-systemfonts",
+    "accessibility",
+] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[build-dependencies]
+slint-build = "1.19.1"
+
+# Fonts are found through fontconfig. Loading it at runtime (like winit does for X11 and
+# Wayland) means building needs no fontconfig development package. Slint doesn't offer this
+# switch itself, so it's turned on in fontique, Slint's font finder; keep the version in step
+# with the one Slint uses (`cargo tree -i fontique`).
+[target.'cfg(target_os = "linux")'.dependencies]
+fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }

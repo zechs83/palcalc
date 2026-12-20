@@ -94,7 +94,7 @@ PalCalc's save support is based on [palworld-save-tools by cheahjs](https://gith
 
 ## For contributors
 
-The Avalonia app targets .NET 11 on x64. The engine libraries target .NET 9 and build on Linux. Building the app also builds the Rust solver, so you need Rust too (`sudo pacman -S rustup`, then `rustup default stable`); see [rust-solver](./rust-solver/README.md). <!-- RUST-SOLVER -->
+The Avalonia app targets .NET 11 on x64. The engine libraries target .NET 9 and build on Linux. Building the app also builds the Rust solver, so you need Rust too (`sudo pacman -S rustup`, then `rustup default stable`); see [rust](./rust/README.md). <!-- RUST-SOLVER -->
 
 ```fish
 dotnet build PalCalc.UI.Avalonia/PalCalc.UI.Avalonia.csproj -warnaserror
@@ -117,7 +117,7 @@ The main projects:
 - [`PalCalc.Model`](./PalCalc.Model/) contains game data and shared domain models
 - [`PalCalc.SaveReader`](./PalCalc.SaveReader/) reads Palworld save files
 - [`PalCalc.Solver`](./PalCalc.Solver/) calculates and compares breeding paths
-- [`rust-solver`](./rust-solver/) is the same solver ported to Rust: several times faster, and the app's default <!-- RUST-SOLVER -->
+- [`rust`](./rust/) is the Rust version of PalCalc, being built one section at a time. Its solver is already the app's default: several times faster than the C# one
 - [`PalCalc.UI.Avalonia`](./PalCalc.UI.Avalonia/) is this app
 - [`PalCalc.UI`](./PalCalc.UI/) is the original Windows WPF app. It is kept unchanged so game-data updates from the original project stay easy to bring in.
 

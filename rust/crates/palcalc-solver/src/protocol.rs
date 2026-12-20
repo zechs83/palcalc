@@ -1,4 +1,4 @@
-//! The JSON shapes C# and Rust exchange for one search. `rust-solver/PROTOCOL.md`
+//! The JSON shapes C# and Rust exchange for one search. `rust/bridge/PROTOCOL.md`
 //! describes them for humans; the C# side is `PalCalc.Solver.Rust/SolveRequestWriter.cs`
 //! and `RustResultReader.cs`. Unknown fields are rejected so the two sides can't drift
 //! apart silently.

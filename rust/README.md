@@ -1,0 +1,101 @@
+# PalCalc in Rust
+
+PalCalc Avalonia Edition is moving to Rust one section at a time, GUI last. Each section becomes a crate in this Cargo workspace and is checked against the C# version before anything switches over. The original PalCalc is by Tyler Camp (MIT License); game data still comes from upstream's `PalCalc.Model/db.json` and `breeding.json`, so Palworld updates keep arriving by syncing from upstream.
+
+## Plan
+
+| # | Section | Status |
+|---|---|---|
+| 0 | Cargo workspace + Slint trial app | **Done** (this layout, `prototypes/slint-trial`) |
+| 1 | Game data (`PalCalc.Model`): read `db.json`/`breeding.json` directly | Next |
+| 2 | Save reader (`PalCalc.SaveReader`): first look for a pure-Rust Oodle/Kraken decoder, then the save parser | |
+| 3 | Solver cleanup: a Rust-native API and the path text the screens show | |
+| 4 | App logic without screens: settings, Target Pals, presets (same `data/*.json` files), log, self-check | |
+| 5 | GUI in Slint, tab by tab | |
+| 6 | Switch over: Rust downloads, v2.0.0, then remove the C# Avalonia app and this bridge | |
+
+Until step 6 the app players download is still the C# Avalonia app, which already uses the Rust solver through the C# bridge (`bridge/`).
+
+## What's here
+
+| Folder | What it is |
+|---|---|
+| `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml` | The workspace: its members, locked crate versions, and the pinned Rust version (installs itself on first use). Everything builds into `target/`. |
+| `crates/palcalc-solver/` | The breeding solver. Builds `libpalcalc_solver.so` (Linux) or `palcalc_solver.dll` (Windows) for the C# app, and a Rust library for the Rust app. |
+| `prototypes/slint-trial/` | A small Slint app that tries what the real screens need: dark theme, a searchable Pal dropdown, a zoomable breeding tree with portraits, one-file builds. Not shipped. |
+| `bridge/PalCalc.Solver.Rust/` | The C# bridge. `RustBreedingSolver` is used like the C# `BreedingSolver`. `dotnet build` runs `cargo build` for you. |
+| `bridge/PalCalc.Solver.Rust.Tests/` | Tests: the Rust solver's answers against the C# solver's (whole searches and single formulas), plus progress, Pause, Cancel, and errors. |
+| `bridge/PROTOCOL.md` | The JSON formats and C functions the bridge uses. |
+| `packaging/` | `build-library.sh` builds the solver library for a download (`linux` or `windows`); `check-library.sh` checks it will load on users' machines. |
+
+CI: `.github/workflows/rust.yml` runs format, lint, and tests for the whole workspace and the bridge on Linux and Windows, builds and checks both solver libraries, and builds the Slint trial for both systems (download it from the run's Summary page).
+
+## Build and test (fish)
+
+You need Rust (`sudo pacman -S rustup`, then `rustup default stable`).
+
+```fish
+cd ~/Documents/Projects/palcalc/rust
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+
+cd ~/Documents/Projects/palcalc
+dotnet test rust/bridge/PalCalc.Solver.Rust.Tests/PalCalc.Solver.Rust.Tests.csproj -warnaserror
+```
+
+## The Slint trial
+
+```fish
+cd ~/Documents/Projects/palcalc/rust
+cargo run --release -p slint-trial
+```
+
+- **Searchable dropdown:** click the box, type part of a name, press Enter or click a Pal.
+- **Breeding tree:** a sample layout (not a real path). The mouse wheel zooms around the cursor, dragging pans, Fit shows the whole tree.
+- **About:** the "Made with Slint" credit the real app will carry.
+
+`cargo run --release -p slint-trial -- --screenshot <folder>` draws each tab into PNG files without opening a window. The trial's tests (`tests/headless.rs`) drive the real screens the same way, with clicks, typing, the wheel, and dragging, so screen behavior is tested in CI.
+
+What the trial found:
+- The tree pans with its own drag handling. Slint's built-in scroll area keeps gliding after the mouse is let go, and a small wobble just before letting go could fling the tree hundreds of pixels.
+- Fonts are found through fontconfig, which is loaded at runtime (`fontique`'s `fontconfig-dlopen`), so building needs no system packages and the Linux file needs only the C library and GCC's runtime (`libc`, `libm`, `libgcc_s`). A Linux file built on Ubuntu 22.04 runs on glibc 2.35 and newer.
+- The release file is about 27 MB with all 302 portraits packed in.
+
+## Licenses
+
+- **Slint** is used under its Royalty-free License 2.0, which asks for the "Made with Slint" credit (the `AboutSlint` widget) in the app.
+- The solver ships these crates inside its library, all used under the MIT License: `serde`, `serde_core`, `serde_json`, `itoa`, `zmij`, `memchr`, `rayon`, `rayon-core`, `crossbeam-deque`, `crossbeam-epoch`, `crossbeam-utils`, `either`. They're listed in the Avalonia download's `THIRD-PARTY-NOTICES.txt`; when the solver gains a crate, add it there too. (`serde_derive`, `syn`, `quote`, `proc-macro2`, and `unicode-ident` run only while building.)
+
+## How the C# app talks to the Rust solver
+
+See [bridge/PROTOCOL.md](bridge/PROTOCOL.md). In short:
+
+- Rust exports plain C functions named `pcs_*` (see `crates/palcalc-solver/src/lib.rs`).
+- Game data (Pals, passives, attacks, breeding table) is sent once and kept in Rust under a handle.
+- Each search is one JSON request. Progress and Pause/Cancel go through two callbacks.
+- Replies are JSON: `{"ok":true,"value":...}` or `{"ok":false,"error":"..."}`. A Rust panic becomes an error message instead of a crash.
+
+In the app, the **Solver** setting (Solve tab and Breeding Dashboard & Tree) picks Rust (the default) or C#. If the Rust library can't be loaded, or a search fails in it, that search runs in C# and the outcome says so; the details go to `data/log.txt`. `--self-check` runs a tiny search in both. The single-file download packs the library inside (`BundleRustSolver` in the app's `.csproj`); each release builds it with `packaging/build-library.sh`.
+
+## Removing the C# bridge (step 6)
+
+Every line outside `rust/` that exists only for the bridge carries a `RUST-SOLVER` comment:
+
+```fish
+grep -rn RUST-SOLVER ~/Documents/Projects/palcalc --exclude-dir=bin --exclude-dir=obj --exclude-dir=target
+```
+
+They are:
+- `PalCalc.Solver/PalCalc.Solver.csproj`: one line that lets the bridge tests reach the C# solver's internal formulas.
+- `PalCalc.UI.Avalonia/PalCalc.UI.Avalonia.csproj`: the reference to `PalCalc.Solver.Rust` and the `BundleRustSolver` step.
+- `PalCalc.UI.Avalonia/Services/RustSolverEngine.cs` and `PalCalc.UI.Avalonia.Tests/SolverChoiceTests.cs`: whole files.
+- The Solver setting: `SolverSettingsViewModel.cs`, `PortableSettings.cs`, `RememberedSettings.cs`, `MainWindowViewModel.cs` (reset), `HelpText.cs`, and the dropdowns in `SolverResultsView.axaml` and `BreedingTreeView.axaml`.
+- `App.axaml.cs`: the `engine:` argument.
+- The outcome notice: `BreedingSolverEngine.cs` (`Notice`) and `SolverResultsViewModel.cs` (`AppendNotice`).
+- `README.md`: the Rust notes in "For contributors".
+- `packaging/build-local.sh` and `.github/workflows/avalonia-release.yml`: the marked library steps and the `rust-solver` job.
+- `PalCalc.UI.Avalonia/Licenses/THIRD-PARTY-NOTICES.txt`: the "Rust solver" section (no marker, since the app shows this file).
+- `SelfCheck.cs` (`CheckRustSolver`), plus the marked lines in `SelfCheckTests.cs`, `PortableSettingsTests.cs`, and `SolverResultsViewModelTests.cs`.
+
+At step 6 most of these go away with the C# Avalonia app itself.

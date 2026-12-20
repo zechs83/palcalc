@@ -412,7 +412,7 @@
                                         <TextBox Grid.Row="4" Grid.Column="2" Classes="toolbarBox"
                                                  Text="{Binding Settings.MaxEffortDaysText, Mode=TwoWay}"
                                                  AutomationProperties.Name="Max Days"/>
-                                        <!-- RUST-SOLVER: the Solver choice. Remove with rust-solver/. -->
+                                        <!-- RUST-SOLVER: the Solver choice. Remove with the C# bridge (see rust/README.md). -->
                                         <TextBlock Grid.Row="6" Classes="toolbarLabel" Text="Solver"
                                                    ToolTip.Tip="{x:Static svc:HelpText.SolverChoice}"/>
                                         <ComboBox Grid.Row="6" Grid.Column="2" MinWidth="120"

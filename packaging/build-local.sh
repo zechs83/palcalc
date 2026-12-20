@@ -7,7 +7,7 @@
 # Both are self-contained (no .NET install needed). The Windows file is cross-built
 # here, so this works from Linux. The release workflow runs this same script.
 #
-# RUST-SOLVER: both files carry the Rust solver library (rust-solver/packaging/). With
+# RUST-SOLVER: both files carry the Rust solver library (rust/packaging/). With
 # RUST_SOLVER_LIBS set to a folder holding libpalcalc_solver.so and palcalc_solver.dll (the
 # release workflow builds them on Ubuntu 22.04 and with MinGW), those are used and required.
 # Without it, this builds them here; if the Windows one can't be built (no MinGW-w64:
@@ -27,15 +27,15 @@ name="PalCalc-Avalonia-Edition-v$version"
 rm -rf "$dist" "$work"
 mkdir -p "$dist"
 
-# RUST-SOLVER: find or build the Rust solver library for each download. Remove with rust-solver/.
+# RUST-SOLVER: find or build the Rust solver library for each download. Remove with the C# bridge (see rust/README.md).
 rust_libs="${RUST_SOLVER_LIBS:-}"
 rust_required=true
 if [[ -z "$rust_libs" ]]; then
-    rust_libs="$work/rust-solver"
+    rust_libs="$work/rust-libs"
     echo "== Building the Rust solver library =="
-    bash "$root/rust-solver/packaging/build-library.sh" linux "$rust_libs"
+    bash "$root/rust/packaging/build-library.sh" linux "$rust_libs"
     if command -v x86_64-w64-mingw32-gcc >/dev/null; then
-        bash "$root/rust-solver/packaging/build-library.sh" windows "$rust_libs"
+        bash "$root/rust/packaging/build-library.sh" windows "$rust_libs"
     else
         rust_required=false
         echo "NOTE: MinGW-w64 isn't installed, so the Windows file will use the C# solver."

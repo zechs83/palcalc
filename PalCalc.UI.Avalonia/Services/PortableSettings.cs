@@ -75,7 +75,7 @@ public sealed class SolverSettingsState
 
     public bool? AllowSpecialCakesForPassives { get; set; }
 
-    // RUST-SOLVER: "Rust" or "CSharp"; missing or anything else means Rust. Remove with rust-solver/.
+    // RUST-SOLVER: "Rust" or "CSharp"; missing or anything else means Rust. Remove with the C# bridge (see rust/README.md).
     public string? Solver { get; set; }
 }
 
