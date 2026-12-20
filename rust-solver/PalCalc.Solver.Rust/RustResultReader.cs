@@ -19,9 +19,8 @@ internal static class RustResultReader
         var root = doc.RootElement;
         var target = request.Target;
 
-        var results = new List<IPalReference>();
-        foreach (var node in root.GetProperty("results").EnumerateArray())
-            results.Add(ReadNode(node, target, request.Settings, data));
+        var nodes = ReadNodes(root, target, request.Settings, data);
+        var results = root.GetProperty("results").EnumerateArray().Select(i => nodes[i.GetInt32()]).ToList();
 
         return new RustSolverResult
         {
@@ -31,7 +30,25 @@ internal static class RustResultReader
         };
     }
 
-    internal static IPalReference ReadNode(JsonElement node, PalSpecifier target, BreedingSolverSettings settings, RustGameData data)
+    /// <summary>
+    /// Every Pal of the reply's <c>nodes</c> list, in order. Parents come before their
+    /// children, so each Pal is built once and shared by every path that uses it, as in
+    /// the C# solver.
+    /// </summary>
+    internal static List<IPalReference> ReadNodes(JsonElement root, PalSpecifier target, BreedingSolverSettings settings, RustGameData data)
+    {
+        var nodes = new List<IPalReference>();
+        foreach (var node in root.GetProperty("nodes").EnumerateArray())
+            nodes.Add(ReadNode(node, nodes, target, settings, data));
+        return nodes;
+    }
+
+    /// <summary>A Pal with no parents (owned, a pair, or wild).</summary>
+    internal static IPalReference ReadNode(JsonElement node, PalSpecifier target, BreedingSolverSettings settings, RustGameData data) =>
+        ReadNode(node, [], target, settings, data);
+
+    /// <param name="built">The Pals before this one in the node list; a bred Pal's parents are among them.</param>
+    private static IPalReference ReadNode(JsonElement node, IReadOnlyList<IPalReference> built, PalSpecifier target, BreedingSolverSettings settings, RustGameData data)
     {
         var kind = node.GetProperty("kind").GetString();
         IPalReference reference = kind switch
@@ -41,7 +58,7 @@ internal static class RustResultReader
                 ReadOwned(node.GetProperty("male"), target, settings),
                 ReadOwned(node.GetProperty("female"), target, settings)),
             "wild" => ReadWild(node, settings, data),
-            "bred" => ReadBred(node, target, settings, data),
+            "bred" => ReadBred(node, built, settings, data),
             _ => throw new RustSolverException($"The Rust solver sent a result of an unknown kind '{kind}'."),
         };
 
@@ -64,10 +81,17 @@ internal static class RustResultReader
     /// attack loadouts (<c>inheritance</c>), as C#'s AttackResultMaterializer builds it:
     /// its own gender and exact egg count at once.
     /// </summary>
-    private static BredPalReference ReadBred(JsonElement node, PalSpecifier target, BreedingSolverSettings settings, RustGameData data)
+    private static BredPalReference ReadBred(JsonElement node, IReadOnlyList<IPalReference> built, BreedingSolverSettings settings, RustGameData data)
     {
-        var parent1 = ReadNode(node.GetProperty("parent1"), target, settings, data);
-        var parent2 = ReadNode(node.GetProperty("parent2"), target, settings, data);
+        IPalReference Parent(string name)
+        {
+            var index = node.GetProperty(name).GetInt32();
+            return index >= 0 && index < built.Count
+                ? built[index]
+                : throw new RustSolverException($"The Rust solver sent a Pal whose parent (#{index}) isn't listed before it.");
+        }
+        var parent1 = Parent("parent1");
+        var parent2 = Parent("parent2");
         var method = node.GetProperty("method").GetString() switch
         {
             "ordinary" => BreedingMethod.Ordinary,

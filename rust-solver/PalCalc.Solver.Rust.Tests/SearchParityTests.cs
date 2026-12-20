@@ -240,9 +240,7 @@ public sealed class SearchParityTests
                 withCakes++;
 
             // 2. Every result is real.
-            using var doc = JsonDocument.Parse(rust.RawJson);
-            var nodes = doc.RootElement.GetProperty("results").EnumerateArray().ToList();
-            for (var i = 0; i < nodes.Count; i++)
+            for (var i = 0; i < rust.Results.Count; i++)
             {
                 var result = rust.Results[i];
                 if (!target.IsSatisfiedBy(result))
@@ -252,8 +250,8 @@ public sealed class SearchParityTests
                 var overTime = result.BreedingEffort > settings.MaxEffort && target.RequiredGender == PalGender.WILDCARD;
                 if (overTime || result.NumTotalWildPals > settings.MaxWildPals || result.NumTotalBreedingSteps > settings.MaxBreedingSteps)
                     problems.Add($"Scenario {s}: Rust result {i} breaks a limit: {result.BreedingEffort} (max {settings.MaxEffort}), {result.NumTotalWildPals} wild (max {settings.MaxWildPals}), {result.NumTotalBreedingSteps} steps (max {settings.MaxBreedingSteps}).");
-                bredChecked += CheckBredTimes(nodes[i], target, settings, $"Scenario {s} result {i}", problems);
             }
+            bredChecked += CheckBredPals(rust.RawJson, target, settings, $"Scenario {s}", problems);
 
             if (problems.Count >= 10)
                 break;
@@ -289,14 +287,32 @@ public sealed class SearchParityTests
     }
 
     /// <summary>
-    /// For each bred Pal in the tree: C#, rebuilding it from Rust's odds and egg count,
-    /// works out exactly the time Rust reported. Returns how many were checked.
+    /// For each bred Pal in Rust's node list: C#, rebuilding it from Rust's odds and egg
+    /// count, works out exactly the time and cakes Rust reported. Also checks each Pal is
+    /// sent only once. Returns how many bred Pals were checked.
     /// </summary>
-    private static int CheckBredTimes(JsonElement node, PalSpecifier target, BreedingSolverSettings settings, string where, List<string> problems)
+    private static int CheckBredPals(string json, PalSpecifier target, BreedingSolverSettings settings, string scenario, List<string> problems)
     {
-        if (node.GetProperty("kind").GetString() != "bred")
-            return 0;
-        var rebuilt = RustResultReader.ReadNode(node, target, settings, Data);
+        using var doc = JsonDocument.Parse(json);
+        var nodes = doc.RootElement.GetProperty("nodes").EnumerateArray().ToList();
+        var rebuilt = RustResultReader.ReadNodes(doc.RootElement, target, settings, Data);
+        var distinct = nodes.Select(n => n.GetRawText()).Distinct().Count();
+        if (distinct != nodes.Count)
+            problems.Add($"{scenario}: {nodes.Count - distinct} Pals were sent more than once.");
+        var checkedCount = 0;
+        for (var i = 0; i < nodes.Count; i++)
+        {
+            if (nodes[i].GetProperty("kind").GetString() == "bred")
+            {
+                CheckBredPal(nodes[i], rebuilt[i], settings, $"{scenario} node {i}", problems);
+                checkedCount++;
+            }
+        }
+        return checkedCount;
+    }
+
+    private static void CheckBredPal(JsonElement node, IPalReference rebuilt, BreedingSolverSettings settings, string where, List<string> problems)
+    {
         var rustTicks = node.GetProperty("effortTicks").GetInt64();
         if (rebuilt.BreedingEffort.Ticks != rustTicks)
             problems.Add($"{where}: {rebuilt} takes {rebuilt.BreedingEffort} in C#, {TimeSpan.FromTicks(rustTicks)} in Rust.");
@@ -327,8 +343,5 @@ public sealed class SearchParityTests
                     problems.Add($"{where}: {parent} equips {string.Join(", ", loadout)} but knows {string.Join(", ", known)}.");
             }
         }
-        return 1
-            + CheckBredTimes(node.GetProperty("parent1"), target, settings, where, problems)
-            + CheckBredTimes(node.GetProperty("parent2"), target, settings, where, problems);
     }
 }
