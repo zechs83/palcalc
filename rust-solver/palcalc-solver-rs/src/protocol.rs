@@ -5,6 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::attacks::{Method, Mode};
+
 use crate::candidates::{AttackProfile, Candidate, IvValue, OwnedCandidate, Training};
 use crate::ticks::Ticks;
 
@@ -192,11 +194,45 @@ pub enum ResultNode {
         ivs: [[i32; 3]; 3],
         passives_probability: f32,
         ivs_probability: f32,
-        /// Eggs needed for either gender; C# adjusts it for `gender`.
+        /// Eggs needed for either gender; C# adjusts it for `gender`. With
+        /// `inheritance`, the exact eggs for this gender, used as they are.
         avg_required_breedings: i32,
+        /// `"ordinary"` or `"specialCake"` (one cake per egg).
+        method: Method,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        attacks: Option<AttacksJson>,
+        /// The attack loadouts picked at the end of a search with required attacks.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        inheritance: Option<InheritanceJson>,
         /// Rust's total time for this Pal, so tests can check C# gets the same.
         effort_ticks: i64,
+        /// Rust's Special Cake count for the path with this gender (C#
+        /// `ExpectedSpecialCakes`), for the same check.
+        expected_cakes: i32,
     },
+}
+
+/// C# `MaterializedAttackInheritance`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InheritanceJson {
+    pub mode: Mode,
+    pub parent1_loadout: Vec<LoadoutSlot>,
+    pub parent2_loadout: Vec<LoadoutSlot>,
+    /// Wanted attacks the child inherits (attack indexes).
+    pub inherited: Vec<u32>,
+    /// Those plus the child's level-1 attacks.
+    pub child_learned: Vec<u32>,
+    pub attack_probability: f32,
+}
+
+/// One attack a parent equips: an attack index, `"any"` (any attack will do), or
+/// `"noop"` (one it knows that can't be passed on; C# picks it from the Pal).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub enum LoadoutSlot {
+    Attack(u32),
+    Marker(&'static str),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
