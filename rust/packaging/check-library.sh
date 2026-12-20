@@ -9,7 +9,7 @@
 #
 # Needs binutils, and for a .dll the MinGW binutils (x86_64-w64-mingw32-objdump) or a
 # plain objdump that reads Windows files.
-# Usage:  bash rust-solver/packaging/check-library.sh file.so|file.dll ...
+# Usage:  bash rust/packaging/check-library.sh file.so|file.dll ...
 set -euo pipefail
 
 max_glibc="2.35"

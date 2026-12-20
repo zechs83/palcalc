@@ -110,7 +110,7 @@ public sealed class RustSolverResult
 }
 
 /// <summary>
-/// Twin of <c>Status</c> in palcalc-solver-rs/src/solve.rs (<c>#[repr(C)]</c>):
+/// Twin of <c>Status</c> in crates/palcalc-solver/src/solve.rs (<c>#[repr(C)]</c>):
 /// same fields, same order, same sizes.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]

@@ -5,25 +5,25 @@
 #   windows -> <out>/palcalc_solver.dll     Cross-built with MinGW-w64 (x86_64-w64-mingw32-gcc).
 # The release workflow runs this; the app's BundleRustSolver step packs the result into the
 # single-file download (-p:RustSolverLibrary=<file>). The Rust version comes from
-# palcalc-solver-rs/rust-toolchain.toml and the crate versions from Cargo.lock.
+# rust/rust-toolchain.toml and the crate versions from rust/Cargo.lock.
 #
-# Usage:  bash rust-solver/packaging/build-library.sh linux|windows <out folder>
+# Usage:  bash rust/packaging/build-library.sh linux|windows <out folder>
 set -euo pipefail
 
 target="${1:-}"
 out="${2:-}"
 [[ -n "$target" && -n "$out" ]] || { echo "usage: build-library.sh linux|windows <out folder>" >&2; exit 1; }
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-crate="$here/../palcalc-solver-rs"
+workspace="$here/.."
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
 
-cd "$crate"
+cd "$workspace"
 # Installs the Rust version from rust-toolchain.toml if this machine doesn't have it yet.
 rustup toolchain install
 case "$target" in
     linux)
-        cargo build --release --locked
+        cargo build --release --locked -p palcalc-solver
         cp target/release/libpalcalc_solver.so "$out/"
         file="$out/libpalcalc_solver.so"
         ;;
@@ -31,7 +31,7 @@ case "$target" in
         # The -gnu target needs no Microsoft tools, and Rust links its runtime pieces
         # statically, so the .dll needs nothing beyond Windows itself.
         rustup target add x86_64-pc-windows-gnu
-        cargo build --release --locked --target x86_64-pc-windows-gnu
+        cargo build --release --locked -p palcalc-solver --target x86_64-pc-windows-gnu
         cp target/x86_64-pc-windows-gnu/release/palcalc_solver.dll "$out/"
         file="$out/palcalc_solver.dll"
         ;;

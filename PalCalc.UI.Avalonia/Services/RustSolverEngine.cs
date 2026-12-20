@@ -1,5 +1,5 @@
-// RUST-SOLVER: this whole file. It lets searches run in the Rust solver (rust-solver/),
-// with the C# solver as the fallback. Delete it with that folder (see rust-solver/README.md).
+// RUST-SOLVER: this whole file. It lets searches run in the Rust solver (rust/),
+// with the C# solver as the fallback. Delete it with the C# bridge (see rust/README.md).
 using PalCalc.Solver;
 using PalCalc.Solver.Processing;
 using PalCalc.Solver.Rust;

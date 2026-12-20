@@ -1,5 +1,5 @@
 // RUST-SOLVER: this whole file. It tests the Solver choice and the fall back to the C#
-// solver. Delete it with rust-solver/ (see rust-solver/README.md).
+// solver. Delete it with the C# bridge (see rust/README.md).
 using PalCalc.Model;
 using PalCalc.Solver;
 using PalCalc.Solver.Processing;

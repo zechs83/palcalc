@@ -6,7 +6,7 @@ namespace PalCalc.Solver.Rust;
 
 /// <summary>
 /// Turns a <see cref="BreedingSolverRequest"/> into the JSON search request read by
-/// palcalc-solver-rs/src/protocol.rs (<c>SolveRequest</c>). See PROTOCOL.md.
+/// crates/palcalc-solver/src/protocol.rs (<c>SolveRequest</c>). See PROTOCOL.md.
 /// </summary>
 internal static class SolveRequestWriter
 {

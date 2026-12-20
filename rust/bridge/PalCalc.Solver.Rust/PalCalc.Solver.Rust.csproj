@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    C# side of the Rust solver: loads palcalc-solver-rs and calls it.
-    Part of the removable rust-solver/ folder (see ../README.md).
+    C# side of the Rust solver: loads the palcalc-solver crate (rust/crates/palcalc-solver)
+    and calls it. The C# app uses it until the app itself moves to Rust (see rust/README.md).
     `dotnet build` runs `cargo build` first and copies the native library beside the
     output, so there is no separate Rust build step.
   -->
@@ -17,18 +17,20 @@
   </PropertyGroup>
 
   <PropertyGroup>
-    <RustCrateDir>$(MSBuildThisFileDirectory)..\palcalc-solver-rs\</RustCrateDir>
+    <!-- The Cargo workspace (rust/); every crate builds into its target folder. -->
+    <RustWorkspaceDir>$(MSBuildThisFileDirectory)..\..\</RustWorkspaceDir>
     <!-- Debug .NET builds still use an optimized Rust build: the solver is the slow part. -->
-    <RustTargetDir>$(RustCrateDir)target\release\</RustTargetDir>
+    <RustTargetDir>$(RustWorkspaceDir)target\release\</RustTargetDir>
     <RustLibraryName Condition="$([MSBuild]::IsOSPlatform('Windows'))">palcalc_solver.dll</RustLibraryName>
     <RustLibraryName Condition="!$([MSBuild]::IsOSPlatform('Windows'))">libpalcalc_solver.so</RustLibraryName>
     <!-- Pass -p:SkipCargoBuild=true when a prebuilt library is already in RustTargetDir. -->
     <SkipCargoBuild Condition="'$(SkipCargoBuild)' == ''">false</SkipCargoBuild>
   </PropertyGroup>
 
-  <!-- cargo is incremental, so running it on every build is quick when nothing changed. -->
+  <!-- cargo is incremental, so running it on every build is quick when nothing changed.
+       Only the solver crate is built; the rest of the workspace isn't needed here. -->
   <Target Name="BuildRustSolver" BeforeTargets="AssignTargetPaths" Condition="'$(SkipCargoBuild)' != 'true'">
-    <Exec Command="cargo build --release --locked" WorkingDirectory="$(RustCrateDir)" />
+    <Exec Command="cargo build --release --locked -p palcalc-solver" WorkingDirectory="$(RustWorkspaceDir)" />
   </Target>
 
   <ItemGroup>
@@ -37,8 +39,8 @@
 
   <ItemGroup>
     <!-- Requests are built from, and results rebuilt into, the C# solver's own types. -->
-    <ProjectReference Include="..\..\PalCalc.Model\PalCalc.Model.csproj" />
-    <ProjectReference Include="..\..\PalCalc.Solver\PalCalc.Solver.csproj" />
+    <ProjectReference Include="..\..\..\PalCalc.Model\PalCalc.Model.csproj" />
+    <ProjectReference Include="..\..\..\PalCalc.Solver\PalCalc.Solver.csproj" />
   </ItemGroup>
 
   <ItemGroup>

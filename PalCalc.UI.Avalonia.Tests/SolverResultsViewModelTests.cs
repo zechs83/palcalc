@@ -336,7 +336,7 @@ public class SolverResultsViewModelTests
         Assert.AreEqual("No breeding path was found. Raise the breeding-step limit, allow a wild pal, or pick an easier target.", harness.Vm.OutcomeMessage);
     }
 
-    // RUST-SOLVER: remove with rust-solver/.
+    // RUST-SOLVER: remove with the C# bridge (see rust/README.md).
     [TestMethod]
     public async Task Run_AddsTheEnginesNotice_ToTheOutcome()
     {

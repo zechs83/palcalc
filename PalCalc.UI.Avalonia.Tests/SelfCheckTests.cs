@@ -31,7 +31,7 @@ public class SelfCheckTests
 
         Assert.AreEqual(0, code, output.ToString());
         StringAssert.Contains(output.ToString(), "OK   libooz");
-        // RUST-SOLVER: remove with rust-solver/.
+        // RUST-SOLVER: remove with the C# bridge (see rust/README.md).
         StringAssert.Contains(output.ToString(), "OK   rust solver");
     }
 

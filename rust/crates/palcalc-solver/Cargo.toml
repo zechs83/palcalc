@@ -1,10 +1,10 @@
 [package]
 name = "palcalc-solver"
 version = "0.1.0"
-edition = "2024"
-license = "MIT"
+edition.workspace = true
+license.workspace = true
 description = "Rust port of the PalCalc breeding solver (original by Tyler Camp), loaded by PalCalc Avalonia Edition."
-publish = false
+publish.workspace = true
 
 [lib]
 name = "palcalc_solver"
@@ -16,8 +16,3 @@ crate-type = ["cdylib", "rlib"]
 rayon = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-
-[profile.release]
-# Smaller, faster library; the solver is the hot path.
-lto = true
-codegen-units = 1
