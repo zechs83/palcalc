@@ -63,6 +63,7 @@
     built for older Linux or for Windows), otherwise from the crate's own cargo output.
     Without a library for the target, the download is still built and searches use the C#
     solver, so the build warns instead of failing; the self-check then reports it.
+    -p:RequireRustSolver=true (packaging/build-local.sh, so every release) makes it an error.
   -->
   <Target Name="BundleRustSolver" BeforeTargets="_ComputeFilesToBundle" Condition="'$(PublishSingleFile)' == 'true'">
     <PropertyGroup>
@@ -74,7 +75,9 @@
       <_RustSolverName Condition="'$(RuntimeIdentifier)' == 'win-x64'">palcalc_solver.dll</_RustSolverName>
       <_RustSolverName Condition="'$(RuntimeIdentifier)' != 'win-x64'">libpalcalc_solver.so</_RustSolverName>
     </PropertyGroup>
-    <Warning Condition="!Exists('$(_RustSolverSource)')"
+    <Error Condition="!Exists('$(_RustSolverSource)') and '$(RequireRustSolver)' == 'true'"
+           Text="No Rust solver library for $(RuntimeIdentifier) at '$(_RustSolverSource)'. See rust-solver/packaging/build-library.sh." />
+    <Warning Condition="!Exists('$(_RustSolverSource)') and '$(RequireRustSolver)' != 'true'"
              Text="No Rust solver library for $(RuntimeIdentifier) at '$(_RustSolverSource)'. This download will use the C# solver." />
     <ItemGroup>
       <!-- Drop the copy the bridge made for this computer: it may be for another system. -->
