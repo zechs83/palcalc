@@ -3,12 +3,15 @@
 //! [`palcalc_save`](../palcalc_save/index.html), read with
 //! [`palcalc_gvas`](../palcalc_gvas/index.html).
 //!
-//! So far: each file but the world's own Pals, players, and guilds (step 2c-2):
+//! - [`load_world`]: a whole world folder, as the app loads it (C# `StandardSaveGame` and
+//!   `LevelSaveFile.ReadCharacterData`): Pals, players, guilds, bases, and containers;
 //! - [`read_level_meta`]: `LevelMeta.sav`, the world's name and host;
 //! - [`read_player`]: one `Players/*.sav`, a player's ID and Pal containers;
 //! - [`read_storage_pals`]: `Players/*_dps.sav` (Dimensional Pal Storage) and
 //!   `GlobalPalStorage.sav`;
-//! - [`read_world_characters`]: the characters in `Level.sav`, as stored.
+//! - [`read_world`]: what `Level.sav` holds, as stored; [`assemble`] puts it together with
+//!   the other files;
+//! - [`read_world_characters`]: only the characters in `Level.sav`.
 //!
 //! What C# logs as warnings (skipped records, unknown passives, ...) is added to a
 //! `warnings` list instead. Where C# would throw (a value of the wrong type, a missing
@@ -23,9 +26,19 @@ use palcalc_gvas::{Event, Guid, Handler};
 
 mod characters;
 mod collect;
+mod level;
 mod value;
+mod world;
 
 pub use characters::RawCharacter;
+pub use level::{
+    ContainerContents, ContainerSlot, GuildInstance, MapObject, RawBase, RawWorld,
+    VIEWING_CAGE_OBJECT_ID,
+};
+pub use world::{
+    BaseInstance, ContainerKind, DEFAULT_PARTY_SIZE, GPS_CONTAINER_ID, LoadedWorld, PalContainer,
+    PlayerData, PlayerInstance, WorldContents, assemble, dps_container_id, load_world,
+};
 
 use characters::{CharacterReader, Source};
 use collect::Collector;
@@ -272,6 +285,18 @@ fn read_characters(
     }
     result?;
     Ok(reader.characters)
+}
+
+/// What unpacked `Level.sav` data holds, as stored (C# `LevelSaveFile.ReadRawCharacterData`):
+/// characters, Pal containers, guilds, bases, and Palboxes, viewing cages, and storage
+/// terminals.
+pub fn read_world(data: &[u8], warnings: &mut Vec<String>) -> Result<RawWorld, Error> {
+    let mut reader = level::WorldReader::new();
+    let result = palcalc_gvas::read(data, &mut reader);
+    // What failed first: C# throws as soon as a visitor does.
+    let world = reader.finish(warnings).map_err(Error::Data)?;
+    result?;
+    Ok(world)
 }
 
 /// The characters in unpacked `Level.sav` data, Pals and players, in stored order (C#

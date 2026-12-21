@@ -8,6 +8,7 @@
 pub mod writer;
 
 pub mod samples;
+pub mod worlds;
 
 use std::path::Path;
 
