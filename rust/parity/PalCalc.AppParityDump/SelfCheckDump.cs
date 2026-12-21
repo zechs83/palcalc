@@ -27,7 +27,7 @@ static class SelfCheckDump
             // The save line is the last; its message may have several lines.
             var text = output.ToString();
             var at = Math.Max(text.IndexOf("\nOK   save:", StringComparison.Ordinal), text.IndexOf("\nFAIL save:", StringComparison.Ordinal));
-            w.WriteStringValue(text[(at + 1)..].TrimEnd('\n').Replace("\r\n", "\n"));
+            w.WriteStringValue(text[(at + 1)..].Replace("\r\n", "\n").TrimEnd('\n'));
         }
         w.WriteEndArray();
         w.WriteEndObject();
