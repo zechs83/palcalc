@@ -45,7 +45,9 @@ impl Level {
 }
 
 /// One message as it's written: `[time LVL source] text`, a line break, and the error's
-/// details with their own line break (C# writes an exception's `ToString()` there).
+/// details (C# writes an exception's `ToString()` there). The text is written as it is,
+/// but the details are written line by line, each ending in the system's line break, the
+/// way C# reads them (`\r\n`, `\r`, and `\n` all end a line).
 pub fn format_message(
     time: &str,
     level: Level,
@@ -59,10 +61,33 @@ pub fn format_message(
         source.unwrap_or("")
     );
     if let Some(e) = error {
-        line.push_str(e);
-        line.push_str(crate::dotnet_path::NEW_LINE);
+        for l in read_lines(e) {
+            line.push_str(l);
+            line.push_str(crate::dotnet_path::NEW_LINE);
+        }
     }
     line
+}
+
+/// The lines of `text` like .NET `StringReader.ReadLine`: `\r\n`, `\r`, or `\n` ends a
+/// line, and a break at the very end doesn't start another.
+fn read_lines(text: &str) -> Vec<&str> {
+    let mut lines = Vec::new();
+    let mut rest = text;
+    while !rest.is_empty() {
+        match rest.find(['\r', '\n']) {
+            Some(at) => {
+                lines.push(&rest[..at]);
+                let skip = if rest[at..].starts_with("\r\n") { 2 } else { 1 };
+                rest = &rest[at + skip..];
+            }
+            None => {
+                lines.push(rest);
+                rest = "";
+            }
+        }
+    }
+    lines
 }
 
 /// A log file being written.

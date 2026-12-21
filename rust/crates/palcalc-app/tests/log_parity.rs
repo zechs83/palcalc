@@ -65,6 +65,13 @@ fn cases() -> Vec<Value> {
         ),
         ev("Error", Some("S"), "bad", Some("boom")),
         ev("Fatal", Some("S"), "two\nlines", Some("multi\nline error")),
+        // Line breaks in an error's details are rewritten; in the text they're kept.
+        ev(
+            "Error",
+            Some("S"),
+            "cr\rcrlf\r\nend",
+            Some("cr\rcrlf\r\nlf\n\nend\n"),
+        ),
         ev("Information", Some(""), "", None),
     ];
     // (Ending with a line break, so each time starts a line and can be masked.)
