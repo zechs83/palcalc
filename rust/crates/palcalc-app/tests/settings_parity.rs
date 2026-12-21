@@ -1,0 +1,782 @@
+//! Checks the files in `data/` against the C# Avalonia app's own code
+//! (`rust/parity/PalCalc.AppParityDump settings`): for the same `settings.json`,
+//! `targets.json`, and `presets.json`, Rust and C# must
+//!
+//! - read the same values (each side writes what it read back out, compared as text, so
+//!   every value, null, and repeat counts) or both refuse the file, with the same notice
+//!   and the same `*.bad.json` copy;
+//! - restore the same settings into the screens and save them the same way, byte for
+//!   byte (C# runs its real view models: number boxes, allow lists, Target Pals, presets);
+//! - put the same text in the save box;
+//! - handle typing in the number boxes the same way afterwards (out-of-range numbers put
+//!   back in range, Solver steps raised to match Breeding steps).
+//!
+//! Cases: hand-made ones for each rule (comments, trailing commas, odd dates and numbers,
+//! wrong types, nulls), random files built from real game data, and damaged copies of
+//! them. `PALCALC_TEST_DATA=<folder>` adds a real `data/` folder (the C# app's, say).
+//!
+//! Needs the .NET SDK. `PALCALC_SKIP_CSHARP_PARITY=1` skips it (CI never does).
+
+use std::path::Path;
+use std::process::Command;
+use std::sync::Mutex;
+
+use palcalc_app::files::{PRESETS_FILE, SETTINGS_FILE, Store, TARGETS_FILE};
+use palcalc_app::remembered::{GameBox, Remembered};
+use palcalc_data::GameData;
+use serde_json::{Value, json};
+
+/// One `dotnet` at a time: two builds of the same projects at once trip over each other.
+static DOTNET: Mutex<()> = Mutex::new(());
+
+fn skip() -> bool {
+    let skip = std::env::var_os("PALCALC_SKIP_CSHARP_PARITY").is_some();
+    if skip {
+        eprintln!("PALCALC_SKIP_CSHARP_PARITY is set: not comparing with C#");
+    }
+    skip
+}
+
+/// A small, repeatable random source (xorshift64*).
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        self.0.wrapping_mul(0x2545_f491_4f6c_dd1d)
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+
+    fn chance(&mut self, percent: u64) -> bool {
+        self.next() % 100 < percent
+    }
+
+    fn pick<'a, T>(&mut self, items: &'a [T]) -> &'a T {
+        &items[self.below(items.len())]
+    }
+}
+
+/// One case: the text of each file (`None` for no file), and boxes typed in after
+/// restoring.
+#[derive(Clone, Default)]
+struct Case {
+    settings: Option<String>,
+    targets: Option<String>,
+    presets: Option<String>,
+    edits: Vec<(&'static str, String)>,
+}
+
+impl Case {
+    fn json(&self) -> Value {
+        json!({
+            "settings": self.settings,
+            "targets": self.targets,
+            "presets": self.presets,
+            "edits": self.edits.iter().map(|(b, t)| json!([b, t])).collect::<Vec<_>>(),
+        })
+    }
+}
+
+fn only_settings(text: &str) -> Case {
+    Case {
+        settings: Some(text.to_owned()),
+        ..Case::default()
+    }
+}
+
+const BOXES: [&str; 7] = [
+    "breedingSeconds",
+    "incubationMinutes",
+    "palboxWidth",
+    "palboxHeight",
+    "maxBreedingSteps",
+    "maxSolverIterations",
+    "maxGoldCost",
+];
+
+/// Types `text` into a box, as the screens will.
+fn type_in(r: &mut Remembered, b: &str, text: &str) {
+    match b {
+        "breedingSeconds" => r.game.set_text(GameBox::BreedingSeconds, text),
+        "incubationMinutes" => r.game.set_text(GameBox::IncubationMinutes, text),
+        "palboxWidth" => r.game.set_text(GameBox::PalboxWidth, text),
+        "palboxHeight" => r.game.set_text(GameBox::PalboxHeight, text),
+        "maxBreedingSteps" => r.solver.set_max_breeding_steps(text),
+        "maxSolverIterations" => text.clone_into(&mut r.solver.max_solver_iterations),
+        "maxGoldCost" => r.surgery.set_max_gold_cost(text),
+        other => panic!("unknown box {other}"),
+    }
+}
+
+/// Hand-made cases, one rule each.
+fn fixed_cases() -> Vec<Case> {
+    let mut out = vec![
+        Case::default(),
+        Case {
+            settings: Some(String::new()),
+            targets: Some("null".into()),
+            presets: Some("[]".into()),
+            ..Case::default()
+        },
+        // Typing: Solver steps stay as typed when Breeding steps equal them…
+        Case {
+            edits: vec![
+                ("maxSolverIterations", "07".into()),
+                ("maxBreedingSteps", "7".into()),
+                ("palboxWidth", "0".into()),
+                ("maxGoldCost", "-1".into()),
+            ],
+            ..Case::default()
+        },
+        // …and follow them up when they're fewer.
+        Case {
+            edits: vec![
+                ("maxSolverIterations", "07".into()),
+                ("maxBreedingSteps", "9".into()),
+            ],
+            ..Case::default()
+        },
+        Case {
+            settings: Some(
+                "\u{feff}{\"version\": 2, /* hi */ \"startOnDashboard\": true, }".into(),
+            ),
+            targets: Some("{\"targets\": null}".into()),
+            presets: Some("{\"presets\": [null, {\"name\": null}, {\"name\": \"  \"}]}".into()),
+            ..Case::default()
+        },
+    ];
+    for text in [
+        "{",
+        "{} x",
+        "{\"version\": 1.0}",
+        "{\"version\": null}",
+        "{\"version\": \"1\"}",
+        "{\"version\": 2147483648}",
+        "{\"lastSavePath\": 5}",
+        "{\"recentSaves\": {}}",
+        "{\"recentSaves\": [5]}",
+        "{\"recentSaves\": [{\"lastOpenedUtc\": null}]}",
+        "{\"recentSaves\": [{\"lastOpenedUtc\": \"yesterday\"}]}",
+        "{\"startOnDashboard\": \"true\"}",
+        "{\"filters\": {\"containers\": {\"palbox\": null}}}",
+        "{\"filters\": {\"containers\": []}}",
+        "{\"filters\": {\"wildPals\": {\"allowed\": \"x\"}}}",
+        "{\"gameSettings\": {\"palboxTabWidth\": 5}}",
+        "{\"solver\": {\"allowSpecialCakesForPassives\": 1}}",
+        "{\"version\": 1, \"version\": \"x\"}",
+        "// only a comment",
+        "{\"a\": 01}",
+        "{\"a\": \"\\x\"}",
+        "{\"a\": \"tab\tinside\"}",
+        "{\"a\": [1,,2]}",
+        "{\"Version\": \"ignored, names are case-sensitive\"}",
+        "{\"unknown\": {\"deep\": [1, 2, {\"x\": null}]}, \"version\": 3}",
+        "{\"recentSaves\": [{\"path\": \"/b\", \"lastOpenedUtc\": \"2026-01-02\"}, {\"path\": \"/c\", \"lastOpenedUtc\": \"2026-01-02T03:04\"}, {\"path\": \"/d\", \"lastOpenedUtc\": \"2026-01-02T24:00:00Z\"}, {\"path\": \"/e\", \"lastOpenedUtc\": \"2026-01-02T03:04:05.Z\"}, {\"path\": \"/f\", \"lastOpenedUtc\": \"2026-01-02T03:04:05.123456789Z\"}, {\"path\": \"/g\", \"lastOpenedUtc\": \"2026-01-02T03:04:05+02:00\"}, {\"path\": \"/h\", \"lastOpenedUtc\": \"2026-01-02T03:04:05-01\"}]}",
+        "{\"recentSaves\": [{\"lastOpenedUtc\": \"2026-02-29T00:00:00Z\"}]}",
+        "{\"recentSaves\": [{\"lastOpenedUtc\": \"2024-02-29T00:00:00Z\"}]}",
+        "{\"recentSaves\": [{\"lastOpenedUtc\": \"0001-01-01T00:00:00Z\"}, {\"lastOpenedUtc\": \"9999-12-31T23:59:59.9999999Z\"}]}",
+        "{\"lastSavePath\": \"\\u00e9\\ud83d\\ude00 <&'+`> \\\"q\\\" \\\\ \\u007f\"}",
+        "{\"lastSavePath\": \"\\ud800\"}",
+    ] {
+        out.push(only_settings(text));
+    }
+    // Typed-in boxes: out of range, garbage, signs, spaces.
+    for (steps, iterations) in [
+        ("8", None),
+        ("30", None),
+        ("25", Some("3")),
+        ("x", None),
+        (" 9 ", Some("4")),
+    ] {
+        let mut solver = json!({ "maxBreedingSteps": steps });
+        if let Some(i) = iterations {
+            solver["maxSolverIterations"] = json!(i);
+        }
+        out.push(only_settings(&json!({ "solver": solver }).to_string()));
+    }
+    out
+}
+
+/// Text a person might type in a number box.
+fn box_text(rng: &mut Rng) -> String {
+    rng.pick(&[
+        "0",
+        "1",
+        "5",
+        "6",
+        "20",
+        "99",
+        "100",
+        "101",
+        "-3",
+        "+7",
+        " 12 ",
+        "007",
+        "",
+        " ",
+        "abc",
+        "1.5",
+        "2147483647",
+        "2147483648",
+        "-2147483648",
+        "1,000",
+        "\u{a0}8\u{a0}",
+        "1\0",
+        "1000000",
+        "1000001",
+    ])
+    .to_string()
+}
+
+/// A real name in a random case, sometimes made up or blank.
+fn name_from(rng: &mut Rng, names: &[String]) -> Value {
+    match rng.below(20) {
+        0 => Value::Null,
+        1 => json!("Not_A_Real_Name"),
+        2 => json!(" "),
+        3 => json!(rng.pick(names).to_lowercase()),
+        4 => json!(rng.pick(names).to_uppercase()),
+        _ => json!(rng.pick(names)),
+    }
+}
+
+fn names(rng: &mut Rng, pool: &[String], most: usize) -> Value {
+    let n = rng.below(most + 1);
+    Value::Array((0..n).map(|_| name_from(rng, pool)).collect())
+}
+
+fn time(rng: &mut Rng) -> Value {
+    let day = 1 + rng.below(28);
+    let hour = rng.below(24);
+    match rng.below(10) {
+        0 => json!(format!("2026-03-{day:02}")),
+        1 => json!(format!("2026-03-{day:02}T{hour:02}:30")),
+        2 => json!(format!("2026-03-{day:02}T{hour:02}:30:15.5")),
+        _ => json!(format!(
+            "2026-03-{day:02}T{hour:02}:{:02}:{:02}.{}Z",
+            rng.below(60),
+            rng.below(60),
+            rng.below(10_000)
+        )),
+    }
+}
+
+fn random_settings(rng: &mut Rng, db: &GameData) -> Value {
+    let pals: Vec<String> = db.pals.iter().map(|p| p.internal_name.clone()).collect();
+    let surgery: Vec<String> = db
+        .surgery_passives()
+        .map(|p| db.passive(p).internal_name.clone())
+        .collect();
+    // More folders than the recent-saves list keeps, and ones that differ only by case
+    // or by spaces around them.
+    let folders = [
+        "/saves/a",
+        "/saves/b",
+        "/saves/A",
+        "/saves/c",
+        "/saves/d",
+        "/saves/e",
+        "/saves/f",
+        "/saves/g",
+        "/saves/h",
+        "/saves/i",
+        " /saves/j ",
+        " ",
+        "",
+    ];
+    let mut s = serde_json::Map::new();
+    if rng.chance(90) {
+        s.insert("version".into(), json!(1));
+    }
+    if rng.chance(50) {
+        s.insert("lastSavePath".into(), json!(rng.pick(&folders)));
+    }
+    if rng.chance(80) {
+        let n = rng.below(16);
+        // Sometimes every entry gets the same time, so ties are tried.
+        let same_time = rng.chance(20).then(|| time(rng));
+        let list: Vec<Value> = (0..n)
+            .map(|_| {
+                if rng.chance(5) {
+                    return Value::Null;
+                }
+                let when = same_time.clone().unwrap_or_else(|| time(rng));
+                let mut e = json!({ "path": rng.pick(&folders), "lastOpenedUtc": when });
+                if rng.chance(80) {
+                    e["label"] = json!(format!("World {}", rng.below(5)));
+                }
+                if rng.chance(5) {
+                    e["path"] = Value::Null;
+                }
+                e
+            })
+            .collect();
+        s.insert("recentSaves".into(), Value::Array(list));
+    }
+    if rng.chance(70) {
+        let mut g = serde_json::Map::new();
+        for key in [
+            "breedingTimeSeconds",
+            "massiveEggIncubationMinutes",
+            "palboxTabWidth",
+            "palboxTabHeight",
+        ] {
+            if rng.chance(60) {
+                g.insert(key.into(), json!(box_text(rng)));
+            }
+        }
+        if rng.chance(50) {
+            g.insert("multipleBreedingFarms".into(), json!(rng.chance(50)));
+        }
+        s.insert("gameSettings".into(), Value::Object(g));
+    }
+    if rng.chance(70) {
+        let mut x = serde_json::Map::new();
+        for key in [
+            "maxBreedingSteps",
+            "maxWildPals",
+            "maxSolverIterations",
+            "maxThreads",
+            "maxEffortDays",
+            "maxInputIrrelevantPassives",
+            "maxBredIrrelevantPassives",
+        ] {
+            if rng.chance(60) {
+                x.insert(key.into(), json!(box_text(rng)));
+            }
+        }
+        if rng.chance(50) {
+            x.insert("allowSpecialCakesForPassives".into(), json!(rng.chance(50)));
+        }
+        if rng.chance(50) {
+            x.insert(
+                "solver".into(),
+                json!(rng.pick(&["Rust", "CSharp", "csharp", "other"])),
+            );
+        }
+        s.insert("solver".into(), Value::Object(x));
+    }
+    if rng.chance(70) {
+        let mut x = json!({});
+        if rng.chance(50) {
+            x["useGenderReversers"] = json!(rng.chance(50));
+        }
+        if rng.chance(50) {
+            x["simplifySurgerySearch"] = json!(rng.chance(50));
+        }
+        if rng.chance(60) {
+            x["maxGoldCost"] = json!(box_text(rng));
+        }
+        if rng.chance(70) {
+            x["passives"] =
+                json!({ "allowed": names(rng, &surgery, 6), "blocked": names(rng, &surgery, 6) });
+        }
+        s.insert("surgery".into(), x);
+    }
+    if rng.chance(70) {
+        let mut f = json!({});
+        if rng.chance(70) {
+            let keys = [
+                "palbox",
+                "party",
+                "base",
+                "cages",
+                "dps",
+                "gps",
+                "custom",
+                "expedition",
+                "Palbox",
+                "other",
+            ];
+            let mut text = String::from("{");
+            for i in 0..rng.below(8) {
+                if i > 0 {
+                    text.push(',');
+                }
+                // Repeated keys are allowed in the file: the last value counts.
+                text.push_str(&format!("\"{}\": {}", rng.pick(&keys), rng.chance(50)));
+            }
+            text.push('}');
+            f["containers"] = json!(format!("@@RAW@@{text}"));
+        }
+        for key in ["wildPals", "bredPals"] {
+            if rng.chance(60) {
+                f[key] =
+                    json!({ "allowed": names(rng, &pals, 5), "blocked": names(rng, &pals, 5) });
+            }
+        }
+        if rng.chance(60) {
+            let n = rng.below(5);
+            let ids = ["p1", "P1", "p2", " ", "p3"];
+            let list: Vec<Value> = (0..n)
+                .map(|_| {
+                    let k = rng.below(4);
+                    json!({
+                        "worldFolder": rng.pick(&folders),
+                        "playerIds": (0..k).map(|_| json!(rng.pick(&ids))).collect::<Vec<_>>(),
+                    })
+                })
+                .collect();
+            f["playersByWorld"] = Value::Array(list);
+        }
+        s.insert("filters".into(), f);
+    }
+    if rng.chance(50) {
+        s.insert("startOnDashboard".into(), json!(rng.chance(50)));
+    }
+    Value::Object(s)
+}
+
+fn random_targets(rng: &mut Rng, db: &GameData) -> Value {
+    let pals: Vec<String> = db.pals.iter().map(|p| p.internal_name.clone()).collect();
+    let passives: Vec<String> = db
+        .passives
+        .iter()
+        .map(|p| p.internal_name.clone())
+        .collect();
+    let attacks: Vec<String> = db.attacks.iter().map(|a| a.internal_name.clone()).collect();
+    let genders = [
+        "MALE",
+        "FEMALE",
+        "WILDCARD",
+        "male",
+        "1",
+        "2",
+        "3",
+        "MALE,FEMALE",
+        "x",
+        " FEMALE ",
+    ];
+    let ids = ["t1", "t2", "t3", "T1", " ", ""];
+    let n = rng.below(6);
+    let list: Vec<Value> = (0..n)
+        .map(|_| {
+            if rng.chance(5) {
+                return Value::Null;
+            }
+            let mut t = json!({ "id": rng.pick(&ids), "species": name_from(rng, &pals) });
+            if rng.chance(80) {
+                t["gender"] = json!(rng.pick(&genders));
+            }
+            // A small pool half the time, so optional passives repeat required ones.
+            let pool: Vec<String> = if rng.chance(50) {
+                (0..3).map(|_| rng.pick(&passives).clone()).collect()
+            } else {
+                passives.clone()
+            };
+            t["requiredPassives"] = names(rng, &pool, 6);
+            t["optionalPassives"] = names(rng, &pool, 6);
+            if rng.chance(70) {
+                t["requiredAttacks"] = names(rng, &attacks, 8);
+            }
+            for key in ["ivHp", "ivAttack", "ivDefense"] {
+                if rng.chance(50) {
+                    t[key] = json!(rng.pick(&[0, 50, 100, 101, -5, 2147483647]));
+                }
+            }
+            t
+        })
+        .collect();
+    json!({ "version": 1, "targets": list })
+}
+
+fn random_presets(rng: &mut Rng, db: &GameData) -> Value {
+    let passives: Vec<String> = db
+        .passives
+        .iter()
+        .map(|p| p.internal_name.clone())
+        .collect();
+    let n = rng.below(8);
+    let list: Vec<Value> = (0..n)
+        .map(|_| {
+            // Names with every kind of ASCII character, so the sort order is tested.
+            let len = 1 + rng.below(6);
+            let name: String = (0..len)
+                .map(|_| {
+                    let c = rng.pick(b" _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$09aZbYz\t");
+                    char::from(*c)
+                })
+                .collect();
+            json!({
+                "name": name,
+                "requiredPassives": names(rng, &passives, 6),
+                "optionalPassives": names(rng, &passives, 6),
+            })
+        })
+        .collect();
+    json!({ "version": 1, "presets": list })
+}
+
+/// Pretty text from a random value. A string `"@@RAW@@{…}"` is written as the raw JSON
+/// after the marker (for repeated keys, which a JSON value can't hold).
+fn text(v: &Value) -> String {
+    fn raw_parts(v: &Value, out: &mut Vec<String>) -> Value {
+        match v {
+            Value::String(s) if s.starts_with("@@RAW@@") => {
+                out.push(s["@@RAW@@".len()..].to_owned());
+                json!(format!("@@PLACE{}@@", out.len() - 1))
+            }
+            Value::Array(items) => Value::Array(items.iter().map(|i| raw_parts(i, out)).collect()),
+            Value::Object(map) => Value::Object(
+                map.iter()
+                    .map(|(k, v)| (k.clone(), raw_parts(v, out)))
+                    .collect(),
+            ),
+            other => other.clone(),
+        }
+    }
+    let mut raws = Vec::new();
+    let v = raw_parts(v, &mut raws);
+    let mut out = serde_json::to_string_pretty(&v).unwrap();
+    for (i, raw) in raws.iter().enumerate() {
+        out = out.replace(&format!("\"@@PLACE{i}@@\""), raw);
+    }
+    out
+}
+
+/// A copy with one value changed to another type, or a few bytes cut off.
+fn damaged(rng: &mut Rng, text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let i = rng.below(lines.len());
+    let line = lines[i];
+    let replaced = match line.find(": ") {
+        Some(at) if rng.chance(80) => {
+            let value = rng.pick(&["5", "\"x\"", "null", "[]", "{}", "true", "1.5"]);
+            let comma = if line.trim_end().ends_with(',') {
+                ","
+            } else {
+                ""
+            };
+            format!("{}: {value}{comma}", &line[..at])
+        }
+        _ => line[..line.len() / 2].to_owned(),
+    };
+    let mut out: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+    out[i] = replaced;
+    out.join("\n")
+}
+
+fn random_cases(db: &GameData, count: usize) -> Vec<Case> {
+    let mut rng = Rng(0x4A_F11E);
+    let mut out = Vec::new();
+    for _ in 0..count {
+        let mut case = Case {
+            settings: rng.chance(90).then(|| text(&random_settings(&mut rng, db))),
+            targets: rng.chance(80).then(|| text(&random_targets(&mut rng, db))),
+            presets: rng.chance(80).then(|| text(&random_presets(&mut rng, db))),
+            edits: Vec::new(),
+        };
+        if rng.chance(40) {
+            for _ in 0..1 + rng.below(6) {
+                // Small numbers often, so Breeding and Solver steps meet.
+                let t = if rng.chance(50) {
+                    (1 + rng.below(25)).to_string()
+                } else {
+                    box_text(&mut rng)
+                };
+                case.edits.push((*rng.pick(&BOXES), t));
+            }
+        }
+        if rng.chance(25) {
+            match rng.below(3) {
+                0 => case.settings = case.settings.map(|t| damaged(&mut rng, &t)),
+                1 => case.targets = case.targets.map(|t| damaged(&mut rng, &t)),
+                _ => case.presets = case.presets.map(|t| damaged(&mut rng, &t)),
+            }
+        }
+        out.push(case);
+    }
+    out
+}
+
+/// What Rust does with a case, in the same shape as the C# dump.
+fn rust_side(db: &GameData, case: &Case, folder: &Path) -> Value {
+    let data = folder.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    for (name, text) in [
+        (SETTINGS_FILE, &case.settings),
+        (TARGETS_FILE, &case.targets),
+        (PRESETS_FILE, &case.presets),
+    ] {
+        if let Some(t) = text {
+            std::fs::write(data.join(name), t).unwrap();
+        }
+    }
+    let mut store = Store::new(&data);
+    let settings = store.load_settings();
+    let targets = store.load_targets();
+    let presets = store.load_presets();
+    let mut bad_files = Vec::new();
+    for (name, text) in [
+        (SETTINGS_FILE, &case.settings),
+        (TARGETS_FILE, &case.targets),
+        (PRESETS_FILE, &case.presets),
+    ] {
+        let bad = data.join(name.replace(".json", ".bad.json"));
+        if let Ok(copy) = std::fs::read_to_string(&bad) {
+            bad_files.push(json!({
+                "name": bad.file_name().unwrap().to_str().unwrap(),
+                "same": text.as_deref() == Some(copy.as_str()),
+            }));
+        }
+    }
+
+    // Through the store's own writer, as C# does.
+    let mut loaded = Store::new(folder.join("loaded"));
+    loaded.save_settings(&settings);
+    loaded.save_targets(&targets);
+    loaded.save_presets(&presets);
+    let read =
+        |dir: &str, name: &str| std::fs::read_to_string(folder.join(dir).join(name)).unwrap();
+
+    let mut remembered = Remembered::new(db);
+    remembered.restore(db, &settings, &targets, &presets);
+    for (b, t) in &case.edits {
+        type_in(&mut remembered, b, t);
+    }
+    let mut restored = Store::new(folder.join("restored"));
+    restored.save_settings(&remembered.capture_settings(db));
+    restored.save_targets(&remembered.capture_targets(db));
+    restored.save_presets(&remembered.capture_presets(db));
+
+    json!({
+        "notice": store.notice(),
+        "badFiles": bad_files,
+        "loadedSettings": read("loaded", SETTINGS_FILE),
+        "loadedTargets": read("loaded", TARGETS_FILE),
+        "loadedPresets": read("loaded", PRESETS_FILE),
+        "savePath": remembered.save_path,
+        "restoredSettings": read("restored", SETTINGS_FILE),
+        "restoredTargets": read("restored", TARGETS_FILE),
+        "restoredPresets": read("restored", PRESETS_FILE),
+    })
+}
+
+fn csharp(cases: &[Case], name: &str) -> Vec<Value> {
+    let _one_at_a_time = DOTNET.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let input = dir.join(format!("{name}-settings-cases.json"));
+    let out = dir.join(format!("{name}-settings.json"));
+    let list: Vec<Value> = cases.iter().map(Case::json).collect();
+    std::fs::write(&input, serde_json::to_vec(&list).unwrap()).unwrap();
+    let project = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../parity/PalCalc.AppParityDump/PalCalc.AppParityDump.csproj");
+    let status = Command::new("dotnet")
+        .args(["run", "-c", "Release", "--project"])
+        .arg(&project)
+        .args(["--", "settings"])
+        .arg(&input)
+        .arg(&out)
+        // cargo test holds cargo's lock: the solver bridge must not run cargo.
+        .env("SkipCargoBuild", "true")
+        // A time with an offset is then written in UTC, as Rust writes it (with "Z").
+        .env("TZ", "UTC")
+        .stdout(std::process::Stdio::null())
+        .status()
+        .expect("running `dotnet` (needs the .NET SDK; set PALCALC_SKIP_CSHARP_PARITY=1 to skip)");
+    assert!(status.success(), "PalCalc.AppParityDump failed: {status}");
+    let all: Value = serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
+    all.as_array().expect("a list").clone()
+}
+
+/// C# text as Rust writes it: `\n` line ends (Windows writes `\r\n`), and a time in UTC
+/// with `Z` (C# writes `+00:00` for a time read with an offset, under TZ=UTC).
+fn normalize(v: &Value) -> Value {
+    match v {
+        Value::String(s) => Value::String(s.replace("\r\n", "\n").replace("+00:00\"", "Z\"")),
+        Value::Array(items) => Value::Array(items.iter().map(normalize).collect()),
+        Value::Object(map) => {
+            Value::Object(map.iter().map(|(k, v)| (k.clone(), normalize(v))).collect())
+        }
+        other => other.clone(),
+    }
+}
+
+/// Runs the cases both ways and compares. Returns how many failed to read in C#.
+fn check(db: &GameData, cases: &[Case], name: &str) -> usize {
+    let csharp = csharp(cases, name);
+    assert_eq!(csharp.len(), cases.len());
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-settings-rust"));
+    let _ = std::fs::remove_dir_all(&root);
+    let mut refused = 0;
+    for (i, (case, c)) in cases.iter().zip(&csharp).enumerate() {
+        let rust = rust_side(db, case, &root.join(i.to_string()));
+        let c = normalize(c);
+        if !c["notice"].as_str().unwrap_or_default().is_empty() {
+            refused += 1;
+        }
+        for key in [
+            "notice",
+            "badFiles",
+            "loadedSettings",
+            "loadedTargets",
+            "loadedPresets",
+            "savePath",
+            "restoredSettings",
+            "restoredTargets",
+            "restoredPresets",
+        ] {
+            if rust[key] != c[key] {
+                panic!(
+                    "case {i}: {key} differs.\n--- files:\n{}\n--- Rust:\n{}\n--- C#:\n{}",
+                    serde_json::to_string_pretty(&case.json()).unwrap(),
+                    rust[key]
+                        .as_str()
+                        .map_or_else(|| rust[key].to_string(), str::to_owned),
+                    c[key]
+                        .as_str()
+                        .map_or_else(|| c[key].to_string(), str::to_owned),
+                );
+            }
+        }
+    }
+    refused
+}
+
+#[test]
+fn settings_files_match_csharp() {
+    if skip() {
+        return;
+    }
+    let db = GameData::embedded();
+    let mut cases = fixed_cases();
+    let fixed = cases.len();
+    cases.extend(random_cases(db, 300));
+    let refused = check(db, &cases, "settings");
+    eprintln!(
+        "{} cases ({fixed} hand-made) read, restored, and saved the same; {refused} refused by both",
+        cases.len()
+    );
+    assert!(refused >= 40, "too few broken files were tried: {refused}");
+    assert!(
+        refused < cases.len() / 2,
+        "too many cases failed to read: {refused}"
+    );
+}
+
+#[test]
+fn real_data_folder_matches_csharp() {
+    let Some(folder) = std::env::var_os("PALCALC_TEST_DATA") else {
+        eprintln!("PALCALC_TEST_DATA isn't set: no real data folder to check");
+        return;
+    };
+    if skip() {
+        return;
+    }
+    let folder = Path::new(&folder);
+    let read = |name: &str| std::fs::read_to_string(folder.join(name)).ok();
+    let case = Case {
+        settings: read(SETTINGS_FILE),
+        targets: read(TARGETS_FILE),
+        presets: read(PRESETS_FILE),
+        edits: Vec::new(),
+    };
+    let db = GameData::embedded();
+    check(db, &[case], "real");
+    eprintln!("the data folder reads, restores, and saves the same");
+}

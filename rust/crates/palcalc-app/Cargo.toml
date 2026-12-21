@@ -1,6 +1,7 @@
 # Rusty PalCalc's app logic without screens: the breeding-path text and results-table
-# labels (Phase 3b), and later settings, Target Pals, presets, the log, and the self-check
-# (Phase 4). Checked against the C# Avalonia app's code by tests/path_text_parity.rs.
+# labels (Phase 3b), the files in data/ (settings, Target Pals, presets; Phase 4a), and
+# later save finding, filters, the log, and the self-check (Phase 4b, 4c). Checked against
+# the C# Avalonia app's own code by the tests in tests/.
 [package]
 name = "palcalc-app"
 version = "0.1.0"
@@ -9,6 +10,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+log = "0.4"
 palcalc-data = { path = "../palcalc-data" }
 palcalc-savegame = { path = "../palcalc-savegame" }
 palcalc-solver = { path = "../palcalc-solver" }
