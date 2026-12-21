@@ -9,7 +9,7 @@ use serde::Deserialize;
 pub const MAX_PASSIVES: usize = 4;
 
 /// The raw weights, as stored in the game database.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MechanicsData {
     /// Weights for the three IV-inheritance branches.

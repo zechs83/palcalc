@@ -58,16 +58,26 @@ pub trait Host {
     fn control(&self) -> Control;
 }
 
-/// Runs one search. `Err` is a readable message for a bad or not-yet-supported request.
+/// Runs one search with the game data loaded under `request.game_data`. `Err` is a
+/// readable message for a bad request.
 pub fn solve(request: &SolveRequest, host: &dyn Host) -> Result<SolveResponse, String> {
     let data = game_data::get(request.game_data)
         .ok_or("The game data for this search isn't loaded (it may have been unloaded).")?;
-    validate(request, &data)?;
+    solve_with(&data, request, host)
+}
+
+/// Runs one search with the given game data; `request.game_data` is ignored.
+pub fn solve_with(
+    data: &GameData,
+    request: &SolveRequest,
+    host: &dyn Host,
+) -> Result<SolveResponse, String> {
+    validate(request, data)?;
 
     let mut run = Run::new(request, host);
     run.report(true);
 
-    let mut search = Search::new(request, &data);
+    let mut search = Search::new(request, data);
     let found = if run.wait_while_paused() {
         search.run(&mut run)?
     } else {
