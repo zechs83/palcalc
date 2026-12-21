@@ -1,0 +1,90 @@
+//! `rusty-palcalc` opens the window.
+//!
+//! - `rusty-palcalc --self-check [save folder]` checks the download without a window (see
+//!   `palcalc_app::self_check`); it never creates `data/`.
+//! - `rusty-palcalc --screenshot <folder> [save folder]` draws the Load save tab off
+//!   screen into PNG files (empty, and with that save loaded), with its own settings in
+//!   `<folder>/data`.
+
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use palcalc_app::{log_file, self_check};
+use palcalc_data::GameData;
+use rusty_palcalc::app::{App, Background, Options};
+use rusty_palcalc::{LoadSave, headless, name_and_version};
+use slint::ComponentHandle;
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if self_check::is_requested(&args) {
+        let mut out = std::io::stdout();
+        let code = self_check::run(&args, &mut out, &name_and_version(), GameData::embedded());
+        let _ = out.flush();
+        return ExitCode::from(code as u8);
+    }
+    if args.first().map(String::as_str) == Some("--screenshot") {
+        return match screenshots(&args[1..]) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
+    let options = Options::for_this_computer();
+    // The log goes in data/ beside the program; make the folder so the first lines land.
+    let _ = std::fs::create_dir_all(&options.data_folder);
+    log_file::start_logging(&options.data_folder);
+    log::info!("{} starting", name_and_version());
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        log::error!("Error: {info}");
+        default_hook(info);
+    }));
+
+    match App::new(options).and_then(|app| app.run()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            log::error!("The app stopped because of an error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn screenshots(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    let folder = PathBuf::from(args.first().map_or("screenshots", String::as_str));
+    std::fs::create_dir_all(&folder)?;
+    let screen = headless::install(1600, 900);
+    let app = App::new(Options {
+        data_folder: folder.join("data"),
+        home: palcalc_app::saves::home_folder(),
+        detect: Arc::new(Vec::new),
+        pick: Arc::new(|| None),
+        background: Background::Inline,
+        save_delay: std::time::Duration::ZERO,
+    })?;
+    app.ui.show()?;
+    let shot = |name: &str| -> Result<(), String> {
+        screen.advance(500);
+        let path = folder.join(format!("{name}.png"));
+        screen.screenshot(&path)?;
+        println!("wrote {}", path.display());
+        Ok(())
+    };
+    shot("1-load-save-empty")?;
+    if let Some(save) = args.get(1) {
+        app.load_path(save);
+        shot("2-load-save-loaded")?;
+        let ls = app.ui.global::<LoadSave>();
+        ls.set_game_expanded(true);
+        shot("3-game-settings")?;
+        ls.set_search("lamb".into());
+        ls.invoke_search_edited("lamb".into());
+        shot("4-search")?;
+    }
+    Ok(())
+}

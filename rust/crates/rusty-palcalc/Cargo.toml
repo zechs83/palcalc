@@ -1,0 +1,48 @@
+# Rusty PalCalc: the program. The screens are Slint (`ui/`); everything they show comes
+# from palcalc-app. GPL-3.0-or-later because it uses Slint under its GPL option and our
+# Oodle decoder (palcalc-ooz); the other crates stay MIT.
+[package]
+name = "rusty-palcalc"
+version = "2.0.0-dev"
+edition.workspace = true
+license = "GPL-3.0-or-later"
+publish.workspace = true
+
+[[bin]]
+name = "rusty-palcalc"
+path = "src/main.rs"
+
+[dependencies]
+palcalc-app = { path = "../palcalc-app" }
+palcalc-data = { path = "../palcalc-data" }
+palcalc-savegame = { path = "../palcalc-savegame" }
+# No Qt backend: winit opens the window and femtovg (OpenGL) draws it. The software
+# renderer draws screenshots and the headless tests; systemfonts lets it draw text.
+slint = { version = "1.19.1", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "backend-winit",
+    "renderer-femtovg",
+    "renderer-software",
+    "software-renderer-systemfonts",
+    "accessibility",
+] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+log = "0.4"
+# Opens the log folder and web links in the system's own programs.
+open = "5"
+# Browse's file dialog: the desktop's own (XDG portal on Linux, no GTK needed to build).
+rfd = "0.18"
+
+[build-dependencies]
+slint-build = "1.19.1"
+
+[dev-dependencies]
+flate2 = "1"
+palcalc-gvas = { path = "../palcalc-gvas" }
+palcalc-save = { path = "../palcalc-save" }
+serde_json = "1"
+
+# Fonts are found through fontconfig, loaded at runtime (see prototypes/slint-trial).
+[target.'cfg(target_os = "linux")'.dependencies]
+fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }
