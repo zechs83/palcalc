@@ -8,8 +8,13 @@
 //!   `SolverResultsViewModel.MakeRow`, with the same wording (`tests/path_text_parity.rs`);
 //! - the files in `data/` beside the app ([`files`], with the JSON rules in [`json`]) and
 //!   the settings they hold ([`remembered`]), in the C# app's format, so either app reads
-//!   what the other wrote (`tests/settings_parity.rs`).
+//!   what the other wrote (`tests/settings_parity.rs`);
+//! - finding saves and turning a typed or picked path into a world folder ([`saves`], with
+//!   .NET's path rules in [`dotnet_path`]), the Filters rules and owner names
+//!   ([`sources`]), and the search settings the boxes give ([`search`])
+//!   (`tests/saves_parity.rs`, `tests/sources_parity.rs`).
 
+pub mod dotnet_path;
 pub mod english;
 pub mod files;
 pub mod json;
@@ -17,6 +22,9 @@ pub mod location;
 pub mod path_text;
 pub mod remembered;
 pub mod results;
+pub mod saves;
+pub mod search;
+pub mod sources;
 
 use palcalc_data::GameData;
 use palcalc_savegame::{LocationType, PalInstance};

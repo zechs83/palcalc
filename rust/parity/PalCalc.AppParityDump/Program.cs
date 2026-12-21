@@ -2,9 +2,14 @@
 // crate that replaces it (rust/crates/palcalc-app). Usage:
 //
 //   PalCalc.AppParityDump settings <cases.json> <out.json>
+//   PalCalc.AppParityDump saves <cases.json> <out.json>
+//   PalCalc.AppParityDump sources <cases.json> <out.json>
 //
-// settings: the files in data/ (settings.json, targets.json, presets.json) read, and the
-// settings they hold restored into the app's view models and saved again (see Settings.cs).
+// settings: the files in data/ (settings.json, targets.json, presets.json) read, the
+//   settings they hold restored into the app's view models and saved again, and the search
+//   settings they give (see Settings.cs).
+// saves: finding saves and turning typed paths into world folders (see Saves.cs).
+// sources: the Filters rules and owner names on a world (see Sources.cs).
 using System.Text.Json;
 
 switch (args)
@@ -17,7 +22,23 @@ switch (args)
             return 0;
         }
 
+    case ["saves", var cases, var outPath]:
+        {
+            using var file = File.Create(outPath);
+            using var w = new Utf8JsonWriter(file);
+            Saves.Write(w, cases);
+            return 0;
+        }
+
+    case ["sources", var cases, var outPath]:
+        {
+            using var file = File.Create(outPath);
+            using var w = new Utf8JsonWriter(file);
+            Sources.Write(w, cases);
+            return 0;
+        }
+
     default:
-        Console.Error.WriteLine("usage: PalCalc.AppParityDump settings <cases.json> <out.json>");
+        Console.Error.WriteLine("usage: PalCalc.AppParityDump settings|saves|sources <cases.json> <out.json>");
         return 2;
 }
