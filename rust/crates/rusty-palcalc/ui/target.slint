@@ -1,0 +1,428 @@
+// The Target tab: pick a Pal, passives, attacks, gender, and minimum IVs. The same editor
+// will sit on the Breeding Dashboard & Tree. Rust fills Target (src/app.rs) from
+// palcalc-app's target module. The Target tab's form is never saved; presets are.
+import { Button, ComboBox, LineEdit, ScrollView, Palette } from "std-widgets.slint";
+import { Theme, MutedText, InvalidText, Card, ErrorBox, SearchDropDown, DropItem } from "widgets.slint";
+
+export { DropItem }
+
+export struct PresetItem {
+    name: string,
+    summary: string,
+}
+
+export global Target {
+    in property <string> species-query;
+    in property <int> gender-index;
+    in property <[string]> required-queries;
+    in property <[string]> optional-queries;
+    in property <[string]> attack-queries;
+    in property <string> min-hp;
+    in property <string> min-attack;
+    in property <string> min-defense;
+    in property <bool> hp-ok: true;
+    in property <bool> attack-ok: true;
+    in property <bool> defense-ok: true;
+    in property <string> hp-hint;
+    in property <string> attack-hint;
+    in property <string> defense-hint;
+    in property <string> passive-message;
+    in property <string> attack-message;
+    in property <string> passive-help;
+    in property <string> attack-help;
+    in property <int> skills-tab;
+    in property <[DropItem]> picker-items;
+    in property <[PresetItem]> presets;
+    in property <bool> presets-open;
+    in property <string> readiness;
+    in property <string> summary;
+    in property <string> validation;
+    in property <string> details;
+
+    // Which picker is open: 0 Pal, 1–4 Required, 5–8 Optional, 9–14 Attack Skills.
+    callback picker-opened(which: int);
+    callback species-typed(text: string);
+    callback species-picked(index: int);
+    callback slot-typed(which: int, text: string);
+    callback slot-picked(which: int, index: int);
+    callback gender-picked(index: int);
+    callback iv-edited(which: int, text: string);
+    callback reset();
+    callback skills-tab-picked(index: int);
+    callback presets-toggled();
+    callback preset-apply(index: int);
+    callback preset-rename(index: int);
+    callback preset-overwrite(index: int);
+    callback preset-delete(index: int);
+    callback preset-save-new();
+}
+
+export global Dialog {
+    in property <bool> visible;
+    // true: ask for a name; false: yes/no.
+    in property <bool> asking-name;
+    in property <string> title;
+    in property <string> message;
+    in property <string> name-text;
+    in property <string> name-error;
+    in property <bool> can-save;
+    in property <string> confirm-label;
+    callback name-edited(text: string);
+    callback save();
+    callback confirm();
+    callback cancel();
+}
+
+component SkillTab inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked;
+    height: 32px;
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-item-selected: root.selected;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            color: root.selected ? Palette.foreground : Theme.muted;
+            font-weight: root.selected ? 600 : 400;
+        }
+    }
+    Rectangle {
+        y: parent.height - 2px;
+        height: 2px;
+        background: root.selected ? Palette.accent-background : transparent;
+    }
+    TouchArea { clicked => { root.clicked(); } }
+}
+
+component SlotPair inherits HorizontalLayout {
+    in property <int> left-which;
+    in property <int> right-which;
+    in property <string> left-text;
+    in property <string> right-text;
+    in property <string> placeholder;
+    in property <string> left-name;
+    in property <string> right-name;
+    spacing: 6px;
+    SearchDropDown {
+        horizontal-stretch: 1;
+        text: root.left-text;
+        placeholder: root.placeholder;
+        items: Target.picker-items;
+        accessible-name: root.left-name;
+        opened => { Target.picker-opened(root.left-which); }
+        typed(text) => {
+            Target.picker-opened(root.left-which);
+            Target.slot-typed(root.left-which, text);
+        }
+        picked(index) => { Target.slot-picked(root.left-which, index); }
+    }
+    SearchDropDown {
+        horizontal-stretch: 1;
+        text: root.right-text;
+        placeholder: root.placeholder;
+        items: Target.picker-items;
+        accessible-name: root.right-name;
+        opened => { Target.picker-opened(root.right-which); }
+        typed(text) => {
+            Target.picker-opened(root.right-which);
+            Target.slot-typed(root.right-which, text);
+        }
+        picked(index) => { Target.slot-picked(root.right-which, index); }
+    }
+}
+
+export component TargetPage inherits Rectangle {
+    HorizontalLayout {
+        padding-top: 8px;
+        spacing: 16px;
+
+        ScrollView {
+            horizontal-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                spacing: 10px;
+                Text {
+                    text: "Choose a breeding target";
+                    font-size: 26px;
+                    font-weight: 600;
+                }
+                MutedText {
+                    text: "Pick a species, required or optional passives, attack skills, a gender, and minimum IVs. The solver searches for a Pal that matches.";
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    VerticalLayout {
+                        horizontal-stretch: 2;
+                        spacing: 4px;
+                        Text { text: "Pal"; font-weight: 600; }
+                        SearchDropDown {
+                            text: Target.species-query;
+                            placeholder: "Search species";
+                            items: Target.picker-items;
+                            accessible-name: "Target species";
+                            opened => { Target.picker-opened(0); }
+                            typed(text) => {
+                                Target.picker-opened(0);
+                                Target.species-typed(text);
+                            }
+                            picked(index) => { Target.species-picked(index); }
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 4px;
+                        Text { text: "Gender"; font-weight: 600; }
+                        ComboBox {
+                            model: ["Any", "Male", "Female"];
+                            current-index: Target.gender-index;
+                            accessible-label: "Gender";
+                            selected(value) => {
+                                Target.gender-picked(self.current-index);
+                            }
+                        }
+                    }
+                }
+
+                Card {
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 8px;
+                        HorizontalLayout {
+                            Text {
+                                text: "Skills";
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            Button {
+                                text: "Presets";
+                                accessible-label: "Passive Skill Presets";
+                                clicked => { Target.presets-toggled(); }
+                            }
+                        }
+                        if Target.presets-open: Card {
+                            VerticalLayout {
+                                padding: 8px;
+                                spacing: 6px;
+                                if Target.presets.length == 0: MutedText { text: "No presets yet."; }
+                                for preset[i] in Target.presets: HorizontalLayout {
+                                    spacing: 2px;
+                                    Button {
+                                        horizontal-stretch: 1;
+                                        text: preset.name;
+                                        accessible-label: preset.name;
+                                        clicked => { Target.preset-apply(i); }
+                                        Tooltip { text: @markdown("\{preset.summary}"); }
+                                    }
+                                    Button {
+                                        text: "✎";
+                                        accessible-label: "Rename Preset";
+                                        clicked => { Target.preset-rename(i); }
+                                    }
+                                    Button {
+                                        text: "⟳";
+                                        accessible-label: "Overwrite Preset";
+                                        clicked => { Target.preset-overwrite(i); }
+                                    }
+                                    Button {
+                                        text: "✕";
+                                        accessible-label: "Delete Preset";
+                                        clicked => { Target.preset-delete(i); }
+                                    }
+                                }
+                                Button {
+                                    text: "Save passives as new preset...";
+                                    clicked => { Target.preset-save-new(); }
+                                }
+                            }
+                        }
+                        MutedText { text: Target.passive-help; }
+                        HorizontalLayout {
+                            spacing: 4px;
+                            SkillTab {
+                                text: "Required";
+                                selected: Target.skills-tab == 0;
+                                clicked => { Target.skills-tab-picked(0); }
+                            }
+                            SkillTab {
+                                text: "Optional";
+                                selected: Target.skills-tab == 1;
+                                clicked => { Target.skills-tab-picked(1); }
+                            }
+                            SkillTab {
+                                text: "Attack Skills";
+                                selected: Target.skills-tab == 2;
+                                clicked => { Target.skills-tab-picked(2); }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                        if Target.skills-tab == 0: VerticalLayout {
+                            spacing: 6px;
+                            SlotPair {
+                                left-which: 1;
+                                right-which: 2;
+                                left-text: Target.required-queries[0];
+                                right-text: Target.required-queries[1];
+                                left-name: "Required passive";
+                                right-name: "Required passive";
+                            }
+                            SlotPair {
+                                left-which: 3;
+                                right-which: 4;
+                                left-text: Target.required-queries[2];
+                                right-text: Target.required-queries[3];
+                                left-name: "Required passive";
+                                right-name: "Required passive";
+                            }
+                        }
+                        if Target.skills-tab == 1: VerticalLayout {
+                            spacing: 6px;
+                            SlotPair {
+                                left-which: 5;
+                                right-which: 6;
+                                left-text: Target.optional-queries[0];
+                                right-text: Target.optional-queries[1];
+                                left-name: "Optional passive";
+                                right-name: "Optional passive";
+                            }
+                            SlotPair {
+                                left-which: 7;
+                                right-which: 8;
+                                left-text: Target.optional-queries[2];
+                                right-text: Target.optional-queries[3];
+                                left-name: "Optional passive";
+                                right-name: "Optional passive";
+                            }
+                        }
+                        if Target.skills-tab == 2: VerticalLayout {
+                            spacing: 6px;
+                            MutedText { text: Target.attack-help; }
+                            SlotPair {
+                                left-which: 9;
+                                right-which: 10;
+                                left-text: Target.attack-queries[0];
+                                right-text: Target.attack-queries[1];
+                                placeholder: "Any attack";
+                                left-name: "Required attack skill";
+                                right-name: "Required attack skill";
+                            }
+                            SlotPair {
+                                left-which: 11;
+                                right-which: 12;
+                                left-text: Target.attack-queries[2];
+                                right-text: Target.attack-queries[3];
+                                placeholder: "Any attack";
+                                left-name: "Required attack skill";
+                                right-name: "Required attack skill";
+                            }
+                            SlotPair {
+                                left-which: 13;
+                                right-which: 14;
+                                left-text: Target.attack-queries[4];
+                                right-text: Target.attack-queries[5];
+                                placeholder: "Any attack";
+                                left-name: "Required attack skill";
+                                right-name: "Required attack skill";
+                            }
+                            if Target.attack-message != "": InvalidText { text: Target.attack-message; }
+                        }
+                        if Target.passive-message != "": InvalidText { text: Target.passive-message; }
+                    }
+                }
+
+                Card {
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 8px;
+                        Text { text: "Minimum IVs"; font-weight: 600; }
+                        MutedText {
+                            text: "Enter the lowest IV you want for each stat, from 0 to 100. Leave a box blank (or 0) to accept any value.";
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            alignment: start;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text { text: "Min HP"; vertical-alignment: center; }
+                                LineEdit {
+                                    width: 64px;
+                                    text: Target.min-hp;
+                                    placeholder-text: "Any";
+                                    accessible-label: "Minimum HP IV";
+                                    edited(text) => { Target.iv-edited(0, text); }
+                                    Tooltip { text: @markdown("The lowest HP IV the bred pal should have, from 0 to 100."); }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text { text: "Min ATK"; vertical-alignment: center; }
+                                LineEdit {
+                                    width: 64px;
+                                    text: Target.min-attack;
+                                    placeholder-text: "Any";
+                                    accessible-label: "Minimum Attack IV";
+                                    edited(text) => { Target.iv-edited(1, text); }
+                                    Tooltip { text: @markdown("The lowest Attack IV the bred pal should have, from 0 to 100."); }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text { text: "Min DEF"; vertical-alignment: center; }
+                                LineEdit {
+                                    width: 64px;
+                                    text: Target.min-defense;
+                                    placeholder-text: "Any";
+                                    accessible-label: "Minimum Defense IV";
+                                    edited(text) => { Target.iv-edited(2, text); }
+                                    Tooltip { text: @markdown("The lowest Defense IV the bred pal should have, from 0 to 100."); }
+                                }
+                            }
+                        }
+                        if !Target.hp-ok: InvalidText { text: Target.hp-hint; }
+                        if !Target.attack-ok: InvalidText { text: Target.attack-hint; }
+                        if !Target.defense-ok: InvalidText { text: Target.defense-hint; }
+                    }
+                }
+            }
+        }
+
+        Card {
+            width: 320px;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 8px;
+                alignment: start;
+                HorizontalLayout {
+                    Text {
+                        text: Target.readiness;
+                        font-size: 18px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    Button {
+                        text: "Reset";
+                        min-width: 72px;
+                        clicked => { Target.reset(); }
+                    }
+                }
+                Text {
+                    text: Target.summary;
+                    wrap: word-wrap;
+                }
+                if Target.validation != "": ErrorBox { text: Target.validation; }
+                Text {
+                    text: "Search target";
+                    font-weight: 600;
+                }
+                MutedText { text: Target.details; }
+            }
+        }
+    }
+}
