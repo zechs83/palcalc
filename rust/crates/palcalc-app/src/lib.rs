@@ -14,14 +14,18 @@
 //!   ([`sources`]), and the search settings the boxes give ([`search`])
 //!   (`tests/saves_parity.rs`, `tests/sources_parity.rs`);
 //! - the log file ([`log_file`], `tests/log_parity.rs`) and `--self-check` ([`self_check`],
-//!   `tests/self_check_parity.rs`).
+//!   `tests/self_check_parity.rs`);
+//! - what the Load save screen shows ([`load_save`], `tests/load_save_parity.rs`) and the
+//!   tab bar's Next button ([`navigation`]).
 
 pub mod dotnet_path;
 pub mod english;
 pub mod files;
 pub mod json;
+pub mod load_save;
 pub mod location;
 pub mod log_file;
+pub mod navigation;
 pub mod path_text;
 pub mod remembered;
 pub mod results;
