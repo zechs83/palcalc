@@ -4,6 +4,7 @@
 resolver = "3"
 members = [
     "crates/palcalc-data",
+    "crates/palcalc-gvas",
     "crates/palcalc-ooz",
     "crates/palcalc-save",
     "crates/palcalc-solver",
