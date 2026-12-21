@@ -12,11 +12,17 @@
 //   "savePath":  the save box after restoring;
 //   "restored*": RememberedSettings.Restore into the app's real view models, the edits,
 //                then Capture / CaptureTargets / CapturePresets, written as the app writes
-//                them.
+//                them;
+//   "search":    what pressing Run would check and use: the message when a box is wrong
+//                (SolverResultsViewModel.TryReadLimits), otherwise the solver settings
+//                SolverSettingsFactory.Create builds from the boxes and lists, as RunAsync
+//                calls it (with no Pals); and this computer's processor count.
 // No save is loaded. Run with TZ=UTC so a time with an offset is written the same way
 // on every computer.
+using System.Reflection;
 using System.Text.Json;
 using PalCalc.Model;
+using PalCalc.Solver;
 using PalCalc.UI.Avalonia.Services;
 using PalCalc.UI.Avalonia.ViewModels;
 
@@ -104,7 +110,71 @@ static class Settings
         restored.SaveTargets(remembered.CaptureTargets());
         restored.SavePresets(remembered.CapturePresets());
         WriteFiles(w, "restored", restored);
+        w.WritePropertyName("search");
+        WriteSearch(w, window, db);
         w.WriteEndObject();
+    }
+
+    static void WriteSearch(Utf8JsonWriter w, MainWindowViewModel window, PalDB db)
+    {
+        w.WriteStartObject();
+        w.WriteNumber("processorCount", Environment.ProcessorCount);
+        // The check Run makes is private; called as it is, so its order counts too.
+        var check = typeof(SolverResultsViewModel).GetMethod("TryReadLimits", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        object?[] args = [null, null];
+        if (!(bool)check.Invoke(window.Solve, args)!)
+        {
+            w.WriteString("error", (string)args[1]!);
+            w.WriteEndObject();
+            return;
+        }
+
+        var filters = window.Solve.Filters;
+        var parents = new ParentAllowLists(filters.WildPals.AllowedPals, filters.BredPals.BannedPals);
+        var s = SolverSettingsFactory.Create(
+            db, [], (SolverSearchLimits)args[0]!, window.LoadSave.GameSettings.ToModel(), window.Solve.Surgery.ToOptions(), parents);
+        var game = s.GameSettings;
+        w.WriteNumber("breedingTimeTicks", game.BreedingTime.Ticks);
+        w.WriteBoolean("multipleBreedingFarms", game.MultipleBreedingFarms);
+        w.WriteNumber("massiveEggIncubationTimeTicks", game.MassiveEggIncubationTime.Ticks);
+        w.WriteBoolean("multipleIncubators", game.MultipleIncubators);
+        w.WriteStartArray("grids");
+        foreach (var (type, width) in game.LocationTypeGridWidths.OrderBy(pair => pair.Key.ToString(), StringComparer.Ordinal))
+        {
+            w.WriteStartArray();
+            w.WriteStringValue(type.ToString());
+            w.WriteNumberValue(width);
+            if (game.LocationTypeGridHeights.TryGetValue(type, out var height) && height is int rows)
+                w.WriteNumberValue(rows);
+            else
+                w.WriteNullValue();
+            w.WriteEndArray();
+        }
+        w.WriteEndArray();
+        w.WriteNumber("maxBreedingSteps", s.MaxBreedingSteps);
+        w.WriteNumber("maxSolverIterations", s.MaxSolverIterations);
+        w.WriteNumber("maxWildPals", s.MaxWildPals);
+        Names(w, "allowedWildPals", s.AllowedWildPals.Select(pal => pal.InternalName));
+        Names(w, "bannedBredPals", s.BannedBredPals.Select(pal => pal.InternalName));
+        w.WriteNumber("maxInputIrrelevantPassives", s.MaxInputIrrelevantPassives);
+        w.WriteNumber("maxBredIrrelevantPassives", s.MaxBredIrrelevantPassives);
+        w.WriteNumber("maxEffortTicks", s.MaxEffort.Ticks);
+        w.WriteNumber("maxThreads", s.MaxThreads);
+        w.WriteNumber("maxSurgeryCost", s.MaxSurgeryCost);
+        Names(w, "surgeryPassives", s.SurgeryPassives.Select(skill => skill.InternalName));
+        w.WriteBoolean("skipSurgeryPassivesDuringSearch", s.SkipSurgeryPassivesDuringSearch);
+        w.WriteBoolean("useGenderReversers", s.UseGenderReversers);
+        w.WriteString("specialCakePolicy", s.SpecialCakePolicy.ToString());
+        w.WriteBoolean("trainPals", s.TrainPals);
+        w.WriteEndObject();
+    }
+
+    static void Names(Utf8JsonWriter w, string name, IEnumerable<string> names)
+    {
+        w.WriteStartArray(name);
+        foreach (var n in names)
+            w.WriteStringValue(n);
+        w.WriteEndArray();
     }
 
     static void Type(MainWindowViewModel window, string box, string text)

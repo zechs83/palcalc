@@ -16,7 +16,7 @@ use palcalc_data::GameData;
 use palcalc_gvas::{Guid, Vector};
 
 use crate::level::{GuildInstance, RawBase, RawWorld, VIEWING_CAGE_OBJECT_ID};
-use crate::{Error, LocationType, PalInstance, PlayerFile};
+use crate::{Error, LocationType, PalInstance, PlayerFile, WorldMeta};
 
 /// A player (C# `PlayerInstance`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -565,6 +565,26 @@ fn is_valid_save(files: &[PathBuf]) -> bool {
     } else {
         palcalc_gvas::is_valid(&bytes)
     }
+}
+
+/// `LevelMeta.sav` alone, as the Avalonia app's save finder reads it for a world's label
+/// (only a file with exactly that name): `None` when there isn't one or it doesn't start
+/// like a save.
+pub fn read_level_meta_alone(world_folder: &Path) -> Option<Result<WorldMeta, Error>> {
+    let path = std::fs::read_dir(world_folder)
+        .ok()?
+        .flatten()
+        .find(|e| e.file_name() == "LevelMeta.sav" && e.path().is_file())?
+        .path();
+    let files = [path];
+    if !is_valid_save(&files) {
+        return None;
+    }
+    Some(
+        palcalc_save::read_save_parts(&files)
+            .map_err(Error::from)
+            .and_then(|d| crate::read_level_meta(&d)),
+    )
 }
 
 fn modified(path: &Path) -> Option<SystemTime> {

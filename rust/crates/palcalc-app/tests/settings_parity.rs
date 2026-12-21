@@ -9,7 +9,9 @@
 //!   byte (C# runs its real view models: number boxes, allow lists, Target Pals, presets);
 //! - put the same text in the save box;
 //! - handle typing in the number boxes the same way afterwards (out-of-range numbers put
-//!   back in range, Solver steps raised to match Breeding steps).
+//!   back in range, Solver steps raised to match Breeding steps);
+//! - then refuse to search with the same message, or build the same search settings
+//!   (game timers, limits, allowed wild and banned bred Pals, surgery, cakes).
 //!
 //! Cases: hand-made ones for each rule (comments, trailing commas, odd dates and numbers,
 //! wrong types, nulls), random files built from real game data, and damaged copies of
@@ -17,49 +19,17 @@
 //!
 //! Needs the .NET SDK. `PALCALC_SKIP_CSHARP_PARITY=1` skips it (CI never does).
 
+mod common;
+
 use std::path::Path;
-use std::process::Command;
-use std::sync::Mutex;
+
+use common::{Rng, app_dump, skip};
 
 use palcalc_app::files::{PRESETS_FILE, SETTINGS_FILE, Store, TARGETS_FILE};
 use palcalc_app::remembered::{GameBox, Remembered};
+use palcalc_app::search::{check_settings, grids, processor_count, search_settings};
 use palcalc_data::GameData;
 use serde_json::{Value, json};
-
-/// One `dotnet` at a time: two builds of the same projects at once trip over each other.
-static DOTNET: Mutex<()> = Mutex::new(());
-
-fn skip() -> bool {
-    let skip = std::env::var_os("PALCALC_SKIP_CSHARP_PARITY").is_some();
-    if skip {
-        eprintln!("PALCALC_SKIP_CSHARP_PARITY is set: not comparing with C#");
-    }
-    skip
-}
-
-/// A small, repeatable random source (xorshift64*).
-struct Rng(u64);
-
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 ^= self.0 >> 12;
-        self.0 ^= self.0 << 25;
-        self.0 ^= self.0 >> 27;
-        self.0.wrapping_mul(0x2545_f491_4f6c_dd1d)
-    }
-
-    fn below(&mut self, n: usize) -> usize {
-        (self.next() % n as u64) as usize
-    }
-
-    fn chance(&mut self, percent: u64) -> bool {
-        self.next() % 100 < percent
-    }
-
-    fn pick<'a, T>(&mut self, items: &'a [T]) -> &'a T {
-        &items[self.below(items.len())]
-    }
-}
 
 /// One case: the text of each file (`None` for no file), and boxes typed in after
 /// restoring.
@@ -654,34 +624,66 @@ fn rust_side(db: &GameData, case: &Case, folder: &Path) -> Value {
         "restoredSettings": read("restored", SETTINGS_FILE),
         "restoredTargets": read("restored", TARGETS_FILE),
         "restoredPresets": read("restored", PRESETS_FILE),
+        "search": search_json(db, &remembered),
+    })
+}
+
+/// What pressing Run checks and uses, in the C# dump's shape. The solver keeps the
+/// thread count within the cores, as C#'s `BreedingSolverSettings` does on creation.
+fn search_json(db: &GameData, r: &Remembered) -> Value {
+    let cores = processor_count();
+    let limits = match check_settings(r, cores) {
+        Ok(l) => l,
+        Err(message) => return json!({ "processorCount": cores, "error": message }),
+    };
+    let s = search_settings(r, &limits);
+    let pal_names = |pals: &[palcalc_data::PalIdx]| -> Vec<String> {
+        pals.iter()
+            .map(|&p| db.pal(p).internal_name.clone())
+            .collect()
+    };
+    let mut grid: Vec<(String, i32, Option<i32>)> = grids(&r.game)
+        .sizes
+        .iter()
+        .map(|(t, w, h)| (t.code().to_owned(), *w, *h))
+        .collect();
+    grid.sort();
+    json!({
+        "processorCount": cores,
+        "breedingTimeTicks": s.game_settings.breeding_time_ticks,
+        "multipleBreedingFarms": s.game_settings.multiple_breeding_farms,
+        "massiveEggIncubationTimeTicks": s.game_settings.massive_egg_incubation_time_ticks,
+        "multipleIncubators": s.game_settings.multiple_incubators,
+        "grids": grid.iter().map(|(t, w, h)| json!([t, w, h])).collect::<Vec<_>>(),
+        "maxBreedingSteps": s.max_breeding_steps,
+        "maxSolverIterations": s.max_solver_iterations,
+        "maxWildPals": s.max_wild_pals,
+        "allowedWildPals": pal_names(&s.allowed_wild_pals),
+        "bannedBredPals": pal_names(&s.banned_bred_pals),
+        "maxInputIrrelevantPassives": s.max_input_irrelevant_passives,
+        "maxBredIrrelevantPassives": s.max_bred_irrelevant_passives,
+        "maxEffortTicks": s.max_effort.0,
+        "maxThreads": if s.max_threads <= 0 { cores } else { s.max_threads.clamp(1, cores) },
+        "maxSurgeryCost": s.max_surgery_cost,
+        "surgeryPassives": s.surgery_passives.iter().map(|p| match p {
+            palcalc_data::PassiveRef::Known(i) => db.passive(*i).internal_name.clone(),
+            other => panic!("not a listed passive: {other:?}"),
+        }).collect::<Vec<_>>(),
+        "skipSurgeryPassivesDuringSearch": s.skip_surgery_passives_during_search,
+        "useGenderReversers": s.use_gender_reversers,
+        "specialCakePolicy": format!("{:?}", s.special_cake_policy),
+        "trainPals": s.train_pals,
     })
 }
 
 fn csharp(cases: &[Case], name: &str) -> Vec<Value> {
-    let _one_at_a_time = DOTNET.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
-    let input = dir.join(format!("{name}-settings-cases.json"));
-    let out = dir.join(format!("{name}-settings.json"));
     let list: Vec<Value> = cases.iter().map(Case::json).collect();
-    std::fs::write(&input, serde_json::to_vec(&list).unwrap()).unwrap();
-    let project = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../parity/PalCalc.AppParityDump/PalCalc.AppParityDump.csproj");
-    let status = Command::new("dotnet")
-        .args(["run", "-c", "Release", "--project"])
-        .arg(&project)
-        .args(["--", "settings"])
-        .arg(&input)
-        .arg(&out)
-        // cargo test holds cargo's lock: the solver bridge must not run cargo.
-        .env("SkipCargoBuild", "true")
-        // A time with an offset is then written in UTC, as Rust writes it (with "Z").
-        .env("TZ", "UTC")
-        .stdout(std::process::Stdio::null())
-        .status()
-        .expect("running `dotnet` (needs the .NET SDK; set PALCALC_SKIP_CSHARP_PARITY=1 to skip)");
-    assert!(status.success(), "PalCalc.AppParityDump failed: {status}");
-    let all: Value = serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
-    all.as_array().expect("a list").clone()
+    app_dump(
+        "settings",
+        name,
+        &list,
+        Path::new(env!("CARGO_MANIFEST_DIR")),
+    )
 }
 
 /// C# text as Rust writes it: `\n` line ends (Windows writes `\r\n`), and a time in UTC
@@ -720,6 +722,7 @@ fn check(db: &GameData, cases: &[Case], name: &str) -> usize {
             "restoredSettings",
             "restoredTargets",
             "restoredPresets",
+            "search",
         ] {
             if rust[key] != c[key] {
                 panic!(
