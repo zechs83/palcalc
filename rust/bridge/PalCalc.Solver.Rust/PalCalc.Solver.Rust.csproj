@@ -23,7 +23,12 @@
     <RustTargetDir>$(RustWorkspaceDir)target\release\</RustTargetDir>
     <RustLibraryName Condition="$([MSBuild]::IsOSPlatform('Windows'))">palcalc_solver.dll</RustLibraryName>
     <RustLibraryName Condition="!$([MSBuild]::IsOSPlatform('Windows'))">libpalcalc_solver.so</RustLibraryName>
-    <!-- Pass -p:SkipCargoBuild=true when a prebuilt library is already in RustTargetDir. -->
+    <!--
+      Pass -p:SkipCargoBuild=true (or set the SkipCargoBuild=true environment variable) when a
+      prebuilt library is already in RustTargetDir, or when cargo can't run: the Rust tests
+      start rust/parity/PalCalc.AppParityDump from inside `cargo test`, which holds cargo's
+      lock, so cargo here would wait forever. Skipping without a library builds without it.
+    -->
     <SkipCargoBuild Condition="'$(SkipCargoBuild)' == ''">false</SkipCargoBuild>
   </PropertyGroup>
 
@@ -34,7 +39,8 @@
   </Target>
 
   <ItemGroup>
-    <None Include="$(RustTargetDir)$(RustLibraryName)" Link="$(RustLibraryName)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(RustTargetDir)$(RustLibraryName)" Link="$(RustLibraryName)" CopyToOutputDirectory="PreserveNewest" Visible="false"
+          Condition="'$(SkipCargoBuild)' != 'true' or Exists('$(RustTargetDir)$(RustLibraryName)')" />
   </ItemGroup>
 
   <ItemGroup>
