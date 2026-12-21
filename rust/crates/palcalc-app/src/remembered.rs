@@ -968,9 +968,11 @@ pub fn eq_ignore_case(a: &str, b: &str) -> bool {
     a.chars().map(upper).eq(b.chars().map(upper))
 }
 
-/// C# `StringComparer.OrdinalIgnoreCase` order.
+/// C# `StringComparer.OrdinalIgnoreCase` order: upper case, then UTF-16 code units (so a
+/// character outside the Basic Multilingual Plane sorts before U+E000–U+FFFF, as in .NET).
 pub fn ordinal_ignore_case(a: &str, b: &str) -> Ordering {
-    a.chars().map(upper).cmp(b.chars().map(upper))
+    let up = |s: &str| s.chars().map(upper).collect::<String>();
+    up(a).encode_utf16().cmp(up(b).encode_utf16())
 }
 
 /// Folder paths as the C# app compares them: ignoring case on Windows, exactly elsewhere.

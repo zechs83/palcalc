@@ -116,9 +116,9 @@ static class Sources
     static string? Text(JsonElement e, string name) =>
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
-    static LoadedSave MakeWorld(JsonElement world, PalDB db) => new()
+    internal static LoadedSave MakeWorld(JsonElement world, PalDB db, string folder = "made-up") => new()
     {
-        WorldFolder = "made-up",
+        WorldFolder = folder,
         WorldName = "Made up",
         Players = world.GetProperty("players").EnumerateArray().Select(p => new PlayerInstance
         {

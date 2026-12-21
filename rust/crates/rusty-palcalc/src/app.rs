@@ -2,6 +2,8 @@
 //! `LoadSaveViewModel`, `RememberedSettings`): what the window shows comes from
 //! `palcalc_app`, and each click or edit changes [`State`] and shows it again.
 //!
+//! - The Filters tab's boxes (C# `FiltersViewModel`) follow palcalc-app's `filters`
+//!   module; the guild and player tree is rebuilt from each loaded world.
 //! - Saves are read on a background thread, so the window stays responsive; the result
 //!   comes back to the window's thread.
 //! - Settings are written to `data/settings.json` half a second after the last change, and
@@ -19,19 +21,29 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use palcalc_app::files::{DateTime, Store};
+use palcalc_app::filters::{
+    Bulk, GuildNode, allow_options, allow_status, bulk, container_rows, fresh_tree,
+    has_usable_sources, remember_checked, selection, set_container, source_pals,
+    summary as filters_summary,
+};
 use palcalc_app::load_save::{
     PalRow, Summary, add_recent, fill_from_detected, filter_rows, is_showing_selected_save,
     list_status, load_button, pal_rows, recent_entry, relabel, save_choices, summary,
 };
 use palcalc_app::navigation::{self, NavState};
+use palcalc_app::remembered::CONTAINER_KEYS;
 use palcalc_app::remembered::{GameBox, Remembered, is_blank, same_path};
 use palcalc_app::saves::{DetectedSave, find_saves, home_folder, load_save, normalize_save_path};
-use palcalc_app::search::{game_settings_message, grids};
+use palcalc_app::search::{game_settings_message, grids, processor_count, read_limits};
 use palcalc_data::GameData;
 use palcalc_savegame::LoadedWorld;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
-use crate::{Crash, LoadSave, MainWindow, Nav, PalRowItem, SaveChoiceItem};
+use crate::portraits::portrait;
+use crate::{
+    ContainerItem, Crash, Filters, LoadSave, MainWindow, Nav, PalCheckItem, PalRowItem,
+    SaveChoiceItem, TreeRowItem,
+};
 
 /// Where problems are reported.
 pub const ISSUES_URL: &str = "https://github.com/zechs83/palcalc/issues";
@@ -108,6 +120,10 @@ struct State {
     loaded_path: String,
     rows: Vec<PalRow>,
     search: String,
+    /// The Filters tab's guild and player boxes for the loaded world.
+    tree: Vec<GuildNode>,
+    /// The Filters checklists' search boxes: wild, then bred.
+    pal_queries: [String; 2],
     show_other_tabs: bool,
     tab: usize,
     /// "Start here next time": open the dashboard once the first load works.
@@ -122,6 +138,10 @@ struct Inner {
     options: Options,
     state: RefCell<State>,
     save_timer: Timer,
+    /// Filters' lists, kept so a click changes rows in place (the lists keep their scroll).
+    tree_model: Rc<VecModel<TreeRowItem>>,
+    container_model: Rc<VecModel<ContainerItem>>,
+    pal_models: [Rc<VecModel<PalCheckItem>>; 2],
 }
 
 /// The running app: the window and what it shows.
@@ -160,6 +180,8 @@ impl App {
                 loaded_path: String::new(),
                 rows: Vec::new(),
                 search: String::new(),
+                tree: Vec::new(),
+                pal_queries: [String::new(), String::new()],
                 show_other_tabs: false,
                 tab: navigation::LOAD_SAVE_TAB,
                 open_dashboard_after_load: false,
@@ -167,11 +189,20 @@ impl App {
                 crash_showing: false,
             }),
             save_timer: Timer::default(),
+            tree_model: Rc::new(VecModel::default()),
+            container_model: Rc::new(VecModel::default()),
+            pal_models: [Rc::new(VecModel::default()), Rc::new(VecModel::default())],
         });
+        let filters = ui.global::<Filters>();
+        filters.set_tree(ModelRc::from(inner.tree_model.clone()));
+        filters.set_containers(ModelRc::from(inner.container_model.clone()));
+        filters.set_wild_pals(ModelRc::from(inner.pal_models[0].clone()));
+        filters.set_bred_pals(ModelRc::from(inner.pal_models[1].clone()));
         connect(&ui, &inner);
         inner.push_game_texts();
         inner.push();
         inner.push_rows();
+        inner.push_filters();
 
         inner.clone().guard(|| inner.detect());
         inner.clone().guard(|| inner.start());
@@ -248,6 +279,16 @@ fn connect(ui: &MainWindow, inner: &Rc<Inner>) {
     on!(ls, on_farms_toggled, |me, checked| me
         .farms_toggled(checked));
     on!(ls, on_search_edited, |me, text| me.search_edited(&text));
+    let filters = ui.global::<Filters>();
+    on!(filters, on_tree_clicked, |me, guild, player| me
+        .tree_clicked(guild, player));
+    on!(filters, on_container_clicked, |me, index| me
+        .container_clicked(index));
+    on!(filters, on_query_edited, |me, wild, text| me
+        .pal_query_edited(wild, &text));
+    on!(filters, on_pal_clicked, |me, wild, index| me
+        .pal_clicked(wild, index));
+    on!(filters, on_bulk, |me, wild, what| me.pal_bulk(wild, what));
     on!(nav, on_select_tab, |me, index| me.select_tab(index));
     on!(nav, on_next, |me| me.next());
     on!(crash, on_open_log_folder, |me| {
@@ -435,6 +476,7 @@ impl Inner {
             s.error.clear();
             s.world = None;
             s.rows.clear();
+            s.tree.clear();
             s.summary = Summary::default();
             s.remembered.world_folder = None;
             s.show_other_tabs = navigation::show_other_tabs(s.show_other_tabs, false, true);
@@ -474,6 +516,12 @@ impl Inner {
                     s.summary = summary(&world);
                     s.rows = pal_rows(&world.contents, self.db, &grids(&s.remembered.game));
                     s.remembered.world_folder = Some(s.summary.world_folder.clone());
+                    // The boxes remembered for this world come back.
+                    s.tree = fresh_tree(
+                        Some(&world.contents),
+                        s.remembered.world_folder.as_deref(),
+                        &s.remembered.filters,
+                    );
                     s.remembered.recent_saves = add_recent(
                         &s.remembered.recent_saves,
                         recent_entry(&world, DateTime::now_utc()),
@@ -498,6 +546,7 @@ impl Inner {
         }
         self.push();
         self.push_rows();
+        self.push_filters();
     }
 
     /// A save picked from the dropdown loads at once (unless it's the one on screen).
@@ -602,6 +651,94 @@ impl Inner {
         self.push();
     }
 
+    // --- Filters ---
+
+    /// A guild's box (`player` < 0) or a player's box.
+    fn tree_clicked(self: &Rc<Self>, guild: i32, player: i32) {
+        {
+            let mut s = self.state.borrow_mut();
+            let s = &mut *s;
+            let Some(g) = usize::try_from(guild).ok().and_then(|g| s.tree.get_mut(g)) else {
+                return;
+            };
+            match usize::try_from(player) {
+                Err(_) => g.click(),
+                Ok(p) => {
+                    let Some(node) = g.players.get_mut(p) else {
+                        return;
+                    };
+                    node.checked = !node.checked;
+                }
+            }
+            let folder = s.remembered.world_folder.clone();
+            remember_checked(&mut s.remembered.filters, folder.as_deref(), &s.tree);
+        }
+        self.filters_changed();
+    }
+
+    fn container_clicked(self: &Rc<Self>, index: i32) {
+        {
+            let mut s = self.state.borrow_mut();
+            let Some(&key) = usize::try_from(index)
+                .ok()
+                .and_then(|i| CONTAINER_KEYS.get(i))
+            else {
+                return;
+            };
+            let filters = &mut s.remembered.filters;
+            let on = filters.containers.iter().any(|&(k, on)| k == key && on);
+            set_container(filters, key, !on);
+        }
+        self.filters_changed();
+    }
+
+    fn pal_query_edited(self: &Rc<Self>, wild: bool, text: &str) {
+        text.clone_into(&mut self.state.borrow_mut().pal_queries[usize::from(!wild)]);
+        self.push_filters();
+    }
+
+    fn pal_clicked(self: &Rc<Self>, wild: bool, index: i32) {
+        {
+            let mut s = self.state.borrow_mut();
+            let filters = &mut s.remembered.filters;
+            let list = if wild {
+                &mut filters.wild_pals
+            } else {
+                &mut filters.bred_pals
+            };
+            let Some(entry) = usize::try_from(index).ok().and_then(|i| list.get_mut(i)) else {
+                return;
+            };
+            entry.1 = !entry.1;
+        }
+        self.filters_changed();
+    }
+
+    fn pal_bulk(self: &Rc<Self>, wild: bool, what: i32) {
+        let what = match what {
+            0 => Bulk::SelectAll,
+            1 => Bulk::Clear,
+            _ => Bulk::ResetToDefaults,
+        };
+        {
+            let mut s = self.state.borrow_mut();
+            let filters = &mut s.remembered.filters;
+            let list = if wild {
+                &mut filters.wild_pals
+            } else {
+                &mut filters.bred_pals
+            };
+            bulk(self.db, list, wild, what);
+        }
+        self.filters_changed();
+    }
+
+    fn filters_changed(self: &Rc<Self>) {
+        self.mark_settings();
+        self.push_filters();
+        self.push();
+    }
+
     // --- Showing ---
 
     /// Puts the Game Settings boxes on screen where they differ (a box being typed in only
@@ -658,6 +795,85 @@ impl Inner {
             SharedString::new()
         });
         ls.set_rows(ModelRc::new(VecModel::from(kept)));
+    }
+
+    /// The Filters tab.
+    fn push_filters(&self) {
+        let ui = self.ui();
+        let s = self.state.borrow();
+        let f = ui.global::<Filters>();
+        let world = s.world.as_ref().map(|w| &w.contents);
+        let choices = &s.remembered.filters;
+
+        let sources = source_pals(world, &s.tree, choices);
+        let summary = filters_summary(world, sources.len());
+        f.set_summary(summary.included.into());
+        f.set_player_help(summary.player_help.into());
+
+        let mut tree = Vec::new();
+        for (g, guild) in s.tree.iter().enumerate() {
+            tree.push(TreeRowItem {
+                label: guild.label.as_str().into(),
+                state: match guild.state() {
+                    Some(false) => 0,
+                    Some(true) => 1,
+                    None => 2,
+                },
+                guild: g as i32,
+                player: -1,
+            });
+            for (p, player) in guild.players.iter().enumerate() {
+                tree.push(TreeRowItem {
+                    label: player.label.as_str().into(),
+                    state: i32::from(player.checked),
+                    guild: g as i32,
+                    player: p as i32,
+                });
+            }
+        }
+        update_model(&self.tree_model, tree);
+
+        let filter = selection(&s.tree, choices);
+        let containers = container_rows(world, &filter, choices)
+            .into_iter()
+            .map(|c| ContainerItem {
+                label: c.label.into(),
+                count: c.count_label.into(),
+                hint: c.hint.into(),
+                included: c.included,
+            })
+            .collect();
+        update_model(&self.container_model, containers);
+
+        for (i, wild) in [true, false].into_iter().enumerate() {
+            let list = if wild {
+                &choices.wild_pals
+            } else {
+                &choices.bred_pals
+            };
+            let query = &s.pal_queries[i];
+            let options = allow_options(self.db, list, wild);
+            let shown: Vec<PalCheckItem> = options
+                .iter()
+                .enumerate()
+                .filter(|(_, o)| o.matches(query))
+                .map(|(k, o)| PalCheckItem {
+                    index: k as i32,
+                    display: o.display.as_str().into(),
+                    detail: o.detail.as_str().into(),
+                    allowed: list[k].1,
+                    portrait: portrait(&o.internal_name),
+                })
+                .collect();
+            let allowed = list.iter().filter(|(_, on)| *on).count();
+            let status = allow_status(wild, allowed, list.len(), shown.len());
+            if wild {
+                f.set_wild_status(status.into());
+            } else {
+                f.set_bred_status(status.into());
+            }
+            update_model(&self.pal_models[i], shown);
+        }
     }
 
     /// Everything else on screen.
@@ -721,13 +937,35 @@ impl Inner {
     }
 }
 
-/// What the tab bar depends on. The later tabs aren't built yet, so they report nothing
-/// ready.
+/// What the tab bar depends on. Target and Solve aren't built yet, so they report
+/// nothing ready.
 fn nav_state(s: &State) -> NavState {
+    let world = s.world.as_ref().map(|w| &w.contents);
+    let filters = &s.remembered.filters;
+    let sources = source_pals(world, &s.tree, filters).len();
+    let max_wild = read_limits(&s.remembered.solver, processor_count())
+        .ok()
+        .map(|l| l.max_wild_pals);
+    let wild_allowed = filters.wild_pals.iter().filter(|(_, on)| *on).count();
     NavState {
         show_other_tabs: s.show_other_tabs,
         selected_tab: s.tab,
+        has_sources: has_usable_sources(&s.tree, sources, max_wild, wild_allowed),
         ..NavState::default()
+    }
+}
+
+/// Shows `items` in a list: rows that changed are replaced in place when the length is
+/// the same (so the list keeps its scroll position), otherwise the list is refilled.
+fn update_model<T: Clone + PartialEq + 'static>(model: &VecModel<T>, items: Vec<T>) {
+    if model.row_count() == items.len() {
+        for (i, item) in items.into_iter().enumerate() {
+            if model.row_data(i).as_ref() != Some(&item) {
+                model.set_row_data(i, item);
+            }
+        }
+    } else {
+        model.set_vec(items);
     }
 }
 
