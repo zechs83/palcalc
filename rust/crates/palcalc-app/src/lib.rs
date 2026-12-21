@@ -1,15 +1,21 @@
 //! Rusty PalCalc's app logic, without screens: what the app shows and keeps, built so the
 //! screens (Phase 5) only lay it out.
 //!
-//! So far: the breeding-path text and the results table's labels ([`path_text`],
-//! [`results`]), ported from the C# Avalonia app's `BreedingPathFormatter`,
-//! `BreedingResultFormatter`, `PalLocationFormatter`, `GenderReverser`, `EnglishText`, and
-//! `SolverResultsViewModel.MakeRow`, with the same wording. `tests/path_text_parity.rs`
-//! compares them with the C# code on real searches.
+//! So far:
+//! - the breeding-path text and the results table's labels ([`path_text`], [`results`]),
+//!   ported from the C# Avalonia app's `BreedingPathFormatter`, `BreedingResultFormatter`,
+//!   `PalLocationFormatter`, `GenderReverser`, `EnglishText`, and
+//!   `SolverResultsViewModel.MakeRow`, with the same wording (`tests/path_text_parity.rs`);
+//! - the files in `data/` beside the app ([`files`], with the JSON rules in [`json`]) and
+//!   the settings they hold ([`remembered`]), in the C# app's format, so either app reads
+//!   what the other wrote (`tests/settings_parity.rs`).
 
 pub mod english;
+pub mod files;
+pub mod json;
 pub mod location;
 pub mod path_text;
+pub mod remembered;
 pub mod results;
 
 use palcalc_data::GameData;

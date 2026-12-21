@@ -3080,6 +3080,7 @@ dependencies = [
 name = "palcalc-app"
 version = "0.1.0"
 dependencies = [
+ "log",
  "palcalc-data",
  "palcalc-savegame",
  "palcalc-solver",
