@@ -4,12 +4,16 @@
 //   PalCalc.AppParityDump settings <cases.json> <out.json>
 //   PalCalc.AppParityDump saves <cases.json> <out.json>
 //   PalCalc.AppParityDump sources <cases.json> <out.json>
+//   PalCalc.AppParityDump log <cases.json> <out.json>
+//   PalCalc.AppParityDump self-check <cases.json> <out.json>
 //
 // settings: the files in data/ (settings.json, targets.json, presets.json) read, the
 //   settings they hold restored into the app's view models and saved again, and the search
 //   settings they give (see Settings.cs).
 // saves: finding saves and turning typed paths into world folders (see Saves.cs).
 // sources: the Filters rules and owner names on a world (see Sources.cs).
+// log: the log file in data/ (see LogFile.cs).
+// self-check: --self-check's save line and sample search (see SelfCheckDump.cs).
 using System.Text.Json;
 
 switch (args)
@@ -38,7 +42,23 @@ switch (args)
             return 0;
         }
 
+    case ["log", var cases, var outPath]:
+        {
+            using var file = File.Create(outPath);
+            using var w = new Utf8JsonWriter(file);
+            LogFile.Write(w, cases);
+            return 0;
+        }
+
+    case ["self-check", var cases, var outPath]:
+        {
+            using var file = File.Create(outPath);
+            using var w = new Utf8JsonWriter(file);
+            SelfCheckDump.Write(w, cases);
+            return 0;
+        }
+
     default:
-        Console.Error.WriteLine("usage: PalCalc.AppParityDump settings|saves|sources <cases.json> <out.json>");
+        Console.Error.WriteLine("usage: PalCalc.AppParityDump settings|saves|sources|log|self-check <cases.json> <out.json>");
         return 2;
 }

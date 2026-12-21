@@ -567,6 +567,12 @@ fn is_valid_save(files: &[PathBuf]) -> bool {
     }
 }
 
+/// Whether the world's `Level.sav` starts like a save (C# `StandardSaveGame.IsValid`);
+/// [`load_world`] refuses the world otherwise.
+pub fn level_is_valid(world_folder: &Path) -> bool {
+    is_valid_save(&parts(world_folder, "Level.sav"))
+}
+
 /// `LevelMeta.sav` alone, as the Avalonia app's save finder reads it for a world's label
 /// (only a file with exactly that name): `None` when there isn't one or it doesn't start
 /// like a save.

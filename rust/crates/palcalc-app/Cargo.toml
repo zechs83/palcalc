@@ -1,6 +1,6 @@
 # Rusty PalCalc's app logic without screens: the breeding-path text and results-table
 # labels (Phase 3b), the files in data/ (settings, Target Pals, presets; Phase 4a), finding
-# saves, the Filters rules, and the search settings (Phase 4b), and later the log and the
+# saves, the Filters rules, and the search settings (Phase 4b), and the log and the
 # self-check (Phase 4c). Checked against the C# Avalonia app's own code by the tests in
 # tests/.
 [package]
@@ -11,8 +11,11 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# Local time for the log file (already in the lockfile through Slint).
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 log = "0.4"
 palcalc-data = { path = "../palcalc-data" }
+palcalc-ooz = { path = "../palcalc-ooz" }
 palcalc-savegame = { path = "../palcalc-savegame" }
 palcalc-solver = { path = "../palcalc-solver" }
 
