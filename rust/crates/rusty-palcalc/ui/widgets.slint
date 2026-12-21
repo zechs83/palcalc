@@ -241,3 +241,100 @@ export component SaveDropDown inherits Rectangle {
         }
     }
 }
+
+// A check box that also shows "partly checked" (a guild with only some players checked).
+// Unlike Slint's CheckBox it never changes itself: a click calls `clicked`, and Rust puts
+// the new state back, so the box always shows what the app holds. Optional: a muted second
+// line and a small picture before the text.
+export component Check inherits Rectangle {
+    in property <string> text;
+    // 0 off, 1 on, 2 partly.
+    in property <int> state;
+    in property <string> detail;
+    in property <image> icon;
+    in property <bool> show-icon;
+    in property <bool> enabled: true;
+    callback clicked;
+
+    min-height: max(24px, layout.min-height);
+    accessible-role: checkbox;
+    accessible-checkable: true;
+    accessible-checked: root.state == 1;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    forward-focus: keys;
+
+    layout := HorizontalLayout {
+        spacing: 10px;
+        alignment: start;
+        VerticalLayout {
+            alignment: center;
+            box := Rectangle {
+                width: 18px;
+                height: 18px;
+                border-radius: 3px;
+                border-width: root.state == 0 ? 1px : 0;
+                border-color: Palette.border;
+                background: root.state != 0 ? (area.has-hover ? Palette.accent-background.brighter(0.1) : Palette.accent-background)
+                    : area.has-hover ? Palette.foreground.transparentize(0.9) : transparent;
+                opacity: root.enabled ? 1 : 0.5;
+                if root.state == 1: Path {
+                    width: 11px;
+                    height: 8px;
+                    viewbox-width: 11;
+                    viewbox-height: 8;
+                    fill: Palette.accent-foreground;
+                    commands: "M0 4 L1 3.3 L3.5 5.8 L9.6 0 L10.3 0.7 L3.5 7.4 Z";
+                }
+                if root.state == 2: Rectangle {
+                    width: 9px;
+                    height: 2px;
+                    background: Palette.accent-foreground;
+                }
+            }
+        }
+        if root.show-icon: Image {
+            source: root.icon;
+            width: 28px;
+            height: 28px;
+            image-fit: contain;
+        }
+        VerticalLayout {
+            alignment: center;
+            Text {
+                text: root.text;
+                color: root.enabled ? Palette.foreground : Theme.muted;
+                overflow: elide;
+            }
+            if root.detail != "": Text {
+                text: root.detail;
+                color: Theme.muted;
+                font-size: 12px;
+                overflow: elide;
+            }
+        }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            keys.focus();
+            if (root.enabled) { root.clicked(); }
+        }
+    }
+    keys := FocusScope {
+        width: 0;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == Key.Return) {
+                if (root.enabled) { root.clicked(); }
+                return accept;
+            }
+            return reject;
+        }
+    }
+    if keys.has-focus: Rectangle {
+        border-width: 1px;
+        border-radius: 4px;
+        border-color: Palette.foreground.transparentize(0.4);
+    }
+}

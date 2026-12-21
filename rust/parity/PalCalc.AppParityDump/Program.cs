@@ -7,6 +7,7 @@
 //   PalCalc.AppParityDump log <cases.json> <out.json>
 //   PalCalc.AppParityDump self-check <cases.json> <out.json>
 //   PalCalc.AppParityDump load-save <cases.json> <out.json>
+//   PalCalc.AppParityDump filters <cases.json> <out.json>
 //
 // settings: the files in data/ (settings.json, targets.json, presets.json) read, the
 //   settings they hold restored into the app's view models and saved again, and the search
@@ -16,6 +17,7 @@
 // log: the log file in data/ (see LogFile.cs).
 // self-check: --self-check's save line and sample search (see SelfCheckDump.cs).
 // load-save: what the Load save screen shows (see LoadSaveDump.cs).
+// filters: what the Filters screen shows as its boxes are clicked (see FiltersDump.cs).
 using System.Text.Json;
 
 switch (args)
@@ -68,7 +70,15 @@ switch (args)
             return 0;
         }
 
+    case ["filters", var cases, var outPath]:
+        {
+            using var file = File.Create(outPath);
+            using var w = new Utf8JsonWriter(file);
+            FiltersDump.Write(w, cases);
+            return 0;
+        }
+
     default:
-        Console.Error.WriteLine("usage: PalCalc.AppParityDump settings|saves|sources|log|self-check|load-save <cases.json> <out.json>");
+        Console.Error.WriteLine("usage: PalCalc.AppParityDump settings|saves|sources|log|self-check|load-save|filters <cases.json> <out.json>");
         return 2;
 }
