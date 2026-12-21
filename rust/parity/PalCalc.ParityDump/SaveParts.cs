@@ -226,7 +226,7 @@ static class SaveParts
     static string Passive(PassiveSkill p) => p is UnrecognizedPassiveSkill ? "?" + p.InternalName : p.InternalName;
     static string Attack(ActiveSkill a) => a is UnrecognizedActiveSkill ? "?" + a.InternalName : a.InternalName;
 
-    static void WritePal(Utf8JsonWriter w, PalInstance p)
+    internal static void WritePal(Utf8JsonWriter w, PalInstance p)
     {
         w.WriteStartObject();
         w.WriteString("id", p.PalInstanceId is PalInstanceId id ? $"{id.PlayerUId}/{id.InstanceId}" : null);

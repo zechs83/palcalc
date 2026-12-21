@@ -8,7 +8,7 @@ Rusty PalCalc is PalCalc Avalonia Edition rewritten in Rust, one section at a ti
 |---|---|---|
 | 0 | Cargo workspace + Slint trial app | **Done** (this layout, `prototypes/slint-trial`) |
 | 1 | Game data (`PalCalc.Model`): read `db.json`/`breeding.json` directly | **Done** (`crates/palcalc-data`) |
-| 2 | Save reader (`PalCalc.SaveReader`): 2a Oodle decoder and save files (`crates/palcalc-ooz`, `crates/palcalc-save`), 2b the save data format (GVAS, `crates/palcalc-gvas`), 2c Pals, players, and guilds | 2a, 2b **Done**; 2c-1 (`crates/palcalc-savegame`: Pals, players, storage, world details) done, 2c-2 (the whole world) next |
+| 2 | Save reader (`PalCalc.SaveReader`): 2a Oodle decoder and save files (`crates/palcalc-ooz`, `crates/palcalc-save`), 2b the save data format (GVAS, `crates/palcalc-gvas`), 2c Pals, players, and guilds | **Done** (2c: `crates/palcalc-savegame` loads a whole world folder) |
 | 3 | Solver cleanup: a Rust-native API and the path text the screens show | |
 | 4 | App logic without screens: settings, Target Pals, presets (same `data/*.json` files), log, self-check | |
 | 5 | GUI in Slint, tab by tab | |
@@ -24,8 +24,8 @@ Until step 6 the app players download is still the C# Avalonia app, which alread
 | `crates/palcalc-data/` | The game data: every Pal, passive, attack, and element, and the breeding table, read from upstream's `PalCalc.Model/db.json` and `breeding.json` (packed into the program), with the lookups the C# `PalDB` and `PalBreedingDB` offer. The solver doesn't use it yet (step 3). |
 | `crates/palcalc-ooz/` | Unpacks Oodle Kraken and Mermaid data (Palworld's `PlM` saves): a Rust translation of ooz, the code behind the `libooz` library the C# app uses. **GPL-3.0-or-later** (see Licenses). `make-samples.sh` remakes its test samples. |
 | `crates/palcalc-save/` | Opens save files: reads the header and unpacks the data (Oodle through `palcalc-ooz`, or zlib), like the C# `CompressedSAV`. Xbox / Game Pass saves aren't supported. |
-| `crates/palcalc-gvas/` | Reads the data inside an unpacked save (Unreal's GVAS format), like the C# `FArchiveReader` and `FArchive/Custom/` readers: walks the tree of properties and reports each value, with its path, to a handler, which can skip parts it doesn't need. `cargo run --release -p palcalc-gvas --example walk -- <file.sav>` times a save. Turning this into Pals, players, and guilds is step 2c. |
-| `crates/palcalc-savegame/` | Turns save data into Pals, players, and world details, like the C# `SaveFile/` classes: `LevelMeta.sav` (world name, host, day), `Players/*.sav` (a player's IDs and Pal containers), Dimensional and Global Pal Storage, and the characters in `Level.sav`. Where C# would fail on a save (a value of the wrong type, a missing value it needs), this fails too. Putting the whole world together (containers, guilds, bases) is step 2c-2. |
+| `crates/palcalc-gvas/` | Reads the data inside an unpacked save (Unreal's GVAS format), like the C# `FArchiveReader` and `FArchive/Custom/` readers: walks the tree of properties and reports each value, with its path, to a handler, which can skip parts it doesn't need. `cargo run --release -p palcalc-gvas --example walk -- <file.sav>` times a save. `crates/palcalc-savegame` turns it into Pals, players, and guilds. |
+| `crates/palcalc-savegame/` | Turns save data into Pals, players, and worlds, like the C# `SaveFile/` classes: `LevelMeta.sav` (world name, host, day), `Players/*.sav` (a player's IDs and Pal containers), Dimensional and Global Pal Storage, and `Level.sav` (characters, Pal containers, guilds, bases, map objects). `load_world` loads a whole world folder the way the app does, including C#'s guesses (containers not listed anywhere are guessed by size, players only seen as owners become "Unknown" players). Where C# would fail on a save (a value of the wrong type, a missing value it needs), this fails too. `cargo run --release -p palcalc-savegame --example load -- <world folder>` times a world. |
 | `crates/palcalc-solver/` | The breeding solver. Builds `libpalcalc_solver.so` (Linux) or `palcalc_solver.dll` (Windows) for the C# app, and a Rust library for the Rust app. |
 | `prototypes/slint-trial/` | A small Slint app that tries what the real screens need: dark theme, a searchable Pal dropdown, a zoomable breeding tree with portraits, one-file builds. Not shipped. |
 | `parity/PalCalc.ParityDump/` | A small C# program that writes what the C# engine reads as plain JSON (game data; unpacked saves as lengths and hashes; what the save reader finds inside each save; the players, world details, and Pals read from it). Each crate's `tests/csharp_parity.rs` runs it and compares. It stays after the C# app is removed. |
@@ -40,7 +40,7 @@ CI: `.github/workflows/rust.yml` runs format, lint, and tests (including the C# 
 
 You need Rust (`sudo pacman -S rustup`, then `rustup default stable`) and the .NET SDK: the comparison tests run the C# program in `parity/`. To run the Rust tests without .NET, set `PALCALC_SKIP_CSHARP_PARITY=1` (CI never skips them).
 
-To also compare real saves with the C# reader, point `PALCALC_TEST_SAVES` at a folder of them (every `.sav` file under it is checked; saves stay on your computer and are never committed):
+To also compare real saves with the C# reader, point `PALCALC_TEST_SAVES` at a folder of them (every `.sav` file and every world folder under it is checked; saves stay on your computer and are never committed):
 
 ```fish
 PALCALC_TEST_SAVES=~/Games/PalCalc-test/saves cargo test --release -p palcalc-save -p palcalc-gvas -p palcalc-savegame
