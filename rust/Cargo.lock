@@ -3080,10 +3080,12 @@ dependencies = [
 name = "palcalc-app"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "flate2",
  "log",
  "palcalc-data",
  "palcalc-gvas",
+ "palcalc-ooz",
  "palcalc-save",
  "palcalc-savegame",
  "palcalc-solver",
