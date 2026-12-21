@@ -948,6 +948,7 @@ fn describe_specifier(
             }
         ),
     ]
+    // C# joins with Environment.NewLine (`\r\n` on Windows). Slint wants `\n`.
     .join("\n")
 }
 
