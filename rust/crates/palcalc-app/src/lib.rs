@@ -18,7 +18,9 @@
 //! - what the Load save screen shows ([`load_save`], `tests/load_save_parity.rs`) and the
 //!   tab bar's Next button ([`navigation`]);
 //! - what the Filters screen shows and how its boxes behave ([`filters`],
-//!   `tests/filters_parity.rs`).
+//!   `tests/filters_parity.rs`);
+//! - what the Target screen shows and how its pickers and presets behave ([`target`],
+//!   `tests/target_parity.rs`).
 
 pub mod dotnet_path;
 pub mod english;
@@ -36,6 +38,7 @@ pub mod saves;
 pub mod search;
 pub mod self_check;
 pub mod sources;
+pub mod target;
 
 use palcalc_data::GameData;
 use palcalc_savegame::{LocationType, PalInstance};
