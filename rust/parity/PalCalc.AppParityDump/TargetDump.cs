@@ -299,7 +299,9 @@ static class TargetDump
         w.WriteString("readiness", t.ReadinessLabel);
         w.WriteString("summary", t.Summary);
         w.WriteString("validation", t.ValidationMessage);
-        w.WriteString("details", t.SpecifierDetails);
+        // C# joins these lines with Environment.NewLine (`\r\n` on Windows). Rust and
+        // the Slint screen use `\n`, same as the path-text dump.
+        w.WriteString("details", t.SpecifierDetails.Replace("\r\n", "\n"));
         w.WriteBoolean("isValid", t.IsValid);
         w.WriteBoolean("hasSpecies", t.HasSpecies);
         w.WriteBoolean("hpOk", t.HpIsValid);
