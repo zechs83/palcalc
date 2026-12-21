@@ -456,11 +456,14 @@ fn starts_with_ignore_case(text: &str, part: &str) -> bool {
 }
 
 /// A time as C# writes it with `"g"` and US English settings, in local time:
-/// `M/d/yyyy h:mm AM`, with a narrow no-break space (U+202F) before AM/PM as .NET's
-/// language data has it.
+/// `M/d/yyyy h:mm AM`. Before AM/PM, .NET puts a narrow no-break space (U+202F) on Linux
+/// (its ICU language data) and a plain space on Windows (Windows' own).
 pub fn general_date(time: SystemTime) -> String {
     let local: chrono::DateTime<chrono::Local> = time.into();
-    local.format("%-m/%-d/%Y %-I:%M\u{202f}%p").to_string()
+    let space = if cfg!(windows) { " " } else { "\u{202f}" };
+    local
+        .format(&format!("%-m/%-d/%Y %-I:%M{space}%p"))
+        .to_string()
 }
 
 /// Once Steam saves are found: an empty save box gets the most recently played world, so a
