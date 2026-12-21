@@ -38,6 +38,7 @@ pub use level::{
 pub use world::{
     BaseInstance, ContainerKind, DEFAULT_PARTY_SIZE, GPS_CONTAINER_ID, LoadedWorld, PalContainer,
     PlayerData, PlayerInstance, WorldContents, assemble, dps_container_id, load_world,
+    read_level_meta_alone,
 };
 
 use characters::{CharacterReader, Source};
