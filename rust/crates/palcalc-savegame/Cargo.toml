@@ -1,0 +1,18 @@
+# Turns Palworld save data into Pals, players, and guilds for Rusty PalCalc, like
+# PalCalc.SaveReader's SaveFile/ classes. Checked against them by tests/csharp_parity.rs. See
+# ../../README.md.
+[package]
+name = "palcalc-savegame"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+palcalc-data = { path = "../palcalc-data" }
+palcalc-gvas = { path = "../palcalc-gvas" }
+palcalc-save = { path = "../palcalc-save" }
+
+[dev-dependencies]
+flate2 = "1"
+serde_json = "1"
