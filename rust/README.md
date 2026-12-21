@@ -8,7 +8,7 @@ Rusty PalCalc is PalCalc Avalonia Edition rewritten in Rust, one section at a ti
 |---|---|---|
 | 0 | Cargo workspace + Slint trial app | **Done** (this layout, `prototypes/slint-trial`) |
 | 1 | Game data (`PalCalc.Model`): read `db.json`/`breeding.json` directly | **Done** (`crates/palcalc-data`) |
-| 2 | Save reader (`PalCalc.SaveReader`): 2a Oodle decoder and save files (`crates/palcalc-ooz`, `crates/palcalc-save`), 2b the save data format (GVAS), 2c Pals, players, and guilds | 2a **Done**, 2b next |
+| 2 | Save reader (`PalCalc.SaveReader`): 2a Oodle decoder and save files (`crates/palcalc-ooz`, `crates/palcalc-save`), 2b the save data format (GVAS, `crates/palcalc-gvas`), 2c Pals, players, and guilds | 2a, 2b **Done**, 2c next |
 | 3 | Solver cleanup: a Rust-native API and the path text the screens show | |
 | 4 | App logic without screens: settings, Target Pals, presets (same `data/*.json` files), log, self-check | |
 | 5 | GUI in Slint, tab by tab | |
@@ -24,9 +24,10 @@ Until step 6 the app players download is still the C# Avalonia app, which alread
 | `crates/palcalc-data/` | The game data: every Pal, passive, attack, and element, and the breeding table, read from upstream's `PalCalc.Model/db.json` and `breeding.json` (packed into the program), with the lookups the C# `PalDB` and `PalBreedingDB` offer. The solver doesn't use it yet (step 3). |
 | `crates/palcalc-ooz/` | Unpacks Oodle Kraken and Mermaid data (Palworld's `PlM` saves): a Rust translation of ooz, the code behind the `libooz` library the C# app uses. **GPL-3.0-or-later** (see Licenses). `make-samples.sh` remakes its test samples. |
 | `crates/palcalc-save/` | Opens save files: reads the header and unpacks the data (Oodle through `palcalc-ooz`, or zlib), like the C# `CompressedSAV`. Xbox / Game Pass saves aren't supported. |
+| `crates/palcalc-gvas/` | Reads the data inside an unpacked save (Unreal's GVAS format), like the C# `FArchiveReader` and `FArchive/Custom/` readers: walks the tree of properties and reports each value, with its path, to a handler, which can skip parts it doesn't need. `cargo run --release -p palcalc-gvas --example walk -- <file.sav>` times a save. Turning this into Pals, players, and guilds is step 2c. |
 | `crates/palcalc-solver/` | The breeding solver. Builds `libpalcalc_solver.so` (Linux) or `palcalc_solver.dll` (Windows) for the C# app, and a Rust library for the Rust app. |
 | `prototypes/slint-trial/` | A small Slint app that tries what the real screens need: dark theme, a searchable Pal dropdown, a zoomable breeding tree with portraits, one-file builds. Not shipped. |
-| `parity/PalCalc.ParityDump/` | A small C# program that writes what the C# engine reads as plain JSON (game data; unpacked saves as lengths and hashes). Each crate's `tests/csharp_parity.rs` runs it and compares. It stays after the C# app is removed. |
+| `parity/PalCalc.ParityDump/` | A small C# program that writes what the C# engine reads as plain JSON (game data; unpacked saves as lengths and hashes; what the save reader finds inside each save). Each crate's `tests/csharp_parity.rs` runs it and compares. It stays after the C# app is removed. |
 | `bridge/PalCalc.Solver.Rust/` | The C# bridge. `RustBreedingSolver` is used like the C# `BreedingSolver`. `dotnet build` runs `cargo build` for you. |
 | `bridge/PalCalc.Solver.Rust.Tests/` | Tests: the Rust solver's answers against the C# solver's (whole searches and single formulas), plus progress, Pause, Cancel, and errors. |
 | `bridge/PROTOCOL.md` | The JSON formats and C functions the bridge uses. |
@@ -41,7 +42,7 @@ You need Rust (`sudo pacman -S rustup`, then `rustup default stable`) and the .N
 To also compare real saves with the C# reader, point `PALCALC_TEST_SAVES` at a folder of them (every `.sav` file under it is checked; saves stay on your computer and are never committed):
 
 ```fish
-PALCALC_TEST_SAVES=~/Games/PalCalc-test/saves cargo test --release -p palcalc-save
+PALCALC_TEST_SAVES=~/Games/PalCalc-test/saves cargo test --release -p palcalc-save -p palcalc-gvas
 ```
 
 ```fish
