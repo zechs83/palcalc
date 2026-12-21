@@ -955,7 +955,7 @@ pub fn dotnet_trim(text: &str) -> &str {
 }
 
 /// .NET's simple upper-case mapping of one character (one character in, one out).
-fn upper(c: char) -> char {
+pub(crate) fn upper(c: char) -> char {
     let mut up = c.to_uppercase();
     match (up.next(), up.next()) {
         (Some(u), None) => u,

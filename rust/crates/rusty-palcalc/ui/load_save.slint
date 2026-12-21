@@ -1,0 +1,356 @@
+// The Load save tab: pick a save, read it, and see what's in it. Game Settings sit here
+// too (collapsed), since they change the time estimates and Palbox slot numbers. Rust
+// fills LoadSave (src/app.rs) from palcalc-app's load_save module; the dashboard will
+// show the same Game Settings through the same global.
+import { Button, CheckBox, LineEdit, ListView, ScrollView, ProgressIndicator, Palette } from "std-widgets.slint";
+import { Theme, MutedText, InvalidText, Card, ErrorBox, ExpanderHeader, SaveDropDown, SaveChoiceItem } from "widgets.slint";
+
+// The help text shown on hover.
+export global Help {
+    out property <string> breeding-time: "The average time it takes to produce an egg. Used to estimate how long it will take to produce a pal with specific properties.\nThis value is doubled internally to account for pal inactivity at night.";
+    out property <string> massive-egg-incubation: "How long it takes to incubate a massive egg without any bonuses (temperature modifiers).";
+    out property <string> multiple-breeding-farms: "Whether multiple breeding farms will be used.\nIf enabled, the time to breed a pal from two other bred pals is based on the longest breeding time between the parents.\nIf disabled, the time to breed a pal is always based on the sum of the time required for the parents.";
+    out property <string> palbox-tab-size: "The size of a tab in your Palbox. This is used when displaying the locations of Pals in your Palbox.\n\nThe default is 6x5. This shouldn't be changed unless you use a mod which changes the size of a Palbox tab.";
+}
+
+// One row of the Pal list; numbers come as text.
+export struct PalRowItem {
+    species: string,
+    nickname: string,
+    gender: string,
+    level: string,
+    passives: string,
+    hp: string,
+    attack: string,
+    defense: string,
+    owner: string,
+    location: string,
+}
+
+export global LoadSave {
+    // The dropdown.
+    in property <[SaveChoiceItem]> choices;
+    in property <int> selected-choice: -1;
+    in property <bool> can-edit-path: true;
+    in property <bool> can-browse: true;
+    in property <bool> can-load;
+    in property <string> load-label: "Load";
+    in property <string> load-tip: "Read the chosen save.";
+    // A problem with the files in data/.
+    in property <string> settings-notice;
+
+    // Game Settings.
+    in-out property <bool> game-expanded;
+    in-out property <string> breeding-seconds;
+    in-out property <string> incubation-minutes;
+    in-out property <bool> multiple-farms;
+    in-out property <string> palbox-width;
+    in-out property <string> palbox-height;
+    in property <string> game-message;
+
+    // Reading and what was read.
+    in property <bool> loading;
+    in property <string> error;
+    in property <bool> has-save;
+    in property <string> world-name;
+    in property <string> detail-line;
+    in property <string> counts-line;
+    in property <string> players-line;
+    in property <string> guilds-line;
+    in property <string> world-folder;
+    in property <string> modified-line;
+
+    // The Pal list.
+    in-out property <string> search;
+    in property <bool> can-filter;
+    in property <string> list-status;
+    in property <[PalRowItem]> rows;
+
+    callback choose(index: int);
+    callback browse();
+    callback load();
+    // A Game Settings box changed: 0 breeding, 1 incubation, 2 Palbox width, 3 height.
+    callback game-text-edited(which: int, text: string);
+    callback farms-toggled(checked: bool);
+    callback search-edited(text: string);
+}
+
+// Column widths, shared by the header and the rows.
+global Columns {
+    out property <length> species: 140px;
+    out property <length> nickname: 120px;
+    out property <length> gender: 70px;
+    out property <length> level: 40px;
+    out property <length> number: 48px;
+    out property <length> owner: 120px;
+}
+
+component Cell inherits Text {
+    overflow: elide;
+    vertical-alignment: center;
+}
+
+component PalColumns inherits HorizontalLayout {
+    in property <PalRowItem> item;
+    in property <bool> header;
+    spacing: 8px;
+    Cell { width: Columns.species; text: root.item.species; color: root.header ? Theme.muted : Palette.foreground; font-weight: root.header ? 600 : 400; }
+    Cell { width: Columns.nickname; text: root.item.nickname; color: root.header ? Theme.muted : Palette.foreground; font-weight: root.header ? 600 : 400; }
+    Cell { width: Columns.gender; text: root.item.gender; color: root.header ? Theme.muted : Palette.foreground; font-weight: root.header ? 600 : 400; }
+    Cell { width: Columns.level; text: root.item.level; color: root.header ? Theme.muted : Palette.foreground; font-weight: root.header ? 600 : 400; }
+    Cell { horizontal-stretch: 2; min-width: 60px; preferred-width: 60px; text: root.item.passives; color: root.header ? Theme.muted : Palette.foreground; font-weight: root.header ? 600 : 400; }
+    Cell { width: Columns.number; text: root.item.hp; color: root.header ? Theme.muted : Palette.foreground; font-weight: root.header ? 600 : 400; }
+    Cell { width: Columns.number; text: root.item.attack; color: root.header ? Theme.muted : Palette.foreground; font-weight: root.header ? 600 : 400; }
+    Cell { width: Columns.number; text: root.item.defense; color: root.header ? Theme.muted : Palette.foreground; font-weight: root.header ? 600 : 400; }
+    Cell { width: Columns.owner; text: root.item.owner; color: root.header ? Theme.muted : Palette.foreground; font-weight: root.header ? 600 : 400; }
+    Cell { horizontal-stretch: 2; min-width: 60px; preferred-width: 60px; text: root.item.location; color: root.header ? Theme.muted : Palette.foreground; font-weight: root.header ? 600 : 400; }
+}
+
+// A Game Settings label with its help on hover.
+component SettingLabel inherits Text {
+    in property <string> help;
+    vertical-alignment: center;
+    TouchArea {
+        Tooltip { text: @markdown("\{root.help}"); }
+    }
+}
+
+export component LoadSavePage inherits Rectangle {
+    // The page scrolls so Game Settings and the summary can't push the Pal list off a
+    // small window; the list has its own height (320 to 560 pixels).
+    ScrollView {
+        page := VerticalLayout {
+            width: parent.visible-width;
+            alignment: start;
+            padding-left: 8px;
+            padding-right: 8px;
+            padding-top: 12px;
+            padding-bottom: 16px;
+            spacing: 16px;
+
+            VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: "Load a Palworld save";
+                    font-size: 26px;
+                    font-weight: 600;
+                }
+                MutedText {
+                    text: "Pick a save from the list, or use Browse to choose its Level.sav file. The save is only read, never changed.";
+                }
+            }
+
+            // Recent saves and Steam saves found on this computer. Picking one, or picking
+            // Level.sav with Browse, loads it right away. The button says Reload once
+            // that save is on screen.
+            HorizontalLayout {
+                spacing: 8px;
+                SaveDropDown {
+                    horizontal-stretch: 1;
+                    choices: LoadSave.choices;
+                    selected: LoadSave.selected-choice;
+                    enabled: LoadSave.can-edit-path;
+                    placeholder: "No saves found yet. Use Browse to pick Level.sav.";
+                    chosen(index) => { LoadSave.choose(index); }
+                    Tooltip { text: @markdown("Recent saves and Steam saves found on this computer. Picking one loads it."); }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Button {
+                        text: "Browse…";
+                        min-width: 96px;
+                        enabled: LoadSave.can-browse;
+                        clicked => { LoadSave.browse(); }
+                        Tooltip { text: @markdown("Choose the Level.sav file inside your Palworld save folder."); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Button {
+                        text: LoadSave.load-label;
+                        primary: true;
+                        min-width: 96px;
+                        enabled: LoadSave.can-load;
+                        clicked => { LoadSave.load(); }
+                        Tooltip { text: @markdown("\{LoadSave.load-tip}"); }
+                    }
+                }
+            }
+
+            if LoadSave.settings-notice != "": InvalidText {
+                text: LoadSave.settings-notice;
+            }
+
+            // Starts collapsed so the save and the Pal list stay on screen.
+            ExpanderHeader {
+                header: "Game Settings";
+                expanded <=> LoadSave.game-expanded;
+            }
+            if LoadSave.game-expanded: Card {
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 8px;
+                        MutedText {
+                            text: "These change the time estimate and how Palbox slots are numbered. PalCalc still only reads the save.";
+                        }
+                        GridLayout {
+                            spacing-horizontal: 12px;
+                            spacing-vertical: 8px;
+                            Row {
+                                SettingLabel { text: "Breeding time (seconds)"; help: Help.breeding-time; horizontal-stretch: 1; }
+                                LineEdit {
+                                    width: 120px;
+                                    text <=> LoadSave.breeding-seconds;
+                                    accessible-label: "Breeding time (seconds)";
+                                    edited(text) => { LoadSave.game-text-edited(0, text); }
+                                }
+                            }
+                            Row {
+                                SettingLabel { text: "Massive egg incubation time (minutes)"; help: Help.massive-egg-incubation; }
+                                LineEdit {
+                                    width: 120px;
+                                    text <=> LoadSave.incubation-minutes;
+                                    accessible-label: "Massive egg incubation time (minutes)";
+                                    edited(text) => { LoadSave.game-text-edited(1, text); }
+                                }
+                            }
+                            Row {
+                                SettingLabel { text: "Multiple breeding farms"; help: Help.multiple-breeding-farms; }
+                                CheckBox {
+                                    checked <=> LoadSave.multiple-farms;
+                                    accessible-label: "Multiple breeding farms";
+                                    toggled => { LoadSave.farms-toggled(self.checked); }
+                                }
+                            }
+                            Row {
+                                SettingLabel { text: "Palbox tab size"; help: Help.palbox-tab-size; }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    LineEdit {
+                                        width: 56px;
+                                        text <=> LoadSave.palbox-width;
+                                        accessible-label: "Palbox tab width";
+                                        edited(text) => { LoadSave.game-text-edited(2, text); }
+                                    }
+                                    Text {
+                                        text: "×";
+                                        vertical-alignment: center;
+                                    }
+                                    LineEdit {
+                                        width: 56px;
+                                        text <=> LoadSave.palbox-height;
+                                        accessible-label: "Palbox tab height";
+                                        edited(text) => { LoadSave.game-text-edited(3, text); }
+                                    }
+                                }
+                            }
+                        }
+                        if LoadSave.game-message != "": InvalidText {
+                            text: LoadSave.game-message;
+                        }
+                    }
+                }
+
+            VerticalLayout {
+                spacing: 8px;
+                if LoadSave.loading: VerticalLayout {
+                    spacing: 6px;
+                    ProgressIndicator {
+                        indeterminate: true;
+                        height: 4px;
+                    }
+                    MutedText {
+                        text: "Reading the save. Large worlds can take a little while, and you can still move this window.";
+                    }
+                }
+                if LoadSave.error != "": ErrorBox {
+                    text: LoadSave.error;
+                }
+                if LoadSave.has-save: Card {
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 4px;
+                        Text {
+                            text: LoadSave.world-name;
+                            font-size: 18px;
+                            font-weight: 600;
+                            wrap: word-wrap;
+                        }
+                        if LoadSave.detail-line != "": MutedText {
+                            text: LoadSave.detail-line;
+                        }
+                        Text { text: LoadSave.counts-line; }
+                        Text {
+                            text: LoadSave.players-line;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: LoadSave.guilds-line;
+                            wrap: word-wrap;
+                        }
+                        MutedText { text: LoadSave.world-folder; }
+                        MutedText { text: LoadSave.modified-line; }
+                    }
+                }
+            }
+
+            if !LoadSave.has-save && !LoadSave.loading && LoadSave.error == "": MutedText {
+                text: "No save loaded yet.";
+                horizontal-alignment: center;
+            }
+
+            if LoadSave.has-save: VerticalLayout {
+                spacing: 8px;
+                LineEdit {
+                    text <=> LoadSave.search;
+                    placeholder-text: "Filter by species, nickname, skill, gender, owner, or location";
+                    enabled: LoadSave.can-filter;
+                    accessible-label: "Filter pals";
+                    edited(text) => { LoadSave.search-edited(text); }
+                }
+                MutedText { text: LoadSave.list-status; }
+                Rectangle {
+                    height: 36px;
+                    PalColumns {
+                        x: 12px;
+                        width: parent.width - 38px;
+                        header: true;
+                        item: {
+                            species: "Species",
+                            nickname: "Nickname",
+                            gender: "Gender",
+                            level: "Lv",
+                            passives: "Passive skills",
+                            hp: "HP",
+                            attack: "Atk",
+                            defense: "Def",
+                            owner: "Owner",
+                            location: "Location",
+                        };
+                    }
+                    Rectangle {
+                        y: parent.height - 1px;
+                        height: 1px;
+                        background: Theme.card-border;
+                    }
+                }
+                ListView {
+                    height: clamp(LoadSave.rows.length * 32px + 4px, 320px, 560px);
+                    for row in LoadSave.rows: Rectangle {
+                        height: 32px;
+                        background: hover.has-hover ? Palette.control-background : transparent;
+                        border-radius: 4px;
+                        PalColumns {
+                            x: 12px;
+                            width: parent.width - 24px;
+                            item: row;
+                        }
+                        hover := TouchArea {
+                            Tooltip { text: @markdown("\{row.passives}"); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
