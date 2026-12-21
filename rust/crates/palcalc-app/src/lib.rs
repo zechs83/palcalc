@@ -12,18 +12,22 @@
 //! - finding saves and turning a typed or picked path into a world folder ([`saves`], with
 //!   .NET's path rules in [`dotnet_path`]), the Filters rules and owner names
 //!   ([`sources`]), and the search settings the boxes give ([`search`])
-//!   (`tests/saves_parity.rs`, `tests/sources_parity.rs`).
+//!   (`tests/saves_parity.rs`, `tests/sources_parity.rs`);
+//! - the log file ([`log_file`], `tests/log_parity.rs`) and `--self-check` ([`self_check`],
+//!   `tests/self_check_parity.rs`).
 
 pub mod dotnet_path;
 pub mod english;
 pub mod files;
 pub mod json;
 pub mod location;
+pub mod log_file;
 pub mod path_text;
 pub mod remembered;
 pub mod results;
 pub mod saves;
 pub mod search;
+pub mod self_check;
 pub mod sources;
 
 use palcalc_data::GameData;
