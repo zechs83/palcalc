@@ -1,5 +1,6 @@
-//! The JSON shapes C# and Rust exchange for one search. `rust/bridge/PROTOCOL.md`
-//! describes them for humans; the C# side is `PalCalc.Solver.Rust/SolveRequestWriter.cs`
+//! The JSON shapes C# and Rust exchange for one search, also used as the search's input
+//! when Rust calls the solver directly (`native.rs` builds a [`SolveRequest`]).
+//! `rust/bridge/PROTOCOL.md` describes them for humans; the C# side is `PalCalc.Solver.Rust/SolveRequestWriter.cs`
 //! and `RustResultReader.cs`. Unknown fields are rejected so the two sides can't drift
 //! apart silently.
 
@@ -22,10 +23,10 @@ pub enum Gender {
     OppositeWildcard,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SolveRequest {
-    /// Handle from `pcs_load_game_data`.
+    /// Handle from `pcs_load_game_data` (0 when Rust passes the game data directly).
     pub game_data: u64,
     pub target: Target,
     pub settings: Settings,
@@ -36,7 +37,7 @@ pub struct SolveRequest {
 }
 
 /// C# `PalSpecifier`, already normalized (no duplicates; optional excludes required).
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Target {
     pub pal: u32,
@@ -51,7 +52,7 @@ pub struct Target {
 
 /// C# `BreedingSolverSettings`. Owned-Pal matching and the starting list read some of
 /// it; the breeding search reads the rest (some settings are refused until later phases).
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Settings {
     pub game_settings: GameSettings,
@@ -77,7 +78,7 @@ pub struct Settings {
 
 /// C# `GameSettings`: the timers that turn a path into hours. Times are .NET ticks
 /// (100 ns) so they arrive exactly as C# holds them.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GameSettings {
     pub breeding_time_ticks: i64,
@@ -105,7 +106,7 @@ pub enum SpecialCakePolicy {
 }
 
 /// One Pal from the save (C# `PalInstance`).
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OwnedPal {
     pub pal: u32,

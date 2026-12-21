@@ -1,10 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
     Writes what the C# engine reads (game data, unpacked saves as hashes, the save reader's
-    events, and the players, world details, and Pals read from saves) as plain JSON, so the
-    Rust crates in rust/ can be checked against it (rust/crates/*/tests/csharp_parity.rs
-    runs it). Not shipped. It stays when the C# app is removed, as long as Rust is checked
-    against upstream's C# code.
+    events, the players, world details, and Pals read from saves, and what the solver bridge
+    sends the Rust solver) as plain JSON, so the Rust crates in rust/ can be checked against
+    it (rust/crates/*/tests/*parity*.rs run it). Not shipped. It stays when the C# app is
+    removed, as long as Rust is checked against upstream's C# code; the solver-* commands go
+    with the bridge.
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -32,5 +33,19 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\PalCalc.Model\PalCalc.Model.csproj" />
     <ProjectReference Include="..\..\..\PalCalc.SaveReader\PalCalc.SaveReader.csproj" />
+    <ProjectReference Include="..\..\..\PalCalc.Solver\PalCalc.Solver.csproj" />
+  </ItemGroup>
+
+  <!--
+    The solver bridge's own code, compiled in (not referenced), so solver-game-data and
+    solver-requests can write exactly what C# sends the Rust solver, through its internal
+    builders, without building or loading the Rust library (the bridge project would run cargo).
+  -->
+  <PropertyGroup>
+    <!-- The bridge's LibraryImport code needs it. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\bridge\PalCalc.Solver.Rust\*.cs" LinkBase="SolverBridge" />
   </ItemGroup>
 </Project>
