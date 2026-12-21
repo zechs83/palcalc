@@ -8,7 +8,7 @@ use palcalc_data::GameData;
 use super::writer::{W, id};
 
 /// An `ArrayProperty` of names or enum values.
-fn names(w: &mut W, name: &str, array_type: &str, values: &[&str]) {
+pub fn names(w: &mut W, name: &str, array_type: &str, values: &[&str]) {
     w.prop(
         name,
         "ArrayProperty",
@@ -25,7 +25,7 @@ fn names(w: &mut W, name: &str, array_type: &str, values: &[&str]) {
 }
 
 /// A property with no header but its optional ID (`IntProperty`, `FloatProperty`, ...).
-fn simple(w: &mut W, name: &str, type_name: &str, value: impl FnOnce(&mut W)) {
+pub fn simple(w: &mut W, name: &str, type_name: &str, value: impl FnOnce(&mut W)) {
     w.prop(
         name,
         type_name,
@@ -45,7 +45,7 @@ fn slot(w: &mut W, container: u8, index: i32) {
     });
 }
 
-fn old_owners(w: &mut W, owners: &[u8]) {
+pub fn old_owners(w: &mut W, owners: &[u8]) {
     w.object("OldOwnerPlayerUIds", "PalOldOwners", |w| {
         w.struct_array("OldOwnerPlayerUIds", "Guid", owners.len() as u32, |w, i| {
             w.guid(id(owners[i as usize]));
@@ -54,7 +54,7 @@ fn old_owners(w: &mut W, owners: &[u8]) {
 }
 
 /// A character's `RawData` block: its values, then the bytes after them.
-fn raw(props: impl FnOnce(&mut W)) -> Vec<u8> {
+pub fn raw(props: impl FnOnce(&mut W)) -> Vec<u8> {
     let mut c = W::new();
     c.object(
         "SaveParameter",
@@ -127,7 +127,7 @@ fn storage(entries: Vec<(u8, u8, Entry<'_>)>) -> Vec<u8> {
 }
 
 /// A `.SaveData` structure with these values (world details and player files).
-fn save_data(props: impl FnOnce(&mut W)) -> Vec<u8> {
+pub fn save_data(props: impl FnOnce(&mut W)) -> Vec<u8> {
     let mut w = W::new();
     w.header();
     w.object("SaveData", "PalSaveData", props);
@@ -136,16 +136,16 @@ fn save_data(props: impl FnOnce(&mut W)) -> Vec<u8> {
 }
 
 /// Names from the game data: a few Pals, known and unknown passives, attacks, a human.
-struct Names {
-    pals: Vec<String>,
+pub struct Names {
+    pub pals: Vec<String>,
     passive: String,
     non_standard_passive: String,
     attacks: Vec<String>,
-    human: String,
+    pub human: String,
 }
 
 impl Names {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let db = GameData::embedded();
         let passive = db.standard_passives().next().expect("a passive");
         let non_standard = db
