@@ -4,8 +4,8 @@
     events, the players, world details, and Pals read from saves, and what the solver bridge
     sends the Rust solver) as plain JSON, so the Rust crates in rust/ can be checked against
     it (rust/crates/*/tests/*parity*.rs run it). Not shipped. It stays when the C# app is
-    removed, as long as Rust is checked against upstream's C# code; the solver-* commands go
-    with the bridge.
+    removed, as long as Rust is checked against upstream's C# code; the solver-* and path-text
+    commands go with the bridge and the app.
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -47,5 +47,18 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\..\bridge\PalCalc.Solver.Rust\*.cs" LinkBase="SolverBridge" />
+  </ItemGroup>
+
+  <!--
+    The Avalonia app's text formatters (plain C#, no screens), compiled in the same way, so
+    path-text writes exactly what the app shows for a path. Only read from here; they go
+    with the app.
+  -->
+  <ItemGroup>
+    <Compile Include="..\..\..\PalCalc.UI.Avalonia\Services\BreedingPathFormatter.cs" LinkBase="AppText" />
+    <Compile Include="..\..\..\PalCalc.UI.Avalonia\Services\BreedingResultFormatter.cs" LinkBase="AppText" />
+    <Compile Include="..\..\..\PalCalc.UI.Avalonia\Services\PalLocationFormatter.cs" LinkBase="AppText" />
+    <Compile Include="..\..\..\PalCalc.UI.Avalonia\Services\GenderReverser.cs" LinkBase="AppText" />
+    <Compile Include="..\..\..\PalCalc.UI.Avalonia\Services\EnglishText.cs" LinkBase="AppText" />
   </ItemGroup>
 </Project>
