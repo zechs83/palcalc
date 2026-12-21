@@ -220,7 +220,27 @@ fn log_files_match_csharp() {
         };
         assert_eq!(names(&rust), names(&cs), "case {i}: different files");
         for (r, c) in rust.as_array().unwrap().iter().zip(cs.as_array().unwrap()) {
-            assert!(r == c, "case {i}: {} differs", r["name"]);
+            if r != c {
+                // The first line that differs, with its line ending shown.
+                let lines = |v: &Value| -> Vec<String> {
+                    v["text"]
+                        .as_str()
+                        .unwrap()
+                        .split_inclusive('\n')
+                        .map(str::to_owned)
+                        .collect()
+                };
+                let (rl, cl) = (lines(r), lines(c));
+                let at = (0..rl.len().max(cl.len()))
+                    .find(|&k| rl.get(k) != cl.get(k))
+                    .unwrap_or(0);
+                panic!(
+                    "case {i}: {} differs at line {at}:\n  Rust: {:?}\n  C#:   {:?}",
+                    r["name"],
+                    rl.get(at),
+                    cl.get(at)
+                );
+            }
         }
         files += names(&cs).len();
     }
