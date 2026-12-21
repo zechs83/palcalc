@@ -1,8 +1,9 @@
-//! Game data the solver needs (Pals, passives, attacks, breeding table), sent once by C#
-//! and kept here under a numeric handle so each search doesn't resend ~10 MB.
+//! Game data the solver needs (Pals, passives, attacks, breeding table). C# sends it once
+//! as JSON and it is kept here under a numeric handle so each search doesn't resend ~10 MB;
+//! Rust callers build the same lists from `palcalc-data` instead (`native.rs`).
 //!
-//! Everything refers to other entries by index into these lists, which C# assigns when it
-//! builds the JSON (see `rust/bridge/PROTOCOL.md`).
+//! Everything refers to other entries by index into these lists, in the order C# assigns
+//! when it builds the JSON (see `rust/bridge/PROTOCOL.md`).
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -35,7 +36,7 @@ pub struct GameData {
     by_parents: HashMap<(u32, u32), Vec<usize>>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PalData {
     pub internal_name: String,
@@ -64,7 +65,7 @@ impl PalData {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PassiveData {
     pub internal_name: String,
@@ -82,7 +83,7 @@ impl PassiveData {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AttackData {
     pub internal_name: String,
@@ -90,7 +91,7 @@ pub struct AttackData {
     pub can_inherit: bool,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BreedingRow {
     pub parent1: u32,
@@ -129,24 +130,52 @@ impl GameData {
     /// Parses and checks game data. Every index must point at a real entry, so later
     /// code can index the lists without bounds surprises.
     pub fn from_json(json: &str) -> Result<Self, String> {
-        let mut data: GameData =
+        let data: GameData =
             serde_json::from_str(json).map_err(|e| format!("The game data isn't valid: {e}"))?;
-        data.validate()?;
-        data.mechanics = Some(Mechanics::new(&data.mechanics_data)?);
+        data.finish()
+    }
+
+    /// Game data built in Rust (see `native.rs`), checked like JSON from C#.
+    pub(crate) fn from_parts(
+        mechanics_data: MechanicsData,
+        pals: Vec<PalData>,
+        passives: Vec<PassiveData>,
+        attacks: Vec<AttackData>,
+        breeding: Vec<BreedingRow>,
+        min_breeding_steps: Vec<Vec<i32>>,
+    ) -> Result<Self, String> {
+        GameData {
+            mechanics_data,
+            mechanics: None,
+            pals,
+            passives,
+            attacks,
+            breeding,
+            min_breeding_steps,
+            by_parents: HashMap::new(),
+        }
+        .finish()
+    }
+
+    /// Checks the lists and builds the derived tables.
+    fn finish(mut self) -> Result<Self, String> {
+        self.validate()?;
+        self.mechanics = Some(Mechanics::new(&self.mechanics_data)?);
         // Rows for a pair, in table order, whichever parent is listed first.
-        for (i, row) in data.breeding.iter().enumerate() {
-            data.by_parents
+        self.by_parents.clear();
+        for (i, row) in self.breeding.iter().enumerate() {
+            self.by_parents
                 .entry((row.parent1, row.parent2))
                 .or_default()
                 .push(i);
             if row.parent1 != row.parent2 {
-                data.by_parents
+                self.by_parents
                     .entry((row.parent2, row.parent1))
                     .or_default()
                     .push(i);
             }
         }
-        Ok(data)
+        Ok(self)
     }
 
     /// The breeding rows for two parent species, in table order (empty if none).

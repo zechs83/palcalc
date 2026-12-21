@@ -4,7 +4,8 @@
 //! Game data is loaded once and kept under a handle, and `pcs_solve` runs a search with
 //! live progress and Pause/Cancel. The whole breeding search is ported (on every core,
 //! with required attacks, Special Cakes, Gender Reversers, and surgery).
-//! `rust/bridge/PROTOCOL.md` describes the JSON formats.
+//! `rust/bridge/PROTOCOL.md` describes the JSON formats. Rust callers skip the JSON and
+//! the handles: [`native`] builds the same game data and requests from `palcalc-data`.
 //!
 //! # How C# talks to this library
 //! - Every function is `extern "C"` and named `pcs_*` (PalCalc solver).
@@ -21,6 +22,7 @@ pub mod effort;
 pub mod game_data;
 pub mod math_check;
 pub mod mechanics;
+pub mod native;
 pub mod probabilities;
 pub mod protocol;
 pub mod prune;

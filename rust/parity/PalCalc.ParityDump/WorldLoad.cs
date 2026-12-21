@@ -71,6 +71,28 @@ static class WorldLoad
         (Path.GetFileNameWithoutExtension(name) == "Level" ||
          "-_0123456789".Contains(Path.GetFileNameWithoutExtension(name)["Level".Length]));
 
+    /// <summary>The Pals of one world folder, loaded as the app loads them (for SolverInput).</summary>
+    public static List<PalInstance> Pals(string worldFolder, PalDB db)
+    {
+        using var game = new StandardSaveGame(worldFolder);
+        if (!game.IsValid) throw new InvalidOperationException($"{worldFolder} isn't a valid world.");
+        return ReadData(game, worldFolder, db).Pals;
+    }
+
+    // The players' files and Global Pal Storage (in the folder above) go to ReadCharacterData.
+    static LevelSaveData ReadData(StandardSaveGame game, string worldFolder, PalDB db)
+    {
+        var parent = Path.GetDirectoryName(worldFolder);
+        GlobalPalStorageSaveFile? globalPalbox = null;
+        if (!string.IsNullOrEmpty(parent))
+        {
+            var gpsPath = Path.Combine(parent, "GlobalPalStorage.sav");
+            if (File.Exists(gpsPath))
+                globalPalbox = new GlobalPalStorageSaveFile(new SingleFileSource(gpsPath));
+        }
+        return game.Level.ReadCharacterData(db, GameSettings.Defaults, game.Players, globalPalbox);
+    }
+
     static void Load(Utf8JsonWriter w, string worldFolder, PalDB db, Stopwatch clock)
     {
         // As SaveLoadService.Load.
@@ -84,16 +106,7 @@ static class WorldLoad
             catch (Exception) { }
         }
 
-        var parent = Path.GetDirectoryName(worldFolder);
-        GlobalPalStorageSaveFile? globalPalbox = null;
-        if (!string.IsNullOrEmpty(parent))
-        {
-            var gpsPath = Path.Combine(parent, "GlobalPalStorage.sav");
-            if (File.Exists(gpsPath))
-                globalPalbox = new GlobalPalStorageSaveFile(new SingleFileSource(gpsPath));
-        }
-
-        var data = game.Level.ReadCharacterData(db, GameSettings.Defaults, game.Players, globalPalbox);
+        var data = ReadData(game, worldFolder, db);
         var worldName = string.IsNullOrWhiteSpace(meta?.WorldName) ? Path.GetFileName(worldFolder) : meta.WorldName;
         var lastModified = game.LastModified;
         var ms = clock.Elapsed.TotalMilliseconds;

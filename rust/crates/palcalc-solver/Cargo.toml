@@ -13,6 +13,12 @@ name = "palcalc_solver"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+# Game data for Rust callers (native.rs); the C# bridge doesn't use it.
+palcalc-data = { path = "../palcalc-data" }
 rayon = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[dev-dependencies]
+# tests/native_parity.rs loads real worlds the way the Rust app will.
+palcalc-savegame = { path = "../palcalc-savegame" }
