@@ -16,11 +16,14 @@
 //! - the log file ([`log_file`], `tests/log_parity.rs`) and `--self-check` ([`self_check`],
 //!   `tests/self_check_parity.rs`);
 //! - what the Load save screen shows ([`load_save`], `tests/load_save_parity.rs`) and the
-//!   tab bar's Next button ([`navigation`]).
+//!   tab bar's Next button ([`navigation`]);
+//! - what the Filters screen shows and how its boxes behave ([`filters`],
+//!   `tests/filters_parity.rs`).
 
 pub mod dotnet_path;
 pub mod english;
 pub mod files;
+pub mod filters;
 pub mod json;
 pub mod load_save;
 pub mod location;

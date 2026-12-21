@@ -3,6 +3,8 @@
 
 #![allow(dead_code)]
 
+pub mod random_world;
+
 use std::path::Path;
 use std::process::Command;
 use std::sync::Mutex;
