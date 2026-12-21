@@ -1,0 +1,223 @@
+// The Filters tab: which owned Pals (by guild, player, and container), wild catches, and
+// bred parents a search may use. Rust fills Filters (src/app.rs) from palcalc-app's
+// filters module; the Breeding Dashboard & Tree will show the same boxes through the same
+// global.
+import { Button, LineEdit, ListView, ScrollView, Palette } from "std-widgets.slint";
+import { Theme, MutedText, Card, Check } from "widgets.slint";
+
+// One line of the guild and player tree: a guild (player = -1) or one of its players.
+export struct TreeRowItem {
+    label: string,
+    // 0 off, 1 on, 2 partly (a guild with only some players checked).
+    state: int,
+    guild: int,
+    player: int,
+}
+
+export struct ContainerItem {
+    label: string,
+    count: string,
+    hint: string,
+    included: bool,
+}
+
+// One Pal in a checklist; `index` is its place in the whole list (not only those shown).
+export struct PalCheckItem {
+    index: int,
+    display: string,
+    detail: string,
+    allowed: bool,
+    portrait: image,
+}
+
+export global Filters {
+    in property <string> summary;
+    in property <string> player-help;
+    in property <[TreeRowItem]> tree;
+    in property <[ContainerItem]> containers;
+    in-out property <string> wild-query;
+    in property <string> wild-status;
+    in property <[PalCheckItem]> wild-pals;
+    in-out property <string> bred-query;
+    in property <string> bred-status;
+    in property <[PalCheckItem]> bred-pals;
+
+    // A guild's box (player -1) or a player's box.
+    callback tree-clicked(guild: int, player: int);
+    callback container-clicked(index: int);
+    // `wild` picks the list: true for wild Pals, false for bred Pals.
+    callback query-edited(wild: bool, text: string);
+    callback pal-clicked(wild: bool, index: int);
+    // 0 Select all, 1 Clear, 2 Reset to defaults.
+    callback bulk(wild: bool, what: int);
+}
+
+component Section inherits Text {
+    font-size: 16px;
+    font-weight: 600;
+}
+
+// The searchable checklist of wild or bred Pals.
+component PalChecklist inherits Card {
+    in property <bool> wild;
+    in property <string> title;
+    in property <string> help;
+    in property <string> status;
+    in property <[PalCheckItem]> pals;
+    in-out property <string> query;
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 8px;
+        Section { text: root.title; }
+        MutedText { text: root.help; }
+        LineEdit {
+            placeholder-text: root.wild ? "Search wild pals" : "Search bred pals";
+            text <=> root.query;
+            accessible-label: root.wild ? "Search wild pals" : "Search bred pals";
+            edited(text) => { Filters.query-edited(root.wild, text); }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Button {
+                text: "Select all";
+                min-width: 96px;
+                clicked => { Filters.bulk(root.wild, 0); }
+            }
+            Button {
+                text: "Clear";
+                min-width: 96px;
+                clicked => { Filters.bulk(root.wild, 1); }
+            }
+            Button {
+                text: "Reset to defaults";
+                min-width: 140px;
+                clicked => { Filters.bulk(root.wild, 2); }
+            }
+        }
+        MutedText { text: root.status; }
+        ListView {
+            height: 280px;
+            for pal in root.pals: HorizontalLayout {
+                padding-top: 2px;
+                padding-bottom: 2px;
+                padding-right: 12px;
+                Check {
+                    text: pal.display;
+                    detail: pal.detail;
+                    state: pal.allowed ? 1 : 0;
+                    icon: pal.portrait;
+                    show-icon: true;
+                    clicked => { Filters.pal-clicked(root.wild, pal.index); }
+                }
+            }
+        }
+    }
+}
+
+export component FiltersPage inherits Rectangle {
+    ScrollView {
+        VerticalLayout {
+            width: parent.visible-width;
+            alignment: start;
+            padding-left: 8px;
+            padding-right: 8px;
+            padding-top: 12px;
+            padding-bottom: 16px;
+            spacing: 16px;
+
+            VerticalLayout {
+                spacing: 4px;
+                Text {
+                    text: "Choose source pals";
+                    font-size: 26px;
+                    font-weight: 600;
+                }
+                MutedText {
+                    text: "These filters decide which owned pals, wild catches, and bred parents the solver may use.";
+                }
+                Text {
+                    text: Filters.summary;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 12px;
+                Card {
+                    horizontal-stretch: 1;
+                    // The same preferred width for both, so the columns split evenly.
+                    preferred-width: 100px;
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 8px;
+                        alignment: start;
+                        Section { text: "Guilds and players"; }
+                        MutedText { text: Filters.player-help; }
+                        ListView {
+                            height: clamp(Filters.tree.length * 30px + 4px, 34px, 300px);
+                            for row in Filters.tree: HorizontalLayout {
+                                padding-left: row.player < 0 ? 0 : 26px;
+                                padding-top: row.player < 0 ? 4px : 0;
+                                padding-right: 12px;
+                                Check {
+                                    text: row.label;
+                                    state: row.state;
+                                    clicked => { Filters.tree-clicked(row.guild, row.player); }
+                                }
+                            }
+                        }
+                    }
+                }
+                Card {
+                    horizontal-stretch: 1;
+                    // The same preferred width for both, so the columns split evenly.
+                    preferred-width: 100px;
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 8px;
+                        alignment: start;
+                        Section { text: "Source containers"; }
+                        MutedText {
+                            text: "Turn a container off to exclude its pals from breeding. Counts follow the guild and player filter.";
+                        }
+                        for c[i] in Filters.containers: Check {
+                            text: c.label + "    " + c.count;
+                            detail: c.hint;
+                            state: c.included ? 1 : 0;
+                            clicked => { Filters.container-clicked(i); }
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 12px;
+                PalChecklist {
+                    horizontal-stretch: 1;
+                    // The same preferred width for both, so the columns split evenly.
+                    preferred-width: 100px;
+                    wild: true;
+                    title: "Allowed wild pals";
+                    help: "Wild pals are catches the solver may add. Flower Gumoss and Gold Chikipi start unchecked because a normal save can't catch them.";
+                    status: Filters.wild-status;
+                    pals: Filters.wild-pals;
+                    query <=> Filters.wild-query;
+                }
+                PalChecklist {
+                    horizontal-stretch: 1;
+                    // The same preferred width for both, so the columns split evenly.
+                    preferred-width: 100px;
+                    wild: false;
+                    title: "Allowed bred pals";
+                    help: "Bred pals are children the solver may plan. Every pal starts allowed.";
+                    status: Filters.bred-status;
+                    pals: Filters.bred-pals;
+                    query <=> Filters.bred-query;
+                }
+            }
+        }
+    }
+}
