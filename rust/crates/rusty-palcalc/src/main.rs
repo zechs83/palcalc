@@ -4,7 +4,8 @@
 //!   `palcalc_app::self_check`); it never creates `data/`.
 //! - `rusty-palcalc --screenshot <folder> [save folder]` draws the Load save tab off
 //!   screen into PNG files (empty, and with that save loaded), then the Filters tab
-//!   (as loaded, with the first guild checked, and with a search), with its own settings
+//!   (as loaded, with the first guild checked, and with a search), then the Target tab
+//!   (empty, with a Pal picked, and with Attack Skills), with its own settings
 //!   in `<folder>/data`.
 
 use std::io::Write;
@@ -12,10 +13,11 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use palcalc_app::target::Catalogs;
 use palcalc_app::{log_file, self_check};
 use palcalc_data::GameData;
 use rusty_palcalc::app::{App, Background, Options};
-use rusty_palcalc::{Filters, LoadSave, Nav, headless, name_and_version};
+use rusty_palcalc::{Filters, LoadSave, Nav, Target, headless, name_and_version};
 use slint::ComponentHandle;
 
 fn main() -> ExitCode {
@@ -94,6 +96,15 @@ fn screenshots(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         f.set_wild_query("gu".into());
         f.invoke_query_edited(true, "gu".into());
         shot("7-filters-search")?;
+        app.ui.global::<Nav>().invoke_select_tab(2);
+        shot("8-target-empty")?;
+        let catalogs = Catalogs::new(GameData::embedded());
+        if let Some(i) = catalogs.species.iter().position(|s| s.name == "Lamball") {
+            app.ui.global::<Target>().invoke_species_picked(i as i32);
+        }
+        shot("9-target-lamball")?;
+        app.ui.global::<Target>().invoke_skills_tab_picked(2);
+        shot("10-target-attacks")?;
     }
     Ok(())
 }

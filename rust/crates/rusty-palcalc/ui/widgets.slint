@@ -1,7 +1,7 @@
 // Rusty PalCalc's shared look: colors and the small pieces every screen uses. Colors
 // follow PalCalc Avalonia Edition's dark theme (App.axaml); the rest is Slint's dark
 // Fluent style.
-import { Palette, Button } from "std-widgets.slint";
+import { Palette, Button, LineEdit, ListView } from "std-widgets.slint";
 
 export global Theme {
     out property <brush> muted: Palette.foreground.transparentize(0.35);
@@ -234,6 +234,123 @@ export component SaveDropDown inherits Rectangle {
                         clicked => {
                             popup.close();
                             root.chosen(i);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// One row of a searchable dropdown. `index` is its place in the whole catalog.
+export struct DropItem {
+    index: int,
+    label: string,
+    detail: string,
+    warning: bool,
+    warning-text: string,
+}
+
+// A ComboBox-shaped box you can type in. Typing filters the list (Rust fills `items`);
+// a click on a row picks it. The closed box keeps the typed text, like the C# picker.
+export component SearchDropDown inherits Rectangle {
+    in property <string> text;
+    in property <string> placeholder;
+    in property <[DropItem]> items;
+    in property <string> accessible-name;
+    callback opened;
+    callback typed(text: string);
+    callback picked(index: int);
+
+    min-height: 36px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: input.has-focus || area.has-hover ? Palette.accent-background : Palette.border;
+    background: Palette.control-background;
+    accessible-role: combobox;
+    accessible-label: root.accessible-name;
+    accessible-value: root.text;
+
+    HorizontalLayout {
+        padding-left: 4px;
+        padding-right: 8px;
+        spacing: 4px;
+        input := LineEdit {
+            horizontal-stretch: 1;
+            text: root.text;
+            placeholder-text: root.placeholder;
+            accessible-label: root.accessible-name;
+            edited(value) => {
+                root.typed(value);
+                popup.show();
+            }
+        }
+        Text {
+            text: "▾";
+            vertical-alignment: center;
+            color: Theme.muted;
+        }
+    }
+    area := TouchArea {
+        x: parent.width - 28px;
+        width: 28px;
+        clicked => {
+            root.opened();
+            popup.show();
+        }
+    }
+
+    popup := PopupWindow {
+        x: 0;
+        y: root.height + 2px;
+        width: max(root.width, 220px);
+        height: min(root.items.length * 32px + 12px, 280px);
+        close-policy: PopupClosePolicy.close-on-click-outside;
+
+        Rectangle {
+            background: Palette.alternate-background;
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: Palette.border;
+            drop-shadow-blur: 12px;
+            drop-shadow-color: #0008;
+
+            ListView {
+                x: 6px;
+                y: 6px;
+                width: parent.width - 12px;
+                height: parent.height - 12px;
+                for item in root.items: Rectangle {
+                    height: 32px;
+                    border-radius: 4px;
+                    background: row.has-hover ? Palette.accent-background.transparentize(0.7) : transparent;
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 6px;
+                        if item.warning: Text {
+                            text: "⚠";
+                            color: #e0a100;
+                            vertical-alignment: center;
+                            Tooltip { text: @markdown("\{item.warning-text}"); }
+                        }
+                        Text {
+                            text: item.label;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                        if item.detail != "": Text {
+                            text: item.detail;
+                            color: Theme.muted;
+                            font-size: 11px;
+                            vertical-alignment: center;
+                        }
+                    }
+                    row := TouchArea {
+                        clicked => {
+                            popup.close();
+                            root.picked(item.index);
                         }
                     }
                 }
