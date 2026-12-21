@@ -7,7 +7,9 @@
 //!
 //! The words and rules are checked against the C# app by palcalc-app's
 //! `tests/filters_parity.rs`; this checks that the window shows them and that clicks reach
-//! them. The world is the largest made-up one from palcalc-savegame's tests.
+//! them. The world is the made-up one from palcalc-savegame's tests with the most
+//! players, then the most Pals, then the first path, so Linux and Windows load the same
+//! folder.
 //!
 //! Slint allows one platform per process, so this is one test that runs the steps in
 //! order.
@@ -25,7 +27,9 @@ use rusty_palcalc::headless::{self, Screen};
 use rusty_palcalc::{Filters, LoadSave, Nav, TreeRowItem};
 use slint::{ComponentHandle, Model};
 
-/// The made-up world with the most guild members (its folder).
+/// The made-up world with the most players, then the most Pals, then the first path
+/// (its folder). `full` and `split` both have five players; picking by walk order
+/// loaded `full` on Linux and `split` on Windows.
 fn world(root: &Path) -> String {
     let _ = std::fs::remove_dir_all(root);
     for (path, bytes) in savegame_common::worlds::files() {
@@ -34,7 +38,7 @@ fn world(root: &Path) -> String {
         std::fs::write(at, bytes).unwrap();
     }
     let db = GameData::embedded();
-    let mut best: Option<(usize, String)> = None;
+    let mut loaded = Vec::new();
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
         for e in std::fs::read_dir(&dir).unwrap().flatten() {
@@ -43,15 +47,26 @@ fn world(root: &Path) -> String {
             } else if e.file_name() == "Level.sav" {
                 let folder = dir.to_str().unwrap().to_owned();
                 if let Ok(w) = load_save(&folder, "", db) {
-                    let members = w.contents.players.len();
-                    if best.as_ref().is_none_or(|b| members > b.0) {
-                        best = Some((members, folder));
-                    }
+                    loaded.push((w.contents.players.len(), w.contents.pals.len(), folder));
                 }
             }
         }
     }
-    best.expect("a made-up world that loads").1
+    loaded.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)));
+    loaded
+        .into_iter()
+        .next()
+        .expect("a made-up world that loads")
+        .2
+}
+
+/// The included count at the start of a Filters summary line.
+fn included_count(summary: &str) -> usize {
+    summary
+        .split_whitespace()
+        .next()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("summary should start with a count: {summary}"))
 }
 
 fn open(data: &Path, screen: &Screen) -> App {
@@ -114,19 +129,30 @@ fn filters_tab() {
     nav.invoke_next();
     assert_eq!(nav.get_current_tab(), 1);
 
-    // Every box starts unchecked, so nothing is included yet and Next waits.
+    // Every guild and player box starts unchecked, so Next waits. Global Palbox Pals
+    // still count when that container is on, so the summary need not start at 0.
     let rows = tree(&app);
     assert!(rows.len() >= 3, "a guild with players: {rows:?}");
     assert!(rows.iter().all(|r| r.state == 0));
-    assert!(f.get_summary().starts_with("0 of "), "{}", f.get_summary());
+    let included_before = included_count(&f.get_summary());
     assert_eq!(nav.get_next_label(), "Select a Source");
     assert!(!nav.get_next_ready());
 
     // A real click on the first guild's box (the top of the guild list) checks its players.
+    // The box sits a bit higher or lower depending on the system's fonts, so we try a
+    // short strip at the guild checkbox column (players are indented further right).
     screen.advance(100);
-    screen.click(47.0, 262.0);
-    screen.advance(100);
+    let mut clicked = false;
+    for y in (240..=310).step_by(2) {
+        screen.click(47.0, y as f32);
+        screen.advance(50);
+        if tree(&app)[0].state == 1 {
+            clicked = true;
+            break;
+        }
+    }
     let rows = tree(&app);
+    assert!(clicked, "the click reached the guild's box: {rows:?}");
     assert_eq!(
         rows[0].state, 1,
         "the click reached the guild's box: {rows:?}"
@@ -136,7 +162,10 @@ fn filters_tab() {
     assert_eq!(nav.get_next_label(), "Next: Target");
     assert!(nav.get_next_ready());
     let summary = f.get_summary();
-    assert!(!summary.starts_with("0 of "), "{summary}");
+    assert!(
+        included_count(&summary) > included_before,
+        "checking the guild should include more Pals: {summary}"
+    );
 
     // A player's box leaves the guild partly checked; the guild's box then checks them all.
     let player = rows.iter().find(|r| r.guild == 0 && r.player >= 0).unwrap();
