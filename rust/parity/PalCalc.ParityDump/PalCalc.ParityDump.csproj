@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    Writes what the C# engine reads (game data, unpacked saves as hashes, and the save reader's
-    events) as plain JSON, so
-    the Rust crates in rust/ can be checked against it (rust/crates/*/tests/csharp_parity.rs
+    Writes what the C# engine reads (game data, unpacked saves as hashes, the save reader's
+    events, and the players, world details, and Pals read from saves) as plain JSON, so the
+    Rust crates in rust/ can be checked against it (rust/crates/*/tests/csharp_parity.rs
     runs it). Not shipped. It stays when the C# app is removed, as long as Rust is checked
     against upstream's C# code.
   -->
