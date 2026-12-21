@@ -3107,6 +3107,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "palcalc-savegame"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "palcalc-data",
+ "palcalc-gvas",
+ "palcalc-save",
+ "serde_json",
+]
+
+[[package]]
 name = "palcalc-solver"
 version = "0.1.0"
 dependencies = [

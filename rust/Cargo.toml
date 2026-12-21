@@ -7,6 +7,7 @@ members = [
     "crates/palcalc-gvas",
     "crates/palcalc-ooz",
     "crates/palcalc-save",
+    "crates/palcalc-savegame",
     "crates/palcalc-solver",
     "prototypes/slint-trial",
 ]

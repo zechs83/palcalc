@@ -4,6 +4,7 @@
 //   PalCalc.ParityDump save-hashes <folder> <out.json>
 //   PalCalc.ParityDump gvas-events <folder or file> <out.json> [--lines]
 //   PalCalc.ParityDump type-hints <out.json>
+//   PalCalc.ParityDump save-parts <folder> <out.json>
 //
 // game-data: everything PalCalc.Model reads from db.json and breeding.json, plus the answers
 // its lookups give (PalDB, PalBreedingDB, PalExtensions), in the same layout
@@ -18,6 +19,9 @@
 //
 // gvas-events and type-hints: what the save reader reports inside each save, for
 // rust/crates/palcalc-gvas (see GvasEvents.cs).
+//
+// save-parts: the players, world details, and Pals the SaveFile classes read from each file,
+// for rust/crates/palcalc-savegame (see SaveParts.cs).
 
 using System.Text;
 using System.Text.Json;
@@ -61,11 +65,20 @@ switch (args)
             return 0;
         }
 
+    case ["save-parts", var folder, var outPath]:
+        {
+            using var file = File.Create(outPath);
+            using var w = new Utf8JsonWriter(file, new JsonWriterOptions { Indented = false });
+            SaveParts.Write(w, folder);
+            return 0;
+        }
+
     default:
         Console.Error.WriteLine("usage: PalCalc.ParityDump game-data <out.json>");
         Console.Error.WriteLine("       PalCalc.ParityDump save-hashes <folder> <out.json>");
         Console.Error.WriteLine("       PalCalc.ParityDump gvas-events <folder or file> <out.json> [--lines]");
         Console.Error.WriteLine("       PalCalc.ParityDump type-hints <out.json>");
+        Console.Error.WriteLine("       PalCalc.ParityDump save-parts <folder> <out.json>");
         return 2;
 }
 
