@@ -3085,6 +3085,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "palcalc-gvas"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "palcalc-save",
+ "serde_json",
+]
+
+[[package]]
 name = "palcalc-ooz"
 version = "0.1.0"
 

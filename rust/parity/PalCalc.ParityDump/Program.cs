@@ -2,6 +2,8 @@
 //
 //   PalCalc.ParityDump game-data <out.json>
 //   PalCalc.ParityDump save-hashes <folder> <out.json>
+//   PalCalc.ParityDump gvas-events <folder or file> <out.json> [--lines]
+//   PalCalc.ParityDump type-hints <out.json>
 //
 // game-data: everything PalCalc.Model reads from db.json and breeding.json, plus the answers
 // its lookups give (PalDB, PalBreedingDB, PalExtensions), in the same layout
@@ -13,6 +15,9 @@
 // CompressedSAV (libooz for PlM saves, zlib for PlZ), as its length and a 64-bit FNV-1a hash
 // of the unpacked bytes (or the error), sorted by path. rust/crates/palcalc-save's tests
 // compare it with the Rust crate, without writing gigabytes of unpacked saves.
+//
+// gvas-events and type-hints: what the save reader reports inside each save, for
+// rust/crates/palcalc-gvas (see GvasEvents.cs).
 
 using System.Text;
 using System.Text.Json;
@@ -40,9 +45,27 @@ switch (args)
             return 0;
         }
 
+    case ["gvas-events", var folderOrFile, var outPath, .. var rest] when rest is [] or ["--lines"]:
+        {
+            using var file = File.Create(outPath);
+            using var w = new Utf8JsonWriter(file, new JsonWriterOptions { Indented = false });
+            GvasEvents.Write(w, folderOrFile, withLines: rest is ["--lines"]);
+            return 0;
+        }
+
+    case ["type-hints", var outPath]:
+        {
+            using var file = File.Create(outPath);
+            using var w = new Utf8JsonWriter(file, new JsonWriterOptions { Indented = true });
+            GvasEvents.WriteTypeHints(w);
+            return 0;
+        }
+
     default:
         Console.Error.WriteLine("usage: PalCalc.ParityDump game-data <out.json>");
         Console.Error.WriteLine("       PalCalc.ParityDump save-hashes <folder> <out.json>");
+        Console.Error.WriteLine("       PalCalc.ParityDump gvas-events <folder or file> <out.json> [--lines]");
+        Console.Error.WriteLine("       PalCalc.ParityDump type-hints <out.json>");
         return 2;
 }
 
