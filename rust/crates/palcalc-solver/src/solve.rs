@@ -72,6 +72,30 @@ pub fn solve_with(
     request: &SolveRequest,
     host: &dyn Host,
 ) -> Result<SolveResponse, String> {
+    let ((nodes, results), is_canceled) = solve_then(data, request, host, |search, found| {
+        let mut table = NodeTable::default();
+        let results = found
+            .iter()
+            .map(|&id| table.add(search, id, &result_node))
+            .collect();
+        (table.nodes, results)
+    })?;
+    Ok(SolveResponse {
+        nodes,
+        results,
+        is_canceled,
+    })
+}
+
+/// Runs one search and hands the paths found (none if canceled) to `finish`, which turns
+/// them into whatever the caller returns, before the search reports that it's finished.
+/// Also says whether the search was canceled.
+pub(crate) fn solve_then<R>(
+    data: &GameData,
+    request: &SolveRequest,
+    host: &dyn Host,
+    finish: impl FnOnce(&Search, &[NodeId]) -> R,
+) -> Result<(R, bool), String> {
     validate(request, data)?;
 
     let mut run = Run::new(request, host);
@@ -89,37 +113,54 @@ pub fn solve_with(
     run.report(true);
     // Like the C# solver, a canceled search returns no paths.
     let is_canceled = run.canceled || found.is_none();
-    let mut table = NodeTable::default();
-    let results = match found {
-        Some(ids) if !is_canceled => ids.iter().map(|&id| table.add(&search, id)).collect(),
+    let found = match found {
+        Some(ids) if !is_canceled => ids,
         _ => Vec::new(),
     };
+    let out = finish(&search, &found);
     run.canceled = is_canceled;
     run.status.phase = Phase::Finished;
     run.report(true);
-
-    Ok(SolveResponse {
-        nodes: table.nodes,
-        results,
-        is_canceled,
-    })
+    Ok((out, is_canceled))
 }
+
+/// How one Pal of a path becomes an entry of [`NodeTable`]: given the search, the Pal, and
+/// a way to get the places of the Pals it was made from.
+pub(crate) type MakeEntry<'m, T> =
+    &'m dyn Fn(&Search, NodeId, &mut dyn FnMut(NodeId) -> usize) -> T;
 
 /// Each Pal of the paths once, parents before children (`SolveResponse::nodes`).
-#[derive(Default)]
-struct NodeTable {
+pub(crate) struct NodeTable<T> {
     index: HashMap<NodeId, usize>,
-    nodes: Vec<ResultNode>,
+    pub(crate) nodes: Vec<T>,
+    /// The Pal each entry was made from.
+    pub(crate) ids: Vec<NodeId>,
 }
 
-impl NodeTable {
+impl<T> Default for NodeTable<T> {
+    fn default() -> Self {
+        NodeTable {
+            index: HashMap::new(),
+            nodes: Vec::new(),
+            ids: Vec::new(),
+        }
+    }
+}
+
+impl<T> NodeTable<T> {
+    /// The place of a Pal already added.
+    pub(crate) fn position(&self, id: NodeId) -> Option<usize> {
+        self.index.get(&id).copied()
+    }
+
     /// The Pal's place in the list, adding it (and its parents first) if it's new.
-    fn add(&mut self, search: &Search, id: NodeId) -> usize {
+    pub(crate) fn add(&mut self, search: &Search, id: NodeId, make: MakeEntry<'_, T>) -> usize {
         if let Some(&i) = self.index.get(&id) {
             return i;
         }
-        let node = result_node(search, id, |parent| self.add(search, parent));
+        let node = make(search, id, &mut |parent| self.add(search, parent, make));
         self.nodes.push(node);
+        self.ids.push(id);
         let i = self.nodes.len() - 1;
         self.index.insert(id, i);
         i
@@ -151,7 +192,11 @@ fn gender_json(gender: Gender) -> Option<Gender> {
 
 /// Turns one Pal of a path into the JSON C# rebuilds (`RustResultReader`); `parent` gives
 /// a bred Pal's parents' places in the node list.
-fn result_node(search: &Search, id: NodeId, mut parent: impl FnMut(NodeId) -> usize) -> ResultNode {
+pub(crate) fn result_node(
+    search: &Search,
+    id: NodeId,
+    parent: &mut dyn FnMut(NodeId) -> usize,
+) -> ResultNode {
     let node = search.node(id);
     match node.kind {
         Kind::Owned { .. } => ResultNode::Owned(owned_json(search, id)),
@@ -238,7 +283,7 @@ fn result_node(search: &Search, id: NodeId, mut parent: impl FnMut(NodeId) -> us
 }
 
 /// C# `AttackResultMaterializer.MaterializeChoice`'s loadouts and learned attacks.
-fn inheritance_json(search: &Search, child: u32, i: &Inheritance) -> InheritanceJson {
+pub(crate) fn inheritance_json(search: &Search, child: u32, i: &Inheritance) -> InheritanceJson {
     let targets = &search.attacks;
     // C# `LoadoutFor`: the wanted attacks passed on, or a single filler.
     let loadout = |mask: u8, noop: bool| -> Vec<LoadoutSlot> {
