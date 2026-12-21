@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use palcalc_data::{AttackRef, GameData as Db, Gender, PalIdx, PassiveRef};
 use palcalc_solver::game_data::GameData;
 use palcalc_solver::native::{
-    OwnedStep, Quiet, SearchSettings, SearchTarget, SolverData, SourcePal, Step,
+    OwnedStep, Quiet, SearchSettings, SearchTarget, SolverData, SourcePal, StepKind,
 };
 use palcalc_solver::protocol::{GameSettings, Location, SolveRequest, SpecialCakePolicy};
 use palcalc_solver::solve;
@@ -509,13 +509,14 @@ fn requests_match_csharp() {
         // The search: from C#'s input (game data and request) and from Rust's.
         let prepared = rust.unwrap();
         let from_csharp = solve::solve_with(&csharp_data, &request, &Quiet);
-        let from_rust = native.solve(&prepared, &Quiet);
+        let from_rust = native.solve_with_response(&prepared, &Quiet);
         match (&from_csharp, &from_rust) {
-            (Ok(response), Ok(solution)) => {
+            (Ok(response), Ok((solution, rust_response, _))) => {
+                assert_eq!(response, rust_response, "scenario {i}: the searches differ");
                 assert_eq!(
-                    native.solution(response, &prepared.sources),
-                    *solution,
-                    "scenario {i}: the searches differ"
+                    native.solve(&prepared, &Quiet).as_ref(),
+                    Ok(solution),
+                    "scenario {i}: solve and solve_with_response differ"
                 );
                 check_solution(&native, s.pals.as_deref().unwrap(), &prepared, solution);
                 searched += 1;
@@ -554,15 +555,15 @@ fn check_solution(
         );
     };
     for (i, step) in solution.steps.iter().enumerate() {
-        match step {
-            Step::Owned(o) => check_owned(o),
-            Step::CompositeOwned { male, female, .. } => {
+        match &step.kind {
+            StepKind::Owned(o) => check_owned(o),
+            StepKind::CompositeOwned { male, female } => {
                 check_owned(male);
                 check_owned(female);
             }
-            Step::Bred(b) => assert!(b.parent1 < i && b.parent2 < i),
-            Step::Surgery { input, .. } => assert!(*input < i),
-            Step::Wild { .. } => {}
+            StepKind::Bred(b) => assert!(b.parent1 < i && b.parent2 < i),
+            StepKind::Surgery { input, .. } => assert!(*input < i),
+            StepKind::Wild { .. } => {}
         }
     }
     for &p in &solution.paths {
@@ -570,7 +571,8 @@ fn check_solution(
     }
 }
 
-/// palcalc-savegame's Pal as the solver reads it (what the Rust app will pass).
+/// palcalc-savegame's Pal as the solver reads it: a copy of `palcalc_app::source_pal`
+/// (the app crate depends on this one, so this test keeps its own; change both together).
 fn source_pal(p: &palcalc_savegame::PalInstance) -> SourcePal {
     use palcalc_savegame::LocationType as L;
     SourcePal {

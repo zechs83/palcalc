@@ -7,6 +7,11 @@
 //! the same answer whichever way it is started. [`SolverData::request`] turns a target,
 //! settings, and Pals into the same [`SolveRequest`] C# writes (`SolveRequestWriter.cs`).
 //! `tests/native_parity.rs` checks both against C#.
+//!
+//! [`solve`] gives each Pal of the paths once, as a [`Step`] with the numbers the C# app
+//! works out for it once the bridge has rebuilt it (times, eggs, gold, passives, IVs),
+//! and bred parents in C#'s order. `palcalc-app` writes the path text from them;
+//! its `tests/path_text_parity.rs` checks every number against C#.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -22,10 +27,11 @@ use crate::effort::EggSize;
 use crate::game_data::{AttackData, BreedingRow, GameData, PalData, PassiveData};
 use crate::mechanics::MechanicsData;
 use crate::protocol::{
-    self, GameSettings, Gender, LoadoutSlot, Location, OwnedNode, OwnedPal, ResultNode, Settings,
-    SolveRequest, SolveResponse, SpecialCakePolicy, Target,
+    self, GameSettings, Gender, LoadoutSlot, Location, OwnedPal, Settings, SolveRequest,
+    SolveResponse, SpecialCakePolicy, Target,
 };
-use crate::solve::{self, Control, Host, Status};
+use crate::search::{self, Kind, NodeId, Passive, Search};
+use crate::solve::{self, Control, Host, NodeTable, Status};
 use crate::ticks::Ticks;
 
 pub use crate::protocol::{AttacksJson as AttackSlots, TrainingJson as Training};
@@ -156,36 +162,57 @@ pub struct Solution {
     pub is_canceled: bool,
 }
 
-/// One Pal of a breeding path.
+/// One Pal of a breeding path, with the numbers the C# app shows for it (its
+/// `IPalReference` once the bridge has rebuilt it).
 #[derive(Debug, Clone, PartialEq)]
-pub enum Step {
+pub struct Step {
+    pub pal: PalIdx,
+    /// [`data::Gender::Wildcard`] for either gender.
+    pub gender: data::Gender,
+    pub kind: StepKind,
+    /// Wanted passives; the others are [`PassiveRef::Random`] (C# `EffectivePassives`).
+    pub passives: Vec<PassiveRef>,
+    /// The passives it has or passes on (C# `ActualPassives`).
+    pub actual_passives: Vec<PassiveRef>,
+    /// HP, ATK, DEF.
+    pub ivs: [IvRange; 3],
+    /// Total time for this Pal, everything before it included (C# `BreedingEffort`).
+    pub effort: Ticks,
+    /// Time for this Pal alone: one catch, or this breeding (C# `SelfBreedingEffort`).
+    pub self_effort: Ticks,
+    /// Breedings on the path, counting a Pal each time the path uses it.
+    pub total_steps: i32,
+    pub total_wild: i32,
+    /// Eggs on the path (C# `NumTotalEggs`; the results table calls them cakes).
+    pub total_eggs: i32,
+    /// Surgery gold on the path (C# `TotalCost`).
+    pub gold: i32,
+    /// Special Cakes for the path (C# `ExpectedSpecialCakes`).
+    pub expected_cakes: i32,
+}
+
+/// What kind of Pal a [`Step`] is.
+#[derive(Debug, Clone, PartialEq)]
+pub enum StepKind {
     /// A Pal already in the save.
     Owned(OwnedStep),
     /// A male and a female copy usable as either gender.
-    CompositeOwned {
-        male: OwnedStep,
-        female: OwnedStep,
-        gender: data::Gender,
-    },
+    CompositeOwned { male: OwnedStep, female: OwnedStep },
     /// A wild Pal to catch.
     Wild {
-        pal: PalIdx,
         random_passives: usize,
+        /// Catches needed for its gender (1 when any will do, or with a Gender Reverser).
+        captures: i32,
         attacks: Option<AttackSlots>,
         training: Option<Training>,
-        gender: data::Gender,
     },
     /// A Pal bred from two parents.
     Bred(Box<BredStep>),
     /// A Pal given passives at the surgery table.
     Surgery {
-        /// Place in [`Solution::steps`] of the Pal operated on.
+        /// Place in [`Solution::steps`] of the Pal operated on (never a surgery Pal).
         input: usize,
         operations: Vec<SurgeryOp>,
-        /// The passives it ends with; `None` is a random one.
-        passives: Vec<Option<PassiveRef>>,
-        /// Gold for this Pal and every operation before it.
-        gold: i32,
     },
 }
 
@@ -195,33 +222,22 @@ pub struct OwnedStep {
     pub source: usize,
     pub attacks: Option<AttackSlots>,
     pub training: Option<Training>,
-    /// The gender a Gender Reverser gives it; `None` when it keeps its own.
-    pub gender: Option<data::Gender>,
+    /// A Gender Reverser gives it the step's gender.
+    pub reversed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct BredStep {
-    pub pal: PalIdx,
-    pub gender: data::Gender,
     /// Places in [`Solution::steps`], always earlier than this one.
     pub parent1: usize,
     pub parent2: usize,
-    /// Wanted passives; `None` is a random one.
-    pub passives: Vec<Option<PassiveRef>>,
-    /// HP, ATK, DEF.
-    pub ivs: [IvRange; 3],
+    /// Eggs for this step and gender (C# `AvgRequiredBreedings`).
+    pub eggs: i32,
     pub passives_probability: f32,
     pub ivs_probability: f32,
-    /// Eggs needed for either gender (C# adjusts it for a wanted gender), or with
-    /// `inheritance`, the exact eggs for this gender.
-    pub avg_required_breedings: i32,
     pub method: Method,
     pub attacks: Option<AttackSlots>,
     pub inheritance: Option<Inheritance>,
-    /// Total time for this Pal, its parents included.
-    pub effort: Ticks,
-    /// Special Cakes for the path to this Pal.
-    pub expected_cakes: i32,
 }
 
 /// An IV after breeding: `min..=max`, and whether the target cares about it.
@@ -254,12 +270,13 @@ pub enum Loadout {
     NoOp,
 }
 
-/// One surgery operation: adds `add`, taking off the passive at place `replace` of the
-/// input's own passives if given.
+/// One surgery operation: adds `added`, taking off `removed` if given.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SurgeryOp {
-    pub replace: Option<usize>,
-    pub add: PassiveRef,
+    pub removed: Option<PassiveRef>,
+    pub added: PassiveRef,
+    /// The added passive's price.
+    pub gold: i32,
 }
 
 /// A [`Host`] that ignores progress and never pauses or cancels.
@@ -536,133 +553,330 @@ impl SolverData {
 
     /// Runs a prepared search; progress and Pause/Cancel go through `host`.
     pub fn solve(&self, prepared: &Prepared, host: &dyn Host) -> Result<Solution, String> {
-        let response = solve::solve_with(&self.data, &prepared.request, host)?;
-        Ok(self.solution(&response, &prepared.sources))
+        let (solution, is_canceled) =
+            solve::solve_then(&self.data, &prepared.request, host, |search, found| {
+                self.solution(search, found, &prepared.sources).0
+            })?;
+        Ok(Solution {
+            is_canceled,
+            ..solution
+        })
     }
 
-    /// The search's answer with `palcalc-data`'s Pals, passives, and attacks, and owned
-    /// Pals as places in the caller's list (`sources` from [`Prepared`]).
-    pub fn solution(&self, response: &SolveResponse, sources: &[usize]) -> Solution {
-        Solution {
-            steps: response
-                .nodes
+    /// [`SolverData::solve`], plus the same answer as the C# bridge gets it, so tests can
+    /// rebuild it in C# and compare. The last list gives, for each step, its place in the
+    /// response's `nodes`.
+    pub fn solve_with_response(
+        &self,
+        prepared: &Prepared,
+        host: &dyn Host,
+    ) -> Result<(Solution, SolveResponse, Vec<usize>), String> {
+        let ((solution, (nodes, results), places), is_canceled) =
+            solve::solve_then(&self.data, &prepared.request, host, |search, found| {
+                let mut table = NodeTable::default();
+                let results = found
+                    .iter()
+                    .map(|&id| table.add(search, id, &solve::result_node))
+                    .collect();
+                let (solution, ids) = self.solution(search, found, &prepared.sources);
+                let places = ids
+                    .iter()
+                    .map(|&id| table.position(id).expect("every step is in the response"))
+                    .collect();
+                (solution, (table.nodes, results), places)
+            })?;
+        Ok((
+            Solution {
+                is_canceled,
+                ..solution
+            },
+            SolveResponse {
+                nodes,
+                results,
+                is_canceled,
+            },
+            places,
+        ))
+    }
+
+    /// The steps for the paths found, and the Pal each step was made from.
+    fn solution(
+        &self,
+        search: &Search,
+        found: &[NodeId],
+        sources: &[usize],
+    ) -> (Solution, Vec<NodeId>) {
+        let target = &search.request().target;
+        let desired: Vec<u32> = target
+            .required_passives
+            .iter()
+            .chain(&target.optional_passives)
+            .copied()
+            .collect();
+        let make = |search: &Search, id: NodeId, parent: &mut dyn FnMut(NodeId) -> usize| {
+            self.step(search, id, &desired, sources, parent)
+        };
+        let mut table = NodeTable::default();
+        let paths = found
+            .iter()
+            .map(|&id| table.add(search, id, &make))
+            .collect();
+        let mut steps: Vec<Step> = std::mem::take(&mut table.nodes);
+        // Parents come first, so their totals are ready (C# NumTotalEggs).
+        for i in 0..steps.len() {
+            steps[i].total_eggs = match &steps[i].kind {
+                StepKind::Bred(b) => {
+                    b.eggs + steps[b.parent1].total_eggs + steps[b.parent2].total_eggs
+                }
+                StepKind::Surgery { input, .. } => steps[*input].total_eggs,
+                _ => 0,
+            };
+        }
+        (
+            Solution {
+                steps,
+                paths,
+                is_canceled: false,
+            },
+            table.ids,
+        )
+    }
+
+    /// One Pal of a path as the C# bridge rebuilds it (`RustResultReader`).
+    fn step(
+        &self,
+        search: &Search,
+        id: NodeId,
+        desired: &[u32],
+        sources: &[usize],
+        parent: &mut dyn FnMut(NodeId) -> usize,
+    ) -> Step {
+        let node = search.node(id);
+        let wanted = |list: &[Passive]| -> Vec<PassiveRef> {
+            // C# rebuilds bred Pals' unknown passives as random ones.
+            list.iter()
+                .map(|&p| match p {
+                    Passive::Known(i) => self.passive(i).clone(),
+                    _ => PassiveRef::Random,
+                })
+                .collect()
+        };
+        let mut step = Step {
+            pal: self.pal(node.pal),
+            gender: data_gender(node.gender),
+            kind: StepKind::Surgery {
+                input: 0,
+                operations: Vec::new(),
+            },
+            passives: wanted(&node.effective),
+            actual_passives: node
+                .actual
                 .iter()
-                .map(|node| self.step(node, sources))
+                .map(|&p| self.passive_of(search, p))
                 .collect(),
-            paths: response.results.clone(),
-            is_canceled: response.is_canceled,
+            ivs: ivs(node.ivs),
+            effort: node.effort,
+            self_effort: node.self_effort,
+            total_steps: node.steps,
+            total_wild: node.wild,
+            total_eggs: 0,
+            gold: node.gold,
+            expected_cakes: node.expected_cakes,
+        };
+        match &node.kind {
+            Kind::Owned { .. } => {
+                let (kind, passives) = self.owned(search, id, desired, sources);
+                step.kind = kind;
+                step.passives = passives;
+            }
+            Kind::Composite {
+                male: male_id,
+                female: female_id,
+            } => match node.gender {
+                // C#: a pair asked for one gender is just that Pal.
+                Gender::Male | Gender::Female => {
+                    let one = if node.gender == Gender::Male {
+                        *male_id
+                    } else {
+                        *female_id
+                    };
+                    return self.step(search, one, desired, sources, parent);
+                }
+                _ => {
+                    let (male, male_passives) = self.owned(search, *male_id, desired, sources);
+                    let (female, female_passives) =
+                        self.owned(search, *female_id, desired, sources);
+                    let (StepKind::Owned(male), StepKind::Owned(female)) = (male, female) else {
+                        unreachable!("a pair holds two owned Pals");
+                    };
+                    // C# CompositeOwnedPalReference: the longer list of wanted passives;
+                    // passives both have, padded with random ones to that length.
+                    step.passives = if male_passives.len() > female_passives.len() {
+                        male_passives
+                    } else {
+                        female_passives
+                    };
+                    let male_actual = &search.node(*male_id).actual;
+                    let female_actual = &search.node(*female_id).actual;
+                    let mut actual: Vec<PassiveRef> = Vec::new();
+                    for &p in male_actual {
+                        if p != Passive::Random
+                            && female_actual.contains(&p)
+                            && !actual.contains(&self.passive_of(search, p))
+                        {
+                            actual.push(self.passive_of(search, p));
+                        }
+                    }
+                    while actual.len() < step.passives.len() {
+                        actual.push(PassiveRef::Random);
+                    }
+                    step.actual_passives = actual;
+                    step.kind = StepKind::CompositeOwned { male, female };
+                }
+            },
+            Kind::Wild {
+                num_random,
+                captures,
+                attacks,
+                training,
+            } => {
+                step.actual_passives = step.passives.clone();
+                step.kind = StepKind::Wild {
+                    random_passives: *num_random,
+                    captures: *captures,
+                    attacks: protocol::attacks_json(*attacks),
+                    training: protocol::training_json(*training),
+                };
+            }
+            Kind::Bred {
+                parent1,
+                parent2,
+                passives_probability,
+                ivs_probability,
+                avg_breedings,
+                method,
+                inheritance,
+                ..
+            } => {
+                step.actual_passives = step.passives.clone();
+                // C# BredPalReference puts the parent with the higher internal index first
+                // (the solver's Pals are in that order); for two of one species it goes by
+                // a value that changes every launch, so Rust keeps its own order there.
+                let swap = search.node(*parent1).pal < search.node(*parent2).pal;
+                let (first, second) = if swap {
+                    (*parent2, *parent1)
+                } else {
+                    (*parent1, *parent2)
+                };
+                step.kind = StepKind::Bred(Box::new(BredStep {
+                    parent1: parent(first),
+                    parent2: parent(second),
+                    eggs: *avg_breedings,
+                    passives_probability: *passives_probability,
+                    ivs_probability: *ivs_probability,
+                    method: *method,
+                    attacks: protocol::attacks_json(node.attacks),
+                    inheritance: inheritance.as_deref().map(|i| {
+                        let mut i = self.inheritance(solve::inheritance_json(search, node.pal, i));
+                        if swap {
+                            std::mem::swap(&mut i.parent1_loadout, &mut i.parent2_loadout);
+                        }
+                        i
+                    }),
+                }));
+            }
+            Kind::Surgery { input, ops, .. } => {
+                let input_actual = &search.node(*input).actual;
+                step.kind = StepKind::Surgery {
+                    input: parent(*input),
+                    operations: ops
+                        .iter()
+                        .map(|&op| {
+                            let (removed, added) = match op {
+                                search::SurgeryOp::Add(p) => (None, p),
+                                search::SurgeryOp::Replace { slot, add } => (
+                                    Some(self.passive_of(search, input_actual[slot as usize])),
+                                    add,
+                                ),
+                            };
+                            SurgeryOp {
+                                removed,
+                                added: self.passive(added).clone(),
+                                gold: self.data.passives[added as usize].surgery_cost,
+                            }
+                        })
+                        .collect(),
+                };
+            }
+        }
+        step
+    }
+
+    /// An owned Pal's step kind and wanted passives: C# rebuilds those from the Pal's own
+    /// passives and the target's (`ToDedicatedPassives`), unwanted ones as random.
+    fn owned(
+        &self,
+        search: &Search,
+        id: NodeId,
+        desired: &[u32],
+        sources: &[usize],
+    ) -> (StepKind, Vec<PassiveRef>) {
+        let node = search.node(id);
+        let Kind::Owned {
+            owned,
+            attacks,
+            training,
+        } = node.kind
+        else {
+            unreachable!("an owned Pal");
+        };
+        let passives = node
+            .actual
+            .iter()
+            .map(|&p| match p {
+                Passive::Known(i) if desired.contains(&i) => self.passive(i).clone(),
+                _ => PassiveRef::Random,
+            })
+            .collect();
+        let kind = StepKind::Owned(OwnedStep {
+            source: sources[owned],
+            attacks: protocol::attacks_json(attacks),
+            training: protocol::training_json(training),
+            reversed: node.gender != search.request().owned_pals[owned].gender,
+        });
+        (kind, passives)
+    }
+
+    fn inheritance(&self, i: protocol::InheritanceJson) -> Inheritance {
+        let loadout = |slots: &[LoadoutSlot]| {
+            slots
+                .iter()
+                .map(|slot| match slot {
+                    LoadoutSlot::Attack(a) => Loadout::Attack(self.attack(*a).clone()),
+                    LoadoutSlot::Marker("noop") => Loadout::NoOp,
+                    LoadoutSlot::Marker(_) => Loadout::Any,
+                })
+                .collect()
+        };
+        let attacks = |list: &[u32]| list.iter().map(|&a| self.attack(a).clone()).collect();
+        Inheritance {
+            mode: i.mode,
+            parent1_loadout: loadout(&i.parent1_loadout),
+            parent2_loadout: loadout(&i.parent2_loadout),
+            inherited: attacks(&i.inherited),
+            child_learned: attacks(&i.child_learned),
+            attack_probability: i.attack_probability,
         }
     }
 
-    fn step(&self, node: &ResultNode, sources: &[usize]) -> Step {
-        let owned = |n: &OwnedNode| OwnedStep {
-            source: sources[n.owned],
-            attacks: n.attacks.clone(),
-            training: n.training.clone(),
-            gender: n.gender.map(data_gender),
-        };
-        let passives = |list: &[Option<u32>]| {
-            list.iter()
-                .map(|p| p.map(|i| self.passive(i).clone()))
-                .collect()
-        };
-        match node {
-            ResultNode::Owned(n) => Step::Owned(owned(n)),
-            ResultNode::CompositeOwned {
-                male,
-                female,
-                gender,
-            } => Step::CompositeOwned {
-                male: owned(male),
-                female: owned(female),
-                gender: maybe_gender(*gender),
-            },
-            ResultNode::Wild {
-                pal,
-                random_passives,
-                attacks,
-                training,
-                gender,
-            } => Step::Wild {
-                pal: self.pal(*pal),
-                random_passives: *random_passives,
-                attacks: attacks.clone(),
-                training: training.clone(),
-                gender: maybe_gender(*gender),
-            },
-            ResultNode::Bred {
-                pal,
-                gender,
-                parent1,
-                parent2,
-                passives: wanted,
-                ivs,
-                passives_probability,
-                ivs_probability,
-                avg_required_breedings,
-                method,
-                attacks,
-                inheritance,
-                effort_ticks,
-                expected_cakes,
-            } => Step::Bred(Box::new(BredStep {
-                pal: self.pal(*pal),
-                gender: maybe_gender(*gender),
-                parent1: *parent1,
-                parent2: *parent2,
-                passives: passives(wanted),
-                ivs: ivs.map(|[relevant, min, max]| IvRange {
-                    relevant: relevant != 0,
-                    min,
-                    max,
-                }),
-                passives_probability: *passives_probability,
-                ivs_probability: *ivs_probability,
-                avg_required_breedings: *avg_required_breedings,
-                method: *method,
-                attacks: attacks.clone(),
-                inheritance: inheritance.as_ref().map(|i| {
-                    let loadout = |slots: &[LoadoutSlot]| {
-                        slots
-                            .iter()
-                            .map(|slot| match slot {
-                                LoadoutSlot::Attack(a) => Loadout::Attack(self.attack(*a).clone()),
-                                LoadoutSlot::Marker("noop") => Loadout::NoOp,
-                                LoadoutSlot::Marker(_) => Loadout::Any,
-                            })
-                            .collect()
-                    };
-                    let attacks =
-                        |list: &[u32]| list.iter().map(|&a| self.attack(a).clone()).collect();
-                    Inheritance {
-                        mode: i.mode,
-                        parent1_loadout: loadout(&i.parent1_loadout),
-                        parent2_loadout: loadout(&i.parent2_loadout),
-                        inherited: attacks(&i.inherited),
-                        child_learned: attacks(&i.child_learned),
-                        attack_probability: i.attack_probability,
-                    }
-                }),
-                effort: Ticks(*effort_ticks),
-                expected_cakes: *expected_cakes,
-            })),
-            ResultNode::Surgery {
-                input,
-                operations,
-                passives: actual,
-                gold,
-            } => Step::Surgery {
-                input: *input,
-                operations: operations
-                    .iter()
-                    .map(|op| SurgeryOp {
-                        replace: op.replace,
-                        add: self.passive(op.add).clone(),
-                    })
-                    .collect(),
-                passives: passives(actual),
-                gold: *gold,
-            },
+    /// A passive as the save names it: unknown ones by their name.
+    fn passive_of(&self, search: &Search, passive: Passive) -> PassiveRef {
+        match passive {
+            Passive::Known(i) => self.passive(i).clone(),
+            Passive::Random => PassiveRef::Random,
+            Passive::Unknown(n) => {
+                PassiveRef::Unrecognized(search.unknown_passive_name(n).unwrap_or("").to_owned())
+            }
         }
     }
 
@@ -747,9 +961,12 @@ fn data_gender(gender: Gender) -> data::Gender {
     }
 }
 
-/// A result node's gender, where "left out" means either gender.
-fn maybe_gender(gender: Option<Gender>) -> data::Gender {
-    gender.map_or(data::Gender::Wildcard, data_gender)
+fn ivs(set: crate::candidates::IvSet) -> [IvRange; 3] {
+    [set.hp, set.attack, set.defense].map(|v| IvRange {
+        relevant: v.relevant,
+        min: v.min,
+        max: v.max,
+    })
 }
 
 fn egg_size(size: data::EggSize) -> EggSize {

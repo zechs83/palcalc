@@ -3,6 +3,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/palcalc-app",
     "crates/palcalc-data",
     "crates/palcalc-gvas",
     "crates/palcalc-ooz",
