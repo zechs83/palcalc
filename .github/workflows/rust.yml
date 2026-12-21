@@ -1,6 +1,6 @@
 # Checks the Rust workspace in rust/ (see rust/README.md): every crate (each compared with the
 # C# code it replaces), the C# bridge to the Rust solver, the solver library the Avalonia
-# downloads carry, and the Slint trial app.
+# downloads carry, and the Rusty PalCalc program (with the Slint trial app).
 # Runs when rust/, this file, or the C# code the Rust crates are compared against changes
 # (PalCalc.Model, PalCalc.SaveReader, PalCalc.Solver, and the Avalonia app, whose own code
 # palcalc-app is compared with). It can't publish anything: it builds and tests, and keeps
@@ -86,10 +86,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # The Slint trial app as one file per system, built like the real downloads will be:
-  # Linux on Ubuntu 22.04 (runs on glibc 2.35 and newer), Windows cross-built with MinGW-w64.
-  # Download the artifact from the run's Summary page to try it.
-  slint-trial:
+  # Rusty PalCalc and the Slint trial app, one file each per system, built like the real
+  # downloads will be: Linux on Ubuntu 22.04 (runs on glibc 2.35 and newer), Windows
+  # cross-built with MinGW-w64. Download the artifact from the run's Summary page to try them.
+  app:
     strategy:
       fail-fast: false
       matrix:
@@ -98,13 +98,13 @@ jobs:
             image: ubuntu:22.04
             packages: gcc
             triple: x86_64-unknown-linux-gnu
-            file: slint-trial
+            exe: ""
           - target: windows
             image: ubuntu:24.04
             packages: gcc gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64
             triple: x86_64-pc-windows-gnu
-            file: slint-trial.exe
-    name: slint-trial (${{ matrix.target }})
+            exe: .exe
+    name: app (${{ matrix.target }})
     runs-on: ubuntu-latest
     container: ${{ matrix.image }}
     steps:
@@ -124,24 +124,27 @@ jobs:
         run: |
           rustup toolchain install
           rustup target add ${{ matrix.triple }}
-          cargo build --release --locked -p slint-trial --target ${{ matrix.triple }}
-          mkdir -p ../trial
-          cp target/${{ matrix.triple }}/release/${{ matrix.file }} ../trial/
+          cargo build --release --locked -p rusty-palcalc -p slint-trial --target ${{ matrix.triple }}
+          mkdir -p ../app
+          for f in rusty-palcalc slint-trial; do
+            cp target/${{ matrix.triple }}/release/$f${{ matrix.exe }} ../app/
+          done
 
       # What the file needs from the system, for the record (Windows: DLL imports; Linux:
       # shared libraries and the newest glibc version).
       - name: Show what it needs
         run: |
+          f=app/rusty-palcalc${{ matrix.exe }}
           if [ "${{ matrix.target }}" = windows ]; then
-            x86_64-w64-mingw32-objdump -p trial/${{ matrix.file }} | sed -n 's/^[[:space:]]*DLL Name: //p'
+            x86_64-w64-mingw32-objdump -p $f | sed -n 's/^[[:space:]]*DLL Name: //p'
           else
-            readelf -d trial/${{ matrix.file }} | grep NEEDED
-            objdump -T trial/${{ matrix.file }} | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1
+            readelf -d $f | grep NEEDED
+            objdump -T $f | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1
           fi
 
       - uses: actions/upload-artifact@v7
         with:
-          name: slint-trial-${{ matrix.target }}
-          path: trial/
+          name: rusty-palcalc-${{ matrix.target }}
+          path: app/
           if-no-files-found: error
           retention-days: 14
