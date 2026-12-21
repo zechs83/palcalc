@@ -18,6 +18,17 @@
     <Platform Condition="'$(Platform)' == 'AnyCPU'">x64</Platform>
   </PropertyGroup>
 
+  <!--
+    A fixed 1 GB memory limit. Damaged or older-layout saves make the C# save reader loop on a
+    wrong count (e.g. GroupReader's guild markers: ReadBytes(60) returns nothing at the end of
+    the data instead of failing), growing until memory runs out. With a limit it soon gets an
+    out-of-memory error, which GroupReader catches like any failed layout, so the answer is the
+    same; without one it filled a 16 GB PC and a CI machine. Real saves need far less.
+  -->
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.HeapHardLimit" Value="1073741824" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\..\PalCalc.Model\PalCalc.Model.csproj" />
     <ProjectReference Include="..\..\..\PalCalc.SaveReader\PalCalc.SaveReader.csproj" />
