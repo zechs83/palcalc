@@ -46,9 +46,7 @@ pub struct DetectedSave {
 
 /// Every world under the usual save folders for this system, newest first.
 pub fn find_saves() -> Vec<DetectedSave> {
-    let home = std::env::home_dir()
-        .and_then(|h| h.to_str().map(str::to_owned))
-        .unwrap_or_default();
+    let home = home_folder();
     let local_app_data = if cfg!(windows) {
         std::env::var("LOCALAPPDATA").ok()
     } else {
@@ -497,4 +495,40 @@ fn world_label(folder: &str) -> String {
     } else {
         format!("{parent}{SEPARATOR}{name}")
     }
+}
+
+// ---------------------------------------------------------------------------------------
+// SaveLoadService
+
+/// Loads the world for what someone typed or picked (C# `SaveLoadService.Load`), or the
+/// message to show: the path's own messages ([`resolve_world_folder`]), an unreadable
+/// `Level.sav`, or "couldn't finish reading" with the reader's reason (which is worded
+/// differently from the C# reader's).
+pub fn load_save(
+    input: &str,
+    home: &str,
+    db: &palcalc_data::GameData,
+) -> Result<palcalc_savegame::LoadedWorld, String> {
+    let folder = resolve_world_folder(Some(input), home)?;
+    let path = Path::new(&folder);
+    if !palcalc_savegame::level_is_valid(path) {
+        return Err("PalCalc found that folder, but couldn't read Level.sav. The file may be empty, damaged, or not a Palworld save.".into());
+    }
+    palcalc_savegame::load_world(path, db).map_err(|e| {
+        log::error!("Failed to load save at {folder}: {e}");
+        let detail = e.to_string();
+        let detail = if is_blank(&detail) {
+            "The save reader didn't say why.".to_owned()
+        } else {
+            dotnet_trim(&detail).to_owned()
+        };
+        format!("PalCalc couldn't finish reading this save. {detail}")
+    })
+}
+
+/// The user's home folder, as C# `Environment.SpecialFolder.UserProfile` gives it.
+pub fn home_folder() -> String {
+    std::env::home_dir()
+        .and_then(|h| h.to_str().map(str::to_owned))
+        .unwrap_or_default()
 }
