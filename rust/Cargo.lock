@@ -3121,6 +3121,8 @@ dependencies = [
 name = "palcalc-solver"
 version = "0.1.0"
 dependencies = [
+ "palcalc-data",
+ "palcalc-savegame",
  "rayon",
  "serde",
  "serde_json",

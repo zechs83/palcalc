@@ -69,6 +69,22 @@ public sealed class RustGameData : IDisposable
     /// <summary>Loads a fresh copy, bypassing the cache. The caller must dispose it.</summary>
     public static RustGameData Load(PalDB db, PalBreedingDB breedingDB)
     {
+        var data = Prepare(db, breedingDB, out var json);
+        var reply = RustSolverLibrary.LoadGameData(json);
+        if (!reply.IsSuccess)
+            throw new RustSolverException(reply.Error!);
+
+        using var doc = JsonDocument.Parse(reply.Json!);
+        Interlocked.Exchange(ref data.handle, (long)doc.RootElement.GetProperty("handle").GetUInt64());
+        return data;
+    }
+
+    /// <summary>
+    /// The game data and its JSON, not yet sent to the Rust library (<see cref="Handle"/> is 0).
+    /// rust/parity/PalCalc.ParityDump uses this to show what C# sends, without the library.
+    /// </summary>
+    internal static RustGameData Prepare(PalDB db, PalBreedingDB breedingDB, out byte[] gameDataJson)
+    {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(breedingDB);
 
@@ -232,13 +248,8 @@ public sealed class RustGameData : IDisposable
             json.WriteEndObject();
         }
 
-        var reply = RustSolverLibrary.LoadGameData(buffer.WrittenSpan);
-        if (!reply.IsSuccess)
-            throw new RustSolverException(reply.Error!);
-
-        using var doc = JsonDocument.Parse(reply.Json!);
-        var handle = doc.RootElement.GetProperty("handle").GetUInt64();
-        return new RustGameData(db, (long)handle, pals, passives, attacks, passiveIndex, attackIndex);
+        gameDataJson = buffer.WrittenSpan.ToArray();
+        return new RustGameData(db, 0, pals, passives, attacks, passiveIndex, attackIndex);
     }
 
     private static void WriteWeights(Utf8JsonWriter json, string name, Dictionary<int, int> weights)
