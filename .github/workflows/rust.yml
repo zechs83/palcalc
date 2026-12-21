@@ -2,15 +2,16 @@
 # C# code it replaces), the C# bridge to the Rust solver, the solver library the Avalonia
 # downloads carry, and the Slint trial app.
 # Runs when rust/, this file, or the C# code the Rust crates are compared against
-# (PalCalc.Model, PalCalc.SaveReader, PalCalc.Solver) changes. It can't publish anything: it
+# (PalCalc.Model, PalCalc.SaveReader, PalCalc.Solver, and the Avalonia app's Services/,
+# which holds the path text palcalc-app is compared with) changes. It can't publish anything: it
 # builds and tests, and keeps what it builds only as workflow artifacts.
 name: Rust
 
 on:
   push:
-    paths: ['rust/**', 'PalCalc.Model/**', 'PalCalc.SaveReader/**', 'PalCalc.Solver/**', '.github/workflows/rust.yml']
+    paths: ['rust/**', 'PalCalc.Model/**', 'PalCalc.SaveReader/**', 'PalCalc.Solver/**', 'PalCalc.UI.Avalonia/Services/**', '.github/workflows/rust.yml']
   pull_request:
-    paths: ['rust/**', 'PalCalc.Model/**', 'PalCalc.SaveReader/**', 'PalCalc.Solver/**', '.github/workflows/rust.yml']
+    paths: ['rust/**', 'PalCalc.Model/**', 'PalCalc.SaveReader/**', 'PalCalc.Solver/**', 'PalCalc.UI.Avalonia/Services/**', '.github/workflows/rust.yml']
   workflow_dispatch:
 
 permissions:

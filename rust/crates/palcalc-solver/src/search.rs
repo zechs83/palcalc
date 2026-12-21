@@ -1967,6 +1967,14 @@ impl<'a> Search<'a> {
         Ok(results)
     }
 
+    /// The name of an unknown passive (`Passive::Unknown`), as the request gave it.
+    pub fn unknown_passive_name(&self, n: u32) -> Option<&str> {
+        self.unknown_names
+            .iter()
+            .find(|&(_, &i)| i == n)
+            .map(|(name, _)| name.as_str())
+    }
+
     pub fn request(&self) -> &SolveRequest {
         self.request
     }

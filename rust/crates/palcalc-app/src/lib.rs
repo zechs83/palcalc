@@ -1,0 +1,101 @@
+//! Rusty PalCalc's app logic, without screens: what the app shows and keeps, built so the
+//! screens (Phase 5) only lay it out.
+//!
+//! So far: the breeding-path text and the results table's labels ([`path_text`],
+//! [`results`]), ported from the C# Avalonia app's `BreedingPathFormatter`,
+//! `BreedingResultFormatter`, `PalLocationFormatter`, `GenderReverser`, `EnglishText`, and
+//! `SolverResultsViewModel.MakeRow`, with the same wording. `tests/path_text_parity.rs`
+//! compares them with the C# code on real searches.
+
+pub mod english;
+pub mod location;
+pub mod path_text;
+pub mod results;
+
+use palcalc_data::GameData;
+use palcalc_savegame::{LocationType, PalInstance};
+use palcalc_solver::native::SourcePal;
+use palcalc_solver::protocol::Location;
+
+pub use location::Grids;
+
+/// What the text needs besides the search's answer.
+#[derive(Clone, Copy)]
+pub struct Context<'a> {
+    pub db: &'a GameData,
+    /// The Pals given to the search, in the same order ([`source_pals`]).
+    pub pals: &'a [PalInstance],
+    /// Container sizes, for "Palbox (Tab 2 at (3,4))".
+    pub grids: &'a Grids,
+}
+
+/// A save's Pals as the solver takes them, in the same order.
+pub fn source_pals(pals: &[PalInstance]) -> Vec<SourcePal> {
+    pals.iter().map(source_pal).collect()
+}
+
+/// One save Pal as the solver takes it.
+pub fn source_pal(p: &PalInstance) -> SourcePal {
+    SourcePal {
+        pal: p.pal,
+        gender: p.gender,
+        passives: p.passives.clone(),
+        attacks: p.attacks.clone(),
+        location: match p.location.location_type {
+            LocationType::PlayerParty => Location::PlayerParty,
+            LocationType::Palbox => Location::Palbox,
+            LocationType::Base => Location::Base,
+            LocationType::ViewingCage => Location::ViewingCage,
+            LocationType::Custom => Location::Custom,
+            LocationType::DimensionalPalStorage => Location::DimensionalPalStorage,
+            LocationType::GlobalPalStorage => Location::GlobalPalStorage,
+        },
+        owner: p.owner_player_id.clone(),
+        level: p.level,
+        iv_hp: p.iv_hp,
+        iv_attack: p.iv_shot,
+        iv_defense: p.iv_defense,
+    }
+}
+
+/// C# `String.Join(" ", text.Split([' ', '\r', '\n', '\t'], RemoveEmptyEntries))`: runs of
+/// spaces, tabs, and line breaks become one space, and the ends are trimmed.
+pub(crate) fn clean(text: &str) -> String {
+    text.split([' ', '\r', '\n', '\t'])
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// C# `"N0"` with the invariant culture: 1234567 → "1,234,567".
+pub(crate) fn thousands(n: i64) -> String {
+    let digits = n.unsigned_abs().to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    if n < 0 { format!("-{out}") } else { out }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn thousands_like_csharp() {
+        assert_eq!(thousands(0), "0");
+        assert_eq!(thousands(999), "999");
+        assert_eq!(thousands(1000), "1,000");
+        assert_eq!(thousands(1_234_567), "1,234,567");
+        assert_eq!(thousands(-12_345), "-12,345");
+    }
+
+    #[test]
+    fn clean_like_csharp() {
+        assert_eq!(clean("  Big \t\r\n Lamb  "), "Big Lamb");
+        assert_eq!(clean(" \n "), "");
+    }
+}

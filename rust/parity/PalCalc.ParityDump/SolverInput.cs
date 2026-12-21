@@ -13,7 +13,8 @@
 //     "settings": { the fields of PROTOCOL.md's "settings", times as ticks, Pals and
 //                   passives by internal name, "gameSettings" flattened in },
 //     "pals": [ { "pal", "gender", "passives", "attacks", "location", "owner", "level",
-//                 "ivHp", "ivShot", "ivDefense" } ]   or   "world": "<world folder>",
+//                 "ivHp", "ivShot", "ivDefense", optional "slot" and "nickname" } ]
+//       or   "world": "<world folder>",
 //     "statusIntervalMs": N }
 // Passives are looked up like a save's (InternalToStandardPassive), attacks like InternalToActive.
 using System.Text.Json;
@@ -61,7 +62,7 @@ static class SolverInput
         w.WriteEndArray();
     }
 
-    static BreedingSolverRequest Request(JsonElement scenario, PalDB db, PalBreedingDB breedingDb, Dictionary<string, List<PalInstance>> worlds)
+    internal static BreedingSolverRequest Request(JsonElement scenario, PalDB db, PalBreedingDB breedingDb, Dictionary<string, List<PalInstance>> worlds)
     {
         var t = scenario.GetProperty("target");
         var target = new PalSpecifier
@@ -91,7 +92,12 @@ static class SolverInput
                 Gender = Enum.Parse<PalGender>(p.GetProperty("gender").GetString()!),
                 PassiveSkills = Passives(p.GetProperty("passives"), db),
                 ActiveSkills = Attacks(p.GetProperty("attacks"), db),
-                Location = new PalLocation { Type = Enum.Parse<LocationType>(p.GetProperty("location").GetString()!) },
+                Location = new PalLocation
+                {
+                    Type = Enum.Parse<LocationType>(p.GetProperty("location").GetString()!),
+                    Index = p.TryGetProperty("slot", out var slot) ? slot.GetInt32() : 0,
+                },
+                NickName = p.TryGetProperty("nickname", out var nickname) ? nickname.GetString() : null,
                 OwnerPlayerId = p.GetProperty("owner").GetString(),
                 Level = p.GetProperty("level").GetInt32(),
                 IV_HP = p.GetProperty("ivHp").GetInt32(),

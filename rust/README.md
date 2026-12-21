@@ -9,7 +9,7 @@ Rusty PalCalc is PalCalc Avalonia Edition rewritten in Rust, one section at a ti
 | 0 | Cargo workspace + Slint trial app | **Done** (this layout, `prototypes/slint-trial`) |
 | 1 | Game data (`PalCalc.Model`): read `db.json`/`breeding.json` directly | **Done** (`crates/palcalc-data`) |
 | 2 | Save reader (`PalCalc.SaveReader`): 2a Oodle decoder and save files (`crates/palcalc-ooz`, `crates/palcalc-save`), 2b the save data format (GVAS, `crates/palcalc-gvas`), 2c Pals, players, and guilds | **Done** (2c: `crates/palcalc-savegame` loads a whole world folder) |
-| 3 | Solver cleanup: 3a a Rust-native API, 3b the path text the screens show | 3a done (`crates/palcalc-solver/src/native.rs`) |
+| 3 | Solver cleanup: 3a a Rust-native API, 3b the path text the screens show | **Done** (3a: `crates/palcalc-solver/src/native.rs`; 3b: `crates/palcalc-app`) |
 | 4 | App logic without screens: settings, Target Pals, presets (same `data/*.json` files), log, self-check | |
 | 5 | GUI in Slint, tab by tab | |
 | 6 | Switch over: Rust downloads, v2.0.0, then remove the C# Avalonia app and this bridge | |
@@ -27,8 +27,9 @@ Until step 6 the app players download is still the C# Avalonia app, which alread
 | `crates/palcalc-gvas/` | Reads the data inside an unpacked save (Unreal's GVAS format), like the C# `FArchiveReader` and `FArchive/Custom/` readers: walks the tree of properties and reports each value, with its path, to a handler, which can skip parts it doesn't need. `cargo run --release -p palcalc-gvas --example walk -- <file.sav>` times a save. `crates/palcalc-savegame` turns it into Pals, players, and guilds. |
 | `crates/palcalc-savegame/` | Turns save data into Pals, players, and worlds, like the C# `SaveFile/` classes: `LevelMeta.sav` (world name, host, day), `Players/*.sav` (a player's IDs and Pal containers), Dimensional and Global Pal Storage, and `Level.sav` (characters, Pal containers, guilds, bases, map objects). `load_world` loads a whole world folder the way the app does, including C#'s guesses (containers not listed anywhere are guessed by size, players only seen as owners become "Unknown" players). Where C# would fail on a save (a value of the wrong type, a missing value it needs), this fails too. `cargo run --release -p palcalc-savegame --example load -- <world folder>` times a world. |
 | `crates/palcalc-solver/` | The breeding solver. Builds `libpalcalc_solver.so` (Linux) or `palcalc_solver.dll` (Windows) for the C# app, and a Rust library for the Rust app: `native.rs` takes `palcalc-data`'s game data and a save's Pals and returns the paths without JSON, building exactly the input C# sends (`tests/native_parity.rs` checks it). |
+| `crates/palcalc-app/` | Rusty PalCalc's app logic without screens. So far: each breeding path written out step by step, and the results table's labels (time, steps, cakes, where the Pals are), in the same words as the C# app (`tests/path_text_parity.rs` checks them against the app's own code). Later: settings, Target Pals, presets, the log, and the self-check. |
 | `prototypes/slint-trial/` | A small Slint app that tries what the real screens need: dark theme, a searchable Pal dropdown, a zoomable breeding tree with portraits, one-file builds. Not shipped. |
-| `parity/PalCalc.ParityDump/` | A small C# program that writes what the C# engine reads as plain JSON (game data; unpacked saves as lengths and hashes; what the save reader finds inside each save; the players, world details, and Pals read from it). Each crate's `tests/csharp_parity.rs` runs it and compares. It stays after the C# app is removed. |
+| `parity/PalCalc.ParityDump/` | A small C# program that writes what the C# engine reads as plain JSON (game data; unpacked saves as lengths and hashes; what the save reader finds inside each save; the players, world details, and Pals read from it; what the solver is asked; how the app describes a path). Each crate's `tests/*parity.rs` runs it and compares. It stays after the C# app is removed, without its `solver-*` and `path-text` commands (they use the bridge and the app's text code). |
 | `bridge/PalCalc.Solver.Rust/` | The C# bridge. `RustBreedingSolver` is used like the C# `BreedingSolver`. `dotnet build` runs `cargo build` for you. |
 | `bridge/PalCalc.Solver.Rust.Tests/` | Tests: the Rust solver's answers against the C# solver's (whole searches and single formulas), plus progress, Pause, Cancel, and errors. |
 | `bridge/PROTOCOL.md` | The JSON formats and C functions the bridge uses. |
@@ -43,7 +44,7 @@ You need Rust (`sudo pacman -S rustup`, then `rustup default stable`) and the .N
 To also compare real saves with the C# reader, point `PALCALC_TEST_SAVES` at a folder of them (every `.sav` file and every world folder under it is checked; saves stay on your computer and are never committed):
 
 ```fish
-PALCALC_TEST_SAVES=~/Games/PalCalc-test/saves cargo test --release -p palcalc-save -p palcalc-gvas -p palcalc-savegame
+PALCALC_TEST_SAVES=~/Games/PalCalc-test/saves cargo test --release -p palcalc-save -p palcalc-gvas -p palcalc-savegame -p palcalc-solver -p palcalc-app
 ```
 
 ```fish
