@@ -4,6 +4,8 @@
 //!
 //! - The Filters tab's boxes (C# `FiltersViewModel`) follow palcalc-app's `filters`
 //!   module; the guild and player tree is rebuilt from each loaded world.
+//! - The Target tab's form (C# `TargetSelectionViewModel`) follows palcalc-app's `target`
+//!   module. It starts empty every launch. Presets go to `data/presets.json` at once.
 //! - Saves are read on a background thread, so the window stays responsive; the result
 //!   comes back to the window's thread.
 //! - Settings are written to `data/settings.json` half a second after the last change, and
@@ -35,14 +37,19 @@ use palcalc_app::remembered::CONTAINER_KEYS;
 use palcalc_app::remembered::{GameBox, Remembered, is_blank, same_path};
 use palcalc_app::saves::{DetectedSave, find_saves, home_folder, load_save, normalize_save_path};
 use palcalc_app::search::{game_settings_message, grids, processor_count, read_limits};
-use palcalc_data::GameData;
+use palcalc_app::target::{
+    ATTACK_HELP, ATTACK_WARNING, Availability, Catalogs, PASSIVE_HELP, PASSIVE_WARNING,
+    TargetEditor, add_preset, attack_warning, available_attacks, available_passives,
+    passive_warning, preset_summary, rename_preset, validate_preset_name, view as target_view,
+};
+use palcalc_data::{GameData, Gender};
 use palcalc_savegame::LoadedWorld;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::portraits::portrait;
 use crate::{
-    ContainerItem, Crash, Filters, LoadSave, MainWindow, Nav, PalCheckItem, PalRowItem,
-    SaveChoiceItem, TreeRowItem,
+    ContainerItem, Crash, Dialog, DropItem, Filters, LoadSave, MainWindow, Nav, PalCheckItem,
+    PalRowItem, PresetItem, SaveChoiceItem, Target, TreeRowItem,
 };
 
 /// Where problems are reported.
@@ -124,6 +131,14 @@ struct State {
     tree: Vec<GuildNode>,
     /// The Filters checklists' search boxes: wild, then bred.
     pal_queries: [String; 2],
+    /// The Target tab's form. Never saved; empty every launch.
+    target: TargetEditor,
+    /// Required / Optional / Attack Skills.
+    skills_tab: usize,
+    /// Which Target picker is open, or -1.
+    open_picker: i32,
+    presets_open: bool,
+    dialog: TargetDialog,
     show_other_tabs: bool,
     tab: usize,
     /// "Start here next time": open the dashboard once the first load works.
@@ -142,6 +157,27 @@ struct Inner {
     tree_model: Rc<VecModel<TreeRowItem>>,
     container_model: Rc<VecModel<ContainerItem>>,
     pal_models: [Rc<VecModel<PalCheckItem>>; 2],
+    catalogs: Catalogs,
+    picker_model: Rc<VecModel<DropItem>>,
+}
+
+/// The name or yes/no box over the Target tab.
+#[derive(Clone, Debug, Default)]
+enum TargetDialog {
+    #[default]
+    None,
+    Name {
+        title: String,
+        text: String,
+        rename: Option<usize>,
+    },
+    Confirm {
+        title: String,
+        message: String,
+        label: String,
+        overwrite: Option<usize>,
+        delete: Option<usize>,
+    },
 }
 
 /// The running app: the window and what it shows.
@@ -182,6 +218,11 @@ impl App {
                 search: String::new(),
                 tree: Vec::new(),
                 pal_queries: [String::new(), String::new()],
+                target: TargetEditor::default(),
+                skills_tab: 0,
+                open_picker: -1,
+                presets_open: false,
+                dialog: TargetDialog::None,
                 show_other_tabs: false,
                 tab: navigation::LOAD_SAVE_TAB,
                 open_dashboard_after_load: false,
@@ -192,17 +233,22 @@ impl App {
             tree_model: Rc::new(VecModel::default()),
             container_model: Rc::new(VecModel::default()),
             pal_models: [Rc::new(VecModel::default()), Rc::new(VecModel::default())],
+            catalogs: Catalogs::new(db),
+            picker_model: Rc::new(VecModel::default()),
         });
         let filters = ui.global::<Filters>();
         filters.set_tree(ModelRc::from(inner.tree_model.clone()));
         filters.set_containers(ModelRc::from(inner.container_model.clone()));
         filters.set_wild_pals(ModelRc::from(inner.pal_models[0].clone()));
         filters.set_bred_pals(ModelRc::from(inner.pal_models[1].clone()));
+        ui.global::<Target>()
+            .set_picker_items(ModelRc::from(inner.picker_model.clone()));
         connect(&ui, &inner);
         inner.push_game_texts();
         inner.push();
         inner.push_rows();
         inner.push_filters();
+        inner.push_target();
 
         inner.clone().guard(|| inner.detect());
         inner.clone().guard(|| inner.start());
@@ -289,6 +335,38 @@ fn connect(ui: &MainWindow, inner: &Rc<Inner>) {
     on!(filters, on_pal_clicked, |me, wild, index| me
         .pal_clicked(wild, index));
     on!(filters, on_bulk, |me, wild, what| me.pal_bulk(wild, what));
+    let target = ui.global::<Target>();
+    on!(target, on_picker_opened, |me, which| me
+        .picker_opened(which));
+    on!(target, on_species_typed, |me, text| me.species_typed(&text));
+    on!(target, on_species_picked, |me, index| me
+        .species_picked(index));
+    on!(target, on_slot_typed, |me, which, text| me
+        .slot_typed(which, &text));
+    on!(target, on_slot_picked, |me, which, index| me
+        .slot_picked(which, index));
+    on!(target, on_gender_picked, |me, index| me
+        .gender_picked(index));
+    on!(target, on_iv_edited, |me, which, text| me
+        .iv_edited(which, &text));
+    on!(target, on_reset, |me| me.target_reset());
+    on!(target, on_skills_tab_picked, |me, index| me
+        .skills_tab_picked(index));
+    on!(target, on_presets_toggled, |me| me.presets_toggled());
+    on!(target, on_preset_apply, |me, index| me.preset_apply(index));
+    on!(target, on_preset_rename, |me, index| me
+        .preset_rename(index));
+    on!(target, on_preset_overwrite, |me, index| me
+        .preset_overwrite(index));
+    on!(target, on_preset_delete, |me, index| me
+        .preset_delete(index));
+    on!(target, on_preset_save_new, |me| me.preset_save_new());
+    let dialog = ui.global::<Dialog>();
+    on!(dialog, on_name_edited, |me, text| me
+        .dialog_name_edited(&text));
+    on!(dialog, on_save, |me| me.dialog_save());
+    on!(dialog, on_confirm, |me| me.dialog_confirm());
+    on!(dialog, on_cancel, |me| me.dialog_cancel());
     on!(nav, on_select_tab, |me, index| me.select_tab(index));
     on!(nav, on_next, |me| me.next());
     on!(crash, on_open_log_folder, |me| {
@@ -547,6 +625,7 @@ impl Inner {
         self.push();
         self.push_rows();
         self.push_filters();
+        self.push_target();
     }
 
     /// A save picked from the dropdown loads at once (unless it's the one on screen).
@@ -644,7 +723,7 @@ impl Inner {
     fn next(self: &Rc<Self>) {
         {
             let mut s = self.state.borrow_mut();
-            if let Some(tab) = navigation::next_tab(&nav_state(&s)) {
+            if let Some(tab) = navigation::next_tab(&nav_state(&s, &self.catalogs)) {
                 s.tab = tab;
             }
         }
@@ -736,7 +815,389 @@ impl Inner {
     fn filters_changed(self: &Rc<Self>) {
         self.mark_settings();
         self.push_filters();
+        self.push_target();
         self.push();
+    }
+
+    // --- Target ---
+
+    fn picker_opened(self: &Rc<Self>, which: i32) {
+        self.state.borrow_mut().open_picker = which;
+        self.push_picker();
+    }
+
+    fn species_typed(self: &Rc<Self>, text: &str) {
+        self.state
+            .borrow_mut()
+            .target
+            .species_typed(&self.catalogs, text);
+        self.target_changed();
+    }
+
+    fn species_picked(self: &Rc<Self>, index: i32) {
+        if let Ok(i) = usize::try_from(index) {
+            self.state
+                .borrow_mut()
+                .target
+                .pick_species(&self.catalogs, i);
+        }
+        self.state.borrow_mut().open_picker = -1;
+        self.target_changed();
+    }
+
+    fn slot_typed(self: &Rc<Self>, which: i32, text: &str) {
+        {
+            let mut s = self.state.borrow_mut();
+            match which {
+                1..=4 => s
+                    .target
+                    .passive_typed(&self.catalogs, true, (which - 1) as usize, text),
+                5..=8 => s
+                    .target
+                    .passive_typed(&self.catalogs, false, (which - 5) as usize, text),
+                9..=14 => s
+                    .target
+                    .attack_typed(&self.catalogs, (which - 9) as usize, text),
+                _ => {}
+            }
+        }
+        self.target_changed();
+    }
+
+    fn slot_picked(self: &Rc<Self>, which: i32, index: i32) {
+        let Ok(i) = usize::try_from(index) else {
+            return;
+        };
+        {
+            let mut s = self.state.borrow_mut();
+            match which {
+                1..=4 => s
+                    .target
+                    .pick_passive(&self.catalogs, true, (which - 1) as usize, i),
+                5..=8 => s
+                    .target
+                    .pick_passive(&self.catalogs, false, (which - 5) as usize, i),
+                9..=14 => s
+                    .target
+                    .pick_attack(&self.catalogs, (which - 9) as usize, i),
+                _ => {}
+            }
+            s.open_picker = -1;
+        }
+        self.target_changed();
+    }
+
+    fn gender_picked(self: &Rc<Self>, index: i32) {
+        let gender = match index {
+            1 => Gender::Male,
+            2 => Gender::Female,
+            _ => Gender::Wildcard,
+        };
+        self.state.borrow_mut().target.set_gender(gender);
+        self.target_changed();
+    }
+
+    fn iv_edited(self: &Rc<Self>, which: i32, text: &str) {
+        if let Ok(i) = usize::try_from(which) {
+            self.state.borrow_mut().target.set_iv(i, text);
+        }
+        self.target_changed();
+    }
+
+    fn target_reset(self: &Rc<Self>) {
+        {
+            let mut s = self.state.borrow_mut();
+            s.target.reset();
+            s.open_picker = -1;
+        }
+        self.target_changed();
+    }
+
+    fn skills_tab_picked(self: &Rc<Self>, index: i32) {
+        if let Ok(i) = usize::try_from(index)
+            && i <= 2
+        {
+            self.state.borrow_mut().skills_tab = i;
+        }
+        self.push_target();
+    }
+
+    fn presets_toggled(self: &Rc<Self>) {
+        let mut s = self.state.borrow_mut();
+        s.presets_open = !s.presets_open;
+        drop(s);
+        self.push_target();
+    }
+
+    fn preset_apply(self: &Rc<Self>, index: i32) {
+        {
+            let mut s = self.state.borrow_mut();
+            let Some(preset) = usize::try_from(index)
+                .ok()
+                .and_then(|i| s.remembered.presets.get(i).cloned())
+            else {
+                return;
+            };
+            s.target.apply_preset(&self.catalogs, &preset);
+            s.presets_open = false;
+        }
+        self.target_changed();
+    }
+
+    fn preset_rename(self: &Rc<Self>, index: i32) {
+        let Ok(i) = usize::try_from(index) else {
+            return;
+        };
+        let mut s = self.state.borrow_mut();
+        let Some(preset) = s.remembered.presets.get(i) else {
+            return;
+        };
+        s.dialog = TargetDialog::Name {
+            title: format!("Rename Preset '{}'", preset.name),
+            text: preset.name.clone(),
+            rename: Some(i),
+        };
+        s.presets_open = false;
+        drop(s);
+        self.push_target();
+    }
+
+    fn preset_overwrite(self: &Rc<Self>, index: i32) {
+        let Ok(i) = usize::try_from(index) else {
+            return;
+        };
+        let mut s = self.state.borrow_mut();
+        let Some(preset) = s.remembered.presets.get(i) else {
+            return;
+        };
+        s.dialog = TargetDialog::Confirm {
+            title: "Overwrite Preset".into(),
+            message: format!(
+                "Overwrite the preset '{}' with the current selection of required and optional passive skills?",
+                preset.name
+            ),
+            label: "Overwrite".into(),
+            overwrite: Some(i),
+            delete: None,
+        };
+        s.presets_open = false;
+        drop(s);
+        self.push_target();
+    }
+
+    fn preset_delete(self: &Rc<Self>, index: i32) {
+        let Ok(i) = usize::try_from(index) else {
+            return;
+        };
+        let mut s = self.state.borrow_mut();
+        let Some(preset) = s.remembered.presets.get(i) else {
+            return;
+        };
+        s.dialog = TargetDialog::Confirm {
+            title: "Delete Preset".into(),
+            message: format!("Delete the preset '{}'?", preset.name),
+            label: "Delete".into(),
+            overwrite: None,
+            delete: Some(i),
+        };
+        s.presets_open = false;
+        drop(s);
+        self.push_target();
+    }
+
+    fn preset_save_new(self: &Rc<Self>) {
+        let mut s = self.state.borrow_mut();
+        s.dialog = TargetDialog::Name {
+            title: "New Preset Name".into(),
+            text: String::new(),
+            rename: None,
+        };
+        s.presets_open = false;
+        drop(s);
+        self.push_target();
+    }
+
+    fn dialog_name_edited(self: &Rc<Self>, text: &str) {
+        if let TargetDialog::Name { text: current, .. } = &mut self.state.borrow_mut().dialog {
+            text.clone_into(current);
+        }
+        self.push_target();
+    }
+
+    fn dialog_save(self: &Rc<Self>) {
+        {
+            let mut s = self.state.borrow_mut();
+            let TargetDialog::Name { text, rename, .. } = s.dialog.clone() else {
+                return;
+            };
+            if !validate_preset_name(&s.remembered.presets, &text, rename).is_empty() {
+                return;
+            }
+            match rename {
+                Some(i) => rename_preset(&mut s.remembered.presets, i, &text),
+                None => {
+                    let required = s.target.required_passives(&self.catalogs);
+                    let optional = s.target.optional_passives(&self.catalogs);
+                    add_preset(&mut s.remembered.presets, &text, required, optional);
+                }
+            }
+            s.dialog = TargetDialog::None;
+        }
+        self.save_presets();
+        self.push_target();
+    }
+
+    fn dialog_confirm(self: &Rc<Self>) {
+        {
+            let mut s = self.state.borrow_mut();
+            let TargetDialog::Confirm {
+                overwrite, delete, ..
+            } = s.dialog.clone()
+            else {
+                return;
+            };
+            if let Some(i) = overwrite {
+                let required = s.target.required_passives(&self.catalogs);
+                let optional = s.target.optional_passives(&self.catalogs);
+                if let Some(preset) = s.remembered.presets.get_mut(i) {
+                    preset.required = required;
+                    preset.optional = optional;
+                }
+            }
+            if let Some(i) = delete
+                && i < s.remembered.presets.len()
+            {
+                s.remembered.presets.remove(i);
+            }
+            s.dialog = TargetDialog::None;
+        }
+        self.save_presets();
+        self.push_target();
+    }
+
+    fn dialog_cancel(self: &Rc<Self>) {
+        self.state.borrow_mut().dialog = TargetDialog::None;
+        self.push_target();
+    }
+
+    fn target_changed(self: &Rc<Self>) {
+        self.push_picker();
+        self.push_target();
+        self.push();
+    }
+
+    fn save_presets(&self) {
+        let mut s = self.state.borrow_mut();
+        let file = s.remembered.capture_presets(self.db);
+        s.store.save_presets(&file);
+    }
+
+    /// The open picker's rows, filtered the way the C# dropdown filters.
+    fn push_picker(&self) {
+        let s = self.state.borrow();
+        let items = picker_rows(&s, &self.catalogs, self.db);
+        drop(s);
+        update_model(&self.picker_model, items);
+    }
+
+    fn push_target(&self) {
+        let ui = self.ui();
+        let s = self.state.borrow();
+        let t = ui.global::<Target>();
+        let editor = &s.target;
+        let v = target_view(editor, &self.catalogs);
+        t.set_species_query(editor.species_query.as_str().into());
+        t.set_gender_index(match editor.gender {
+            Gender::Male => 1,
+            Gender::Female => 2,
+            _ => 0,
+        });
+        t.set_required_queries(ModelRc::new(VecModel::from(
+            editor
+                .required
+                .iter()
+                .map(|slot| SharedString::from(slot.query.as_str()))
+                .collect::<Vec<_>>(),
+        )));
+        t.set_optional_queries(ModelRc::new(VecModel::from(
+            editor
+                .optional
+                .iter()
+                .map(|slot| SharedString::from(slot.query.as_str()))
+                .collect::<Vec<_>>(),
+        )));
+        t.set_attack_queries(ModelRc::new(VecModel::from(
+            editor
+                .attacks
+                .iter()
+                .map(|slot| SharedString::from(slot.query.as_str()))
+                .collect::<Vec<_>>(),
+        )));
+        t.set_min_hp(editor.min_hp.as_str().into());
+        t.set_min_attack(editor.min_attack.as_str().into());
+        t.set_min_defense(editor.min_defense.as_str().into());
+        t.set_hp_ok(v.hp_ok);
+        t.set_attack_ok(v.attack_ok);
+        t.set_defense_ok(v.defense_ok);
+        t.set_hp_hint(v.hp_hint.into());
+        t.set_attack_hint(v.attack_hint.into());
+        t.set_defense_hint(v.defense_hint.into());
+        t.set_passive_message(editor.passive_message.as_str().into());
+        t.set_attack_message(editor.attack_message.as_str().into());
+        t.set_passive_help(PASSIVE_HELP.into());
+        t.set_attack_help(ATTACK_HELP.into());
+        t.set_skills_tab(s.skills_tab as i32);
+        t.set_presets_open(s.presets_open);
+        t.set_presets(ModelRc::new(VecModel::from(
+            s.remembered
+                .presets
+                .iter()
+                .map(|p| PresetItem {
+                    name: p.name.as_str().into(),
+                    summary: preset_summary(self.db, p).into(),
+                })
+                .collect::<Vec<_>>(),
+        )));
+        t.set_readiness(v.readiness.into());
+        t.set_summary(v.summary.into());
+        t.set_validation(v.validation.into());
+        t.set_details(v.details.into());
+
+        let d = ui.global::<Dialog>();
+        match &s.dialog {
+            TargetDialog::None => {
+                d.set_visible(false);
+            }
+            TargetDialog::Name {
+                title,
+                text,
+                rename,
+            } => {
+                let error = validate_preset_name(&s.remembered.presets, text, *rename);
+                d.set_visible(true);
+                d.set_asking_name(true);
+                d.set_title(title.as_str().into());
+                d.set_name_text(text.as_str().into());
+                d.set_name_error(if text.trim().is_empty() {
+                    SharedString::new()
+                } else {
+                    error.clone().into()
+                });
+                d.set_can_save(error.is_empty());
+            }
+            TargetDialog::Confirm {
+                title,
+                message,
+                label,
+                ..
+            } => {
+                d.set_visible(true);
+                d.set_asking_name(false);
+                d.set_title(title.as_str().into());
+                d.set_message(message.as_str().into());
+                d.set_confirm_label(label.as_str().into());
+            }
+        }
     }
 
     // --- Showing ---
@@ -925,7 +1386,7 @@ impl Inner {
         ls.set_can_filter(has_save && !s.loading);
 
         let nav = ui.global::<Nav>();
-        let buttons = navigation::buttons(&nav_state(&s));
+        let buttons = navigation::buttons(&nav_state(&s, &self.catalogs));
         nav.set_show_other_tabs(s.show_other_tabs);
         nav.set_current_tab(s.tab as i32);
         nav.set_show_next(buttons.show_next);
@@ -937,9 +1398,8 @@ impl Inner {
     }
 }
 
-/// What the tab bar depends on. Target and Solve aren't built yet, so they report
-/// nothing ready.
-fn nav_state(s: &State) -> NavState {
+/// What the tab bar depends on. Solve isn't built yet, so it reports nothing ready.
+fn nav_state(s: &State, catalogs: &Catalogs) -> NavState {
     let world = s.world.as_ref().map(|w| &w.contents);
     let filters = &s.remembered.filters;
     let sources = source_pals(world, &s.tree, filters).len();
@@ -947,12 +1407,143 @@ fn nav_state(s: &State) -> NavState {
         .ok()
         .map(|l| l.max_wild_pals);
     let wild_allowed = filters.wild_pals.iter().filter(|(_, on)| *on).count();
+    let target = target_view(&s.target, catalogs);
     NavState {
         show_other_tabs: s.show_other_tabs,
         selected_tab: s.tab,
         has_sources: has_usable_sources(&s.tree, sources, max_wild, wild_allowed),
+        target_is_valid: target.is_valid,
+        target_has_problem: target.has_problem,
+        target_has_pal: target.has_species,
         ..NavState::default()
     }
+}
+
+/// Rows the open Target picker shows. Same filter as the C# searchable dropdown:
+/// while the box still shows the chosen label, every row is listed.
+fn picker_rows(s: &State, catalogs: &Catalogs, db: &GameData) -> Vec<DropItem> {
+    let which = s.open_picker;
+    if which < 0 {
+        return Vec::new();
+    }
+    let world = s.world.as_ref().map(|w| &w.contents);
+    let av = Availability {
+        db,
+        world,
+        tree: &s.tree,
+        filters: &s.remembered.filters,
+        surgery: &s.remembered.surgery,
+        solver: &s.remembered.solver,
+    };
+    let passives = available_passives(&av);
+    let attacks = available_attacks(&av);
+    if which == 0 {
+        let query = s.target.species_query.trim();
+        let chosen = s
+            .target
+            .species
+            .and_then(|p| catalogs.species_index(p))
+            .map(|i| catalogs.species[i].display.as_str());
+        let filter = if chosen.is_some_and(|d| palcalc_app::remembered::eq_ignore_case(query, d)) {
+            ""
+        } else {
+            query
+        };
+        return catalogs
+            .species
+            .iter()
+            .enumerate()
+            .filter(|(_, o)| {
+                filter.is_empty()
+                    || palcalc_app::load_save::contains_ignore_case(&o.display, filter)
+            })
+            .map(|(i, o)| DropItem {
+                index: i as i32,
+                label: o.display.as_str().into(),
+                detail: SharedString::new(),
+                warning: false,
+                warning_text: SharedString::new(),
+            })
+            .collect();
+    }
+    if (1..=8).contains(&which) {
+        let required = which <= 4;
+        let slot = if required { which - 1 } else { which - 5 } as usize;
+        let entry = if required {
+            &s.target.required[slot]
+        } else {
+            &s.target.optional[slot]
+        };
+        let chosen = entry
+            .selected
+            .and_then(|i| catalogs.passives.get(i))
+            .map(|o| o.name.as_str());
+        let query = entry.query.trim();
+        let filter = if chosen.is_some_and(|n| palcalc_app::remembered::eq_ignore_case(query, n)) {
+            ""
+        } else {
+            query
+        };
+        return catalogs
+            .passives
+            .iter()
+            .enumerate()
+            .filter(|(_, o)| {
+                filter.is_empty() || palcalc_app::load_save::contains_ignore_case(&o.name, filter)
+            })
+            .map(|(i, o)| {
+                let warning = passive_warning(db, &passives, o.skill).is_some();
+                DropItem {
+                    index: i as i32,
+                    label: o.name.as_str().into(),
+                    detail: SharedString::new(),
+                    warning,
+                    warning_text: if warning {
+                        PASSIVE_WARNING.into()
+                    } else {
+                        SharedString::new()
+                    },
+                }
+            })
+            .collect();
+    }
+    if (9..=14).contains(&which) {
+        let slot = (which - 9) as usize;
+        let entry = &s.target.attacks[slot];
+        let chosen = entry
+            .selected
+            .and_then(|i| catalogs.attacks.get(i))
+            .map(|o| o.name.as_str());
+        let query = entry.query.trim();
+        let filter = if chosen.is_some_and(|n| palcalc_app::remembered::eq_ignore_case(query, n)) {
+            ""
+        } else {
+            query
+        };
+        return catalogs
+            .attacks
+            .iter()
+            .enumerate()
+            .filter(|(_, o)| {
+                filter.is_empty() || palcalc_app::load_save::contains_ignore_case(&o.name, filter)
+            })
+            .map(|(i, o)| {
+                let warning = attack_warning(db, attacks.as_ref(), o.skill).is_some();
+                DropItem {
+                    index: i as i32,
+                    label: o.name.as_str().into(),
+                    detail: o.element.as_str().into(),
+                    warning,
+                    warning_text: if warning {
+                        ATTACK_WARNING.into()
+                    } else {
+                        SharedString::new()
+                    },
+                }
+            })
+            .collect();
+    }
+    Vec::new()
 }
 
 /// Shows `items` in a list: rows that changed are replaced in place when the length is

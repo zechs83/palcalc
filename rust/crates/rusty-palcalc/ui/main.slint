@@ -1,15 +1,17 @@
 // Rusty PalCalc's window: the tab bar with its Next button, the tabs, and the "Something
 // went wrong" box. Filters, Target, Solve, and Breeding Dashboard & Tree only show once a
 // save has loaded. Rust (src/app.rs) fills the globals and answers the callbacks.
-import { Button, Palette } from "std-widgets.slint";
-import { Theme, MutedText, ColorButton, Card } from "widgets.slint";
+import { Button, LineEdit, Palette } from "std-widgets.slint";
+import { Theme, MutedText, InvalidText, ColorButton, Card } from "widgets.slint";
 import { LoadSave, LoadSavePage, Help } from "load_save.slint";
 import { Filters, FiltersPage } from "filters.slint";
+import { Target, TargetPage, Dialog } from "target.slint";
 
-export { LoadSave, Help, Filters }
-export { SaveChoiceItem } from "widgets.slint";
+export { LoadSave, Help, Filters, Target, Dialog }
+export { SaveChoiceItem, DropItem } from "widgets.slint";
 export { PalRowItem } from "load_save.slint";
 export { TreeRowItem, ContainerItem, PalCheckItem } from "filters.slint";
+export { PresetItem } from "target.slint";
 
 export global Nav {
     in property <bool> show-other-tabs;
@@ -147,9 +149,82 @@ export component MainWindow inherits Window {
             vertical-stretch: 1;
             if Nav.current-tab == 0: LoadSavePage { }
             if Nav.current-tab == 1: FiltersPage { }
-            if Nav.current-tab == 2: LaterPage { title: "Target"; }
+            if Nav.current-tab == 2: TargetPage { }
             if Nav.current-tab == 3: LaterPage { title: "Solve"; }
             if Nav.current-tab == 4: LaterPage { title: "Breeding Dashboard & Tree"; }
+        }
+    }
+
+    if Dialog.visible: Rectangle {
+        background: #000a;
+        TouchArea { }
+        Card {
+            width: min(460px, parent.width - 40px);
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            height: dialog-box.preferred-height;
+            dialog-box := VerticalLayout {
+                padding: 20px;
+                spacing: 10px;
+                Text {
+                    text: Dialog.title;
+                    font-size: 18px;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                }
+                if Dialog.asking-name: VerticalLayout {
+                    spacing: 8px;
+                    Text { text: "Name"; }
+                    LineEdit {
+                        text: Dialog.name-text;
+                        accessible-label: "Name";
+                        edited(text) => { Dialog.name-edited(text); }
+                        accepted(text) => {
+                            if Dialog.can-save { Dialog.save(); }
+                        }
+                    }
+                    if Dialog.name-error != "": InvalidText { text: Dialog.name-error; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: end;
+                        Button {
+                            text: "Save";
+                            primary: true;
+                            enabled: Dialog.can-save;
+                            min-width: 96px;
+                            clicked => { Dialog.save(); }
+                        }
+                        Button {
+                            text: "Cancel";
+                            min-width: 96px;
+                            clicked => { Dialog.cancel(); }
+                        }
+                    }
+                }
+                if !Dialog.asking-name: VerticalLayout {
+                    spacing: 16px;
+                    Text {
+                        text: Dialog.message;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: end;
+                        ColorButton {
+                            text: Dialog.confirm-label;
+                            fill: Theme.blocked;
+                            hover-color: Theme.blocked-hover;
+                            pressed-color: Theme.blocked-pressed;
+                            clicked => { Dialog.confirm(); }
+                        }
+                        Button {
+                            text: "Cancel";
+                            min-width: 96px;
+                            clicked => { Dialog.cancel(); }
+                        }
+                    }
+                }
+            }
         }
     }
 
