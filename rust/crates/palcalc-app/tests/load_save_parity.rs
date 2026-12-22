@@ -7,7 +7,10 @@
 //! Worlds: the made-up ones from palcalc-savegame's tests, damaged copies, paths that
 //! aren't worlds, and with `PALCALC_TEST_SAVES=<folder>` the first few real worlds.
 //! The "Last written" line changes with the file time, so the saved answer keeps only
-//! that the line is present.
+//! that the line is present. A folder with several worlds lists them by folder name,
+//! and worlds that share a name stay in directory order, so the saved answer keeps the
+//! full set of names in a fixed order. The dropdown paths differ by more than letter
+//! case, because Windows treats those as the same folder.
 
 mod common;
 
@@ -210,6 +213,105 @@ fn rust_choices(c: &Value, db: &GameData) -> Value {
     })
 }
 
+/// Worlds one folder down, or two when the typed folder has none of its own.
+/// Same reach as the "more than one world" message.
+fn worlds_under(folder: &Path) -> Vec<PathBuf> {
+    fn children(dir: &Path) -> Vec<PathBuf> {
+        let mut out: Vec<PathBuf> = std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_dir())
+            .collect();
+        out.sort();
+        out
+    }
+    fn is_world(dir: &Path) -> bool {
+        dir.join("Level.sav").is_file()
+    }
+    let mut worlds: Vec<PathBuf> = children(folder)
+        .into_iter()
+        .filter(|p| is_world(p))
+        .collect();
+    if worlds.is_empty() {
+        for child in children(folder) {
+            worlds.extend(children(&child).into_iter().filter(|p| is_world(p)));
+        }
+    }
+    worlds
+}
+
+fn world_label(folder: &Path) -> String {
+    let name = folder
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let parent = folder
+        .parent()
+        .and_then(|p| p.file_name())
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if parent.is_empty() {
+        name
+    } else {
+        format!("{parent}/{name}")
+    }
+}
+
+/// The live message lists at most eight worlds, and worlds that share a folder name
+/// stay in directory order. The saved answer keeps every name, sorted.
+fn stabilize_multi_world(answer: &mut Value, load: &str) {
+    let Some(error) = answer.get("error").and_then(Value::as_str) else {
+        return;
+    };
+    if !error.starts_with("That folder contains more than one world.") {
+        return;
+    }
+    let mut labels: Vec<String> = worlds_under(Path::new(load))
+        .iter()
+        .map(|p| world_label(p))
+        .collect();
+    labels.sort();
+    assert!(
+        labels.len() > 1,
+        "multi-world message for {load} but found {labels:?}"
+    );
+    let bullets: Vec<&str> = error.lines().filter(|l| l.starts_with('•')).collect();
+    let (shown, more) = match bullets.last() {
+        Some(last) if last.starts_with("• and ") && last.ends_with(" more") => {
+            (&bullets[..bullets.len() - 1], Some(*last))
+        }
+        _ => (&bullets[..], None),
+    };
+    assert_eq!(
+        shown.len(),
+        labels.len().min(8),
+        "multi-world list length for {load}"
+    );
+    for line in shown {
+        let name = line.trim_start_matches('•').trim().replace('\\', "/");
+        assert!(
+            labels.iter().any(|l| l == &name),
+            "unknown world {name} in {error}"
+        );
+    }
+    if labels.len() > 8 {
+        let want = format!("• and {} more", labels.len() - 8);
+        assert_eq!(
+            more,
+            Some(want.as_str()),
+            "multi-world remainder for {load}"
+        );
+    } else {
+        assert!(more.is_none(), "unexpected remainder in {error}");
+    }
+    answer["error"] = json!(format!(
+        "That folder contains more than one world.\n{}",
+        labels.join("\n")
+    ));
+}
+
 fn compare(name: &str, cases: &[Value], save: bool) -> (usize, usize, usize) {
     // Local times here are UTC, so a saved date does not depend on the computer.
     unsafe { std::env::set_var("TZ", "UTC") };
@@ -226,6 +328,10 @@ fn compare(name: &str, cases: &[Value], save: bool) -> (usize, usize, usize) {
         if let Some(line) = rust.get("modifiedLine").and_then(Value::as_str) {
             assert!(line.starts_with("Last written "), "modified line {line:?}");
             rust["modifiedLine"] = json!("Last written <time>");
+        }
+        if let Some(load) = case.get("load").and_then(Value::as_str) {
+            let folder = normalize_save_path(Some(load), &home);
+            stabilize_multi_world(&mut rust, &folder);
         }
         if rust["error"]
             .as_str()
@@ -291,10 +397,11 @@ fn load_save_holds() {
     }
 
     // The dropdown.
+    // These names stay distinct on Windows, where letter case does not count.
     let folders = [
         "/s/A",
         "/s/B",
-        "/s/b",
+        "/s/E",
         "/s/C/",
         "/s/Level.sav",
         "/t/D",
