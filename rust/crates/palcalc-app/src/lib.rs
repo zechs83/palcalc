@@ -23,8 +23,11 @@
 //!   `tests/target_parity.rs`);
 //! - what the Solve screen shows ([`solve`], `tests/solve_parity.rs`): the sentences,
 //!   the surgery list, and the progress and outcome lines. The search itself runs in
-//!   the window.
+//!   the window;
+//! - the Breeding Dashboard & Tree workspace ([`dashboard`], `tests/dashboard_parity.rs`):
+//!   Target Pals cards, their labels, Reset All Settings, and Start here next time.
 
+pub mod dashboard;
 pub mod dotnet_path;
 pub mod english;
 pub mod files;

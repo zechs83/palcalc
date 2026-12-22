@@ -6,7 +6,9 @@
 //!   screen into PNG files (empty, and with that save loaded), then the Filters tab
 //!   (as loaded, with the first guild checked, and with a search), then the Target tab
 //!   (empty, with a Pal picked, and with Attack Skills), then Solve with that Pal
-//!   ready to search. Settings go in `<folder>/data`. The shots do not run a search.
+//!   ready to search, then Breeding Dashboard & Tree (the workspace, Source Pals
+//!   open, and the Reset confirmation). Settings go in `<folder>/data`. The shots
+//!   do not run a search.
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -17,7 +19,7 @@ use palcalc_app::target::Catalogs;
 use palcalc_app::{log_file, self_check};
 use palcalc_data::GameData;
 use rusty_palcalc::app::{App, Background, Options};
-use rusty_palcalc::{Filters, LoadSave, Nav, Target, headless, name_and_version};
+use rusty_palcalc::{Dashboard, Filters, LoadSave, Nav, Target, headless, name_and_version};
 use slint::ComponentHandle;
 
 fn main() -> ExitCode {
@@ -61,6 +63,8 @@ fn main() -> ExitCode {
 fn screenshots(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let folder = PathBuf::from(args.first().map_or("screenshots", String::as_str));
     std::fs::create_dir_all(&folder)?;
+    // A leftover data folder would restore Target Pals from the last screenshot run.
+    let _ = std::fs::remove_dir_all(folder.join("data"));
     let screen = headless::install(1600, 900);
     let app = App::new(Options {
         data_folder: folder.join("data"),
@@ -108,6 +112,15 @@ fn screenshots(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         app.ui.global::<Nav>().invoke_select_tab(3);
         // A ready Solve page, not a search: a real save can take a long time.
         shot("11-solve")?;
+        app.ui.global::<Nav>().invoke_select_tab(4);
+        // Shot 3 left Game Settings open, and shot 10 left Attack Skills selected.
+        app.ui.global::<LoadSave>().set_game_expanded(false);
+        app.ui.global::<Target>().invoke_skills_tab_picked(0);
+        shot("12-dashboard")?;
+        app.ui.global::<Dashboard>().set_source_open(true);
+        shot("13-dashboard-sources")?;
+        app.ui.global::<Nav>().invoke_reset();
+        shot("14-dashboard-reset")?;
     }
     Ok(())
 }
