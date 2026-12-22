@@ -2,7 +2,7 @@
 //! come back with an empty editor, New keeps the card, Reset asks first and keeps Target
 //! Pals, the start-here checkbox opens this tab, and Run fills the results table.
 //!
-//! The card labels and Reset rules are checked against the C# app by palcalc-app's
+//! The card labels and Reset rules are locked by palcalc-app's
 //! `tests/dashboard_parity.rs`. This checks that the window shows them and that the
 //! callbacks reach them. The world is the made-up one from palcalc-savegame's tests with
 //! the most players, then the most Pals, then the first path.

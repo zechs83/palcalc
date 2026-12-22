@@ -2,7 +2,7 @@
 
 Unpacks Oodle Kraken and Mermaid data, the compression Palworld uses for its saves (`PlM` saves). Rusty PalCalc uses it through `palcalc-save`.
 
-It is a Rust translation of the decoder in [ooz](https://github.com/zechs83/ooz) (commit `ff5aeb9e45e362e8d6bb1199aa82406285dd2a18`), the same code as the `libooz` library PalCalc Avalonia Edition ships. ooz was written by Powzix (2016) and later kept by rarten and zao; the copy at the link above is kept so the source stays available.
+It is a Rust translation of the decoder in [ooz](https://github.com/zechs83/ooz) (commit `ff5aeb9e45e362e8d6bb1199aa82406285dd2a18`), the same code as the `libooz` library the C# save reader uses. ooz was written by Powzix (2016) and later kept by rarten and zao; the copy at the link above is kept so the source stays available.
 
 ## License
 
@@ -18,4 +18,4 @@ GPL-3.0-or-later, like ooz (full text in [COPYING](COPYING)). The rest of the wo
 ## Tests
 
 - `tests/samples.rs` unpacks the samples in `testdata/` and checks every byte. They're made-up data (made by the test file itself) packed by ooz's own compressor from the pinned commit; `make-samples.sh` makes them again. Together they use every part of the decoder the compressor writes; two kinds it never writes (multi-array blocks, full-size stored blocks) are built by hand in the test and were checked against libooz. The tests also damage the samples thousands of times and check that nothing panics.
-- `palcalc-save`'s `tests/csharp_parity.rs` packs the samples into save files and compares this crate with the C# app's reader, which calls libooz itself, and does the same for real saves when `PALCALC_TEST_SAVES` is set.
+- `palcalc-save`'s `tests/csharp_parity.rs` packs the samples into save files and compares this crate with the C# save reader, which calls libooz itself, and does the same for real saves when `PALCALC_TEST_SAVES` is set.

@@ -1,16 +1,13 @@
-//! Checks the log file against the C# Avalonia app's own logging (`AppLogging`, through
-//! `rust/parity/PalCalc.AppParityDump log`): for the same messages, Rust and C# must leave
-//! the same files in `data/` with the same text (apart from the times): the same lines,
-//! the same messages dropped, the same new file at 1 MB, the same old files removed, and
-//! the same file carried on after a restart, also with older log files already there.
-//!
-//! Needs the .NET SDK. `PALCALC_SKIP_CSHARP_PARITY=1` skips it (CI never does).
+//! Checks the log file: Information and up are written, quieter messages are dropped,
+//! a file that has reached 1 MB starts the next one, only the newest two log files stay,
+//! and a restart carries on in the newest file. Times are masked before the files are
+//! compared with the saved answers.
 
 mod common;
 
 use std::path::Path;
 
-use common::{Rng, app_dump, skip};
+use common::Rng;
 use palcalc_app::log_file::{Level, LogFile};
 use serde_json::{Value, json};
 
@@ -205,55 +202,81 @@ fn without_times(v: &Value) -> Value {
     )
 }
 
+/// Log files the roller knows: `log.txt` and `log_NNN.txt`.
+fn is_log_name(name: &str) -> bool {
+    let Some(middle) = name
+        .strip_prefix("log")
+        .and_then(|n| n.strip_suffix(".txt"))
+    else {
+        return false;
+    };
+    middle.is_empty()
+        || middle
+            .strip_prefix('_')
+            .is_some_and(|digits| digits.len() >= 3 && digits.bytes().all(|b| b.is_ascii_digit()))
+}
+
 #[test]
-fn log_files_match_csharp() {
-    if skip() {
-        return;
-    }
+fn log_files_hold() {
     let cases = cases();
-    let csharp = app_dump("log", "log", &cases, Path::new(env!("CARGO_MANIFEST_DIR")));
     let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("log-rust");
     let _ = std::fs::remove_dir_all(&root);
+    let mut answers = Vec::new();
     let mut files = 0;
-    for (i, (c, cs)) in cases.iter().zip(&csharp).enumerate() {
-        let rust = without_times(&rust_side(c, &root.join(i.to_string())));
-        let cs = without_times(cs);
-        let names = |v: &Value| -> Vec<String> {
-            v.as_array()
-                .unwrap()
-                .iter()
-                .map(|f| f["name"].as_str().unwrap().to_owned())
-                .collect()
-        };
-        assert_eq!(names(&rust), names(&cs), "case {i}: different files");
-        for (r, c) in rust.as_array().unwrap().iter().zip(cs.as_array().unwrap()) {
-            if r != c {
-                // The first line that differs, with its line ending shown.
-                let lines = |v: &Value| -> Vec<String> {
-                    v["text"]
-                        .as_str()
-                        .unwrap()
-                        .split_inclusive('\n')
-                        .map(str::to_owned)
-                        .collect()
-                };
-                let (rl, cl) = (lines(r), lines(c));
-                let at = (0..rl.len().max(cl.len()))
-                    .find(|&k| rl.get(k) != cl.get(k))
-                    .unwrap_or(0);
-                panic!(
-                    "case {i}: {} differs at line {at}:\n  Rust: {:?}\n  C#:   {:?}",
-                    r["name"],
-                    rl.get(at),
-                    cl.get(at)
-                );
-            }
-        }
-        files += names(&cs).len();
+    for (i, case) in cases.iter().enumerate() {
+        let rust =
+            common::stable_value(&without_times(&rust_side(case, &root.join(i.to_string()))));
+        let kept: Vec<&str> = rust
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["name"].as_str().unwrap())
+            .filter(|name| is_log_name(name))
+            .collect();
+        assert!(
+            kept.len() <= 2,
+            "case {i}: kept {} log files: {kept:?}",
+            kept.len()
+        );
+        let text = rust
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["text"].as_str().unwrap())
+            .collect::<String>();
+        assert!(
+            !text.contains("left out") && !text.contains("only debug"),
+            "case {i}: a quiet message was written"
+        );
+        files += rust.as_array().unwrap().len();
+        // The rolled files are about a megabyte each, so the saved answer keeps a
+        // fingerprint of the masked text instead of the text itself.
+        let summary: Vec<Value> = rust
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|file| {
+                let text = file["text"].as_str().unwrap();
+                json!({
+                    "name": file["name"],
+                    "bytes": text.len(),
+                    "hash": fingerprint(text),
+                })
+            })
+            .collect();
+        answers.push(json!(summary));
     }
     let _ = std::fs::remove_dir_all(&root);
-    eprintln!(
-        "{} cases: the same {files} files with the same lines",
-        cases.len()
-    );
+    common::lock_fixture("log.json", &json!(answers));
+    eprintln!("{} cases: {files} files with the saved lines", cases.len());
+}
+
+/// A short fingerprint of the masked log text (FNV-1a 64).
+fn fingerprint(text: &str) -> String {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for byte in text.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{hash:016x}")
 }

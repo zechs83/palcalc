@@ -6,9 +6,7 @@
 //   PalCalc.ParityDump type-hints <out.json>
 //   PalCalc.ParityDump save-parts <folder> <out.json>
 //   PalCalc.ParityDump load-world <folder> <out.json>
-//   PalCalc.ParityDump solver-game-data <out.json>
-//   PalCalc.ParityDump solver-requests <scenarios.json> <out.json>
-//   PalCalc.ParityDump path-text <cases.json> <out.json>
+//   PalCalc.ParityDump csharp-solve <scenarios.json> <out.json>
 //
 // game-data: everything PalCalc.Model reads from db.json and breeding.json, plus the answers
 // its lookups give (PalDB, PalBreedingDB, PalExtensions), in the same layout
@@ -30,11 +28,8 @@
 // load-world: each world folder under the folder, loaded whole as the app loads it, for
 // rust/crates/palcalc-savegame (see WorldLoad.cs).
 //
-// solver-game-data and solver-requests: the game data and search requests the solver bridge
-// sends the Rust solver, for rust/crates/palcalc-solver (see SolverInput.cs).
-//
-// path-text: Rust's search results as the Avalonia app describes them (step text, results
-// table), for rust/crates/palcalc-app (see PathText.cs).
+// csharp-solve: the C# solver's best path for each scenario, on one thread, for
+// rust/crates/palcalc-solver and palcalc-app (see CsharpSolve.cs).
 
 using System.Text;
 using System.Text.Json;
@@ -94,25 +89,11 @@ switch (args)
             return 0;
         }
 
-    case ["solver-game-data", var outPath]:
-        {
-            SolverInput.WriteGameData(outPath);
-            return 0;
-        }
-
-    case ["solver-requests", var scenarios, var outPath]:
+    case ["csharp-solve", var scenarios, var outPath]:
         {
             using var file = File.Create(outPath);
             using var w = new Utf8JsonWriter(file, new JsonWriterOptions { Indented = false });
-            SolverInput.WriteRequests(w, scenarios);
-            return 0;
-        }
-
-    case ["path-text", var cases, var outPath]:
-        {
-            using var file = File.Create(outPath);
-            using var w = new Utf8JsonWriter(file, new JsonWriterOptions { Indented = false });
-            PathText.Write(w, cases);
+            CsharpSolve.Write(w, scenarios);
             return 0;
         }
 
@@ -123,9 +104,7 @@ switch (args)
         Console.Error.WriteLine("       PalCalc.ParityDump type-hints <out.json>");
         Console.Error.WriteLine("       PalCalc.ParityDump save-parts <folder> <out.json>");
         Console.Error.WriteLine("       PalCalc.ParityDump load-world <folder> <out.json>");
-        Console.Error.WriteLine("       PalCalc.ParityDump solver-game-data <out.json>");
-        Console.Error.WriteLine("       PalCalc.ParityDump solver-requests <scenarios.json> <out.json>");
-        Console.Error.WriteLine("       PalCalc.ParityDump path-text <cases.json> <out.json>");
+        Console.Error.WriteLine("       PalCalc.ParityDump csharp-solve <scenarios.json> <out.json>");
         return 2;
 }
 

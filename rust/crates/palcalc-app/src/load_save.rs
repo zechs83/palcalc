@@ -1,7 +1,7 @@
 //! What the **Load save** screen shows (C# `LoadSaveViewModel`, `SaveChoice`,
 //! `PalRowViewModel`, `RecentSaveList`), worked out without the screen: the save dropdown,
 //! the Load / Reload button, the save summary, and the Pal list with its search box. The
-//! screen (the `rusty-palcalc` program) only lays these out. Checked against the C# app by
+//! screen (the `rusty-palcalc` program) only lays these out. Locked by
 //! `tests/load_save_parity.rs`.
 //!
 //! Dates are written the way the C# app writes them with US English settings (`5/1/2026

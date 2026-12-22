@@ -1,12 +1,9 @@
-//! Checks finding saves and reading typed paths against the C# Avalonia app's own code
-//! (`rust/parity/PalCalc.AppParityDump saves`). For made-up computers (a home folder with
-//! Steam folders, some of them links, `libraryfolders.vdf` files naming more libraries,
-//! and Palworld worlds with real `LevelMeta.sav` files and set times), Rust and C# must
-//! find the same `SaveGames` folders, Steam libraries, and worlds (same labels, same
-//! order); turn the same typed paths into the same folders, or show the same message; and
-//! read the same library paths out of `libraryfolders.vdf` text.
-//!
-//! Needs the .NET SDK. `PALCALC_SKIP_CSHARP_PARITY=1` skips it (CI never does).
+//! Checks finding saves and reading typed paths. For made-up computers (a home folder
+//! with Steam folders, some of them links, `libraryfolders.vdf` files naming more
+//! libraries, and Palworld worlds with real `LevelMeta.sav` files and set times), the
+//! test checks the `SaveGames` folders, Steam libraries, and worlds found, the order of
+//! those worlds, the folder or message for each typed path, and the library paths read
+//! out of `libraryfolders.vdf` text.
 
 mod common;
 
@@ -16,7 +13,7 @@ mod savegame_common;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use common::{Rng, app_dump, skip};
+use common::Rng;
 use palcalc_app::saves::{
     find_all, normalize_save_path, parse_library_folders, resolve_world_folder, save_games_roots,
     steam_libraries,
@@ -391,10 +388,7 @@ fn rust_side(case: &Value, inputs: &[Option<String>]) -> Value {
 }
 
 #[test]
-fn finding_saves_matches_csharp() {
-    if skip() {
-        return;
-    }
+fn finding_saves_holds() {
     let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("saves-computers");
     // Unlocks the folders this test locks, even when it fails (and from a failed run).
     let _cleanup = Cleanup(root.clone());
@@ -413,33 +407,70 @@ fn finding_saves_matches_csharp() {
     #[cfg(unix)]
     lock_one(&root.join("0"), &mut cases[0], &mut all_inputs[0]);
 
-    let cwd = std::env::current_dir().unwrap();
-    let csharp = app_dump("saves", "saves", &cases, &cwd);
     let mut counts = (0, 0, 0, 0);
-    for (i, ((case, inputs), c)) in cases.iter().zip(&all_inputs).zip(&csharp).enumerate() {
+    for (i, (case, inputs)) in cases.iter().zip(&all_inputs).enumerate() {
         let rust = rust_side(case, inputs);
-        for key in ["roots", "libraries", "found", "vdfs"] {
-            assert_eq!(rust[key], c[key], "computer {i}: {key} differs");
-        }
-        for (j, (r, c)) in rust["inputs"]
+        let computer = Path::new(case["home"].as_str().unwrap())
+            .parent()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        let mut libraries = rust["libraries"]
             .as_array()
             .unwrap()
             .iter()
-            .zip(c["inputs"].as_array().unwrap())
-            .enumerate()
-        {
-            assert_eq!(r, c, "computer {i}: typed path {:?} differs", inputs[j]);
-            if c.get("resolved").is_some() {
+            .map(|v| v.as_str().unwrap().to_owned())
+            .collect::<Vec<_>>();
+        let before = libraries.len();
+        libraries.sort();
+        libraries.dedup();
+        assert_eq!(libraries.len(), before, "computer {i}: a library twice");
+        let found = rust["found"].as_array().unwrap();
+        let mut last_ticks = i64::MAX;
+        for world in found {
+            let folder = world["folder"].as_str().unwrap();
+            assert!(
+                folder.starts_with(&computer) || Path::new(folder).starts_with(&computer),
+                "computer {i}: found {folder} outside the computer"
+            );
+            assert!(
+                Path::new(folder).is_dir(),
+                "computer {i}: found folder missing: {folder}"
+            );
+            let label = world["label"].as_str().unwrap();
+            assert!(!label.is_empty(), "computer {i}: empty label");
+            let ticks = world["ticks"].as_i64().unwrap();
+            assert!(ticks <= last_ticks, "computer {i}: worlds out of order");
+            last_ticks = ticks;
+        }
+        for (j, answer) in rust["inputs"].as_array().unwrap().iter().enumerate() {
+            if let Some(folder) = answer.get("resolved").and_then(Value::as_str) {
+                assert!(
+                    Path::new(folder).is_dir(),
+                    "computer {i}: typed path {:?} opened a missing folder",
+                    inputs[j]
+                );
                 counts.0 += 1;
             } else {
+                let message = answer["error"].as_str().unwrap_or("");
+                assert!(
+                    !message.is_empty(),
+                    "computer {i}: typed path {:?} failed with no message",
+                    inputs[j]
+                );
                 counts.1 += 1;
             }
         }
-        counts.2 += c["found"].as_array().unwrap().len();
-        counts.3 += c["libraries"].as_array().unwrap().len();
+        for paths in rust["vdfs"].as_array().unwrap() {
+            assert!(paths.is_array(), "computer {i}: vdf answer");
+        }
+        counts.2 += found.len();
+        counts.3 += rust["libraries"].as_array().unwrap().len();
     }
+    let parsed = parse_library_folders(&vdf_texts()[0]);
+    assert_eq!(parsed, ["/a", "C:\\Games\\Steam", "/b c"]);
     eprintln!(
-        "60 computers: {} worlds found, {} libraries, {} typed paths opened and {} refused, all the same",
+        "60 computers: {} worlds found, {} libraries, {} typed paths opened and {} refused",
         counts.2, counts.3, counts.0, counts.1
     );
     assert!(counts.0 > 50 && counts.1 > 50 && counts.2 > 50);

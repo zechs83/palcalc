@@ -1,6 +1,6 @@
 //! Checks [`palcalc_savegame::load_world`] against C#: runs
 //! `rust/parity/PalCalc.ParityDump load-world` on a folder of worlds (it loads each the way the
-//! Avalonia app's `SaveLoadService` does) and compares what C# put together with what this
+//! save loader does) and compares what C# put together with what this
 //! crate does, order included: players, guilds, Pals, bases, containers, and the containers,
 //! bases, and map objects as stored. A world must fail in both or in neither. What C# logs
 //! isn't compared.

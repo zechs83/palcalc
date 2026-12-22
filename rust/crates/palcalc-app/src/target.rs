@@ -96,8 +96,8 @@ impl PassiveOption {
 
 /// An inheritable attack the target can require (C# `AttackSkillOption`).
 /// `element` is the English name from the game data. C# leaves that name empty
-/// (the JSON `Name` never fills `PalElement`'s `englishName`), so the Avalonia
-/// list hides the element; Rust shows it, which is what the picker was written for.
+/// (the JSON `Name` never fills `PalElement`'s `englishName`). Rust shows the element
+/// name from the game data.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AttackOption {
     pub skill: AttackIdx,

@@ -2,7 +2,7 @@
 //! a click on Run finishes a short search, and clearing the Pal drops the outcome.
 //! A restart keeps the number boxes (they're settings) and starts with no paths.
 //!
-//! The sentences are checked against the C# app by palcalc-app's `tests/solve_parity.rs`.
+//! The sentences are locked by palcalc-app's `tests/solve_parity.rs`.
 //! This checks that the window shows them and that Run reaches the solver. The world is
 //! the made-up one from palcalc-savegame's tests. The test sets wild pals to 0, and the
 //! made-up owned Pals have no gender, so the search has nothing to breed and finishes

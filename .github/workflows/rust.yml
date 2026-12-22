@@ -1,17 +1,15 @@
-# Checks the Rust workspace in rust/ (see rust/README.md): every crate (each compared with the
-# C# code it replaces), the C# bridge to the Rust solver, the solver library the Avalonia
-# downloads carry, and the Rusty PalCalc program (with the Slint trial app).
+# Checks the Rust workspace in rust/ (see rust/README.md): every crate, the C# engine
+# comparisons, and the Rusty PalCalc program.
 # Runs when rust/, this file, or the C# code the Rust crates are compared against changes
-# (PalCalc.Model, PalCalc.SaveReader, PalCalc.Solver, and the Avalonia app, whose own code
-# palcalc-app is compared with). It can't publish anything: it builds and tests, and keeps
-# what it builds only as workflow artifacts.
+# (PalCalc.Model, PalCalc.SaveReader, and PalCalc.Solver). It can't publish anything: it
+# builds and tests, and keeps what it builds only as workflow artifacts.
 name: Rust
 
 on:
   push:
-    paths: ['rust/**', 'PalCalc.Model/**', 'PalCalc.SaveReader/**', 'PalCalc.Solver/**', 'PalCalc.UI.Avalonia/**', '.github/workflows/rust.yml']
+    paths: ['rust/**', 'PalCalc.Model/**', 'PalCalc.SaveReader/**', 'PalCalc.Solver/**', 'PalCalc.UI/Resources/Pals/**', '.github/workflows/rust.yml']
   pull_request:
-    paths: ['rust/**', 'PalCalc.Model/**', 'PalCalc.SaveReader/**', 'PalCalc.Solver/**', 'PalCalc.UI.Avalonia/**', '.github/workflows/rust.yml']
+    paths: ['rust/**', 'PalCalc.Model/**', 'PalCalc.SaveReader/**', 'PalCalc.Solver/**', 'PalCalc.UI/Resources/Pals/**', '.github/workflows/rust.yml']
   workflow_dispatch:
 
 permissions:
@@ -42,53 +40,9 @@ jobs:
           cargo clippy --locked --workspace --all-targets -- -D warnings
           cargo test --locked --workspace
 
-      # dotnet build runs cargo build itself and copies the library beside the tests.
-      - name: C# bridge tests
-        run: dotnet test rust/bridge/PalCalc.Solver.Rust.Tests/PalCalc.Solver.Rust.Tests.csproj -warnaserror
-
-  # The solver library the Avalonia downloads carry, built and checked the same way as in the
-  # release workflow (rust/packaging/build-library.sh): Linux on Ubuntu 22.04 (glibc 2.35),
-  # Windows cross-built with MinGW-w64. Kept as artifacts for a week, to try by hand.
-  library:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: linux
-            image: ubuntu:22.04
-            packages: gcc
-          - target: windows
-            image: ubuntu:24.04
-            packages: gcc gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64
-    name: library (${{ matrix.target }})
-    runs-on: ubuntu-latest
-    container: ${{ matrix.image }}
-    steps:
-      - name: Install build tools
-        run: |
-          apt-get update -qq
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ${{ matrix.packages }} curl ca-certificates binutils
-          # rustup then installs the Rust version pinned in rust-toolchain.toml.
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: Build and check the library
-        run: bash rust/packaging/build-library.sh ${{ matrix.target }} rust-libs
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: rust-solver-${{ matrix.target }}
-          path: rust-libs/
-          if-no-files-found: error
-          retention-days: 7
-
-  # Rusty PalCalc and the Slint trial app, one file each per system, built like the real
-  # downloads will be: Linux on Ubuntu 22.04 (runs on glibc 2.35 and newer), Windows
-  # cross-built with MinGW-w64. Download the artifact from the run's Summary page to try them.
+  # Rusty PalCalc, one file per system. Linux is built on Ubuntu 22.04 (runs on glibc 2.35
+  # and newer). Windows is cross-built with MinGW-w64. Download the artifact from the run's
+  # Summary page to try it.
   app:
     strategy:
       fail-fast: false
@@ -124,11 +78,9 @@ jobs:
         run: |
           rustup toolchain install
           rustup target add ${{ matrix.triple }}
-          cargo build --release --locked -p rusty-palcalc -p slint-trial --target ${{ matrix.triple }}
+          cargo build --release --locked -p rusty-palcalc --target ${{ matrix.triple }}
           mkdir -p ../app
-          for f in rusty-palcalc slint-trial; do
-            cp target/${{ matrix.triple }}/release/$f${{ matrix.exe }} ../app/
-          done
+          cp target/${{ matrix.triple }}/release/rusty-palcalc${{ matrix.exe }} ../app/
 
       # What the file needs from the system, for the record (Windows: DLL imports; Linux:
       # shared libraries and the newest glibc version).

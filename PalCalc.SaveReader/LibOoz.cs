@@ -20,7 +20,7 @@ namespace PalCalc.SaveReader
         // "libooz.dll" name. Costura embeds that file in Release, and changing the
         // import name would stop it from finding the DLL.
         //
-        // The plain net9.0 build is what PalCalc.UI.Avalonia references on every OS. It
+        // The plain net9.0 build is what the C# comparison program references on every OS. It
         // loads runtimes/<rid>/native/libooz.so or libooz.dll by path: our own builds from
         // packaging/build-libooz.sh. On Windows that one needs no VC++ redistributable.
 #if WINDOWS
@@ -103,7 +103,7 @@ namespace PalCalc.SaveReader
 
         // The WPF app's libooz.dll (costura-win-x64) needs the VC++ redistributable:
         // https://aka.ms/vc14/vc_redist.x64.exe. A missing DLL raises DllNotFoundException:
-        // https://github.com/tylercamp/palcalc/issues/241. The Avalonia app ships its own
+        // https://github.com/tylercamp/palcalc/issues/241. The plain net9.0 build uses its own
         // linux-x64 and win-x64 builds that need neither, so this is false there; other
         // systems still report it missing.
         public static bool IsMissingDependencies

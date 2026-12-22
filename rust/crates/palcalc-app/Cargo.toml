@@ -1,8 +1,7 @@
-# Rusty PalCalc's app logic without screens: the breeding-path text and results-table
-# labels (Phase 3b), the files in data/ (settings, Target Pals, presets; Phase 4a), finding
-# saves, the Filters rules, and the search settings (Phase 4b), and the log and the
-# self-check (Phase 4c). Checked against the C# Avalonia app's own code by the tests in
-# tests/.
+# Rusty PalCalc's app logic without screens: breeding-path text, results-table labels,
+# the files in data/, finding saves, Filters, search settings, the log, and the
+# self-check. The tests in tests/ lock the screen answers and compare searches with
+# the C# solver.
 [package]
 name = "palcalc-app"
 version = "0.1.0"

@@ -2,7 +2,7 @@
 //! before a search, cards after Run, Fit and the zoom buttons, and a second results
 //! row redrawing that path.
 //!
-//! The layout itself is checked against the C# app by palcalc-app's `tests/tree_parity.rs`.
+//! The layout itself is locked by palcalc-app's `tests/tree_parity.rs`.
 //! This checks that the window shows the tree and that pan, zoom, and Fit reach it.
 //! The world is the made-up one from palcalc-savegame's tests with the most players,
 //! then the most Pals, then the first path.

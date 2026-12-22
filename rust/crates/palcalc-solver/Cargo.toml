@@ -3,17 +3,13 @@ name = "palcalc-solver"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
-description = "Rust port of the PalCalc breeding solver (original by Tyler Camp), loaded by PalCalc Avalonia Edition."
+description = "Rust port of the PalCalc breeding solver (original by Tyler Camp)."
 publish.workspace = true
 
 [lib]
 name = "palcalc_solver"
-# cdylib: a plain native library (.so / .dll) the C# bridge loads.
-# rlib: lets `cargo test` link the same code into Rust tests.
-crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-# Game data for Rust callers (native.rs); the C# bridge doesn't use it.
 palcalc-data = { path = "../palcalc-data" }
 rayon = "1"
 serde = { version = "1", features = ["derive"] }

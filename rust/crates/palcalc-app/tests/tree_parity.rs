@@ -1,16 +1,9 @@
-//! Checks the breeding tree ([`palcalc_app::tree`]) against the C# Avalonia app's
-//! layout builder and zoom math (through `rust/parity/PalCalc.AppParityDump tree`).
-//! Each sample graph is rebuilt from the dump, laid out, and compared card by card:
-//! position, labels, passives, and connectors. Zoom, Fit, pan, and the wheel factor
-//! are compared too.
-//!
-//! Needs the .NET SDK. `PALCALC_SKIP_CSHARP_PARITY=1` skips it (CI never does).
+//! Checks the breeding tree ([`palcalc_app::tree`]). Each sample graph is rebuilt,
+//! laid out, and compared card by card with the saved answers: position, labels,
+//! passives, and connectors. Zoom, Fit, pan, and the wheel factor are saved too.
 
 mod common;
 
-use std::path::Path;
-
-use common::{app_dump, skip};
 use palcalc_app::Context;
 use palcalc_app::location::Grids;
 use palcalc_app::tree::{
@@ -45,21 +38,20 @@ const SAMPLES: &[&str] = &[
 ];
 
 #[test]
-fn tree_samples_match_csharp() {
-    if skip() {
-        return;
-    }
+fn tree_samples_hold() {
     let db = GameData::embedded();
-    let cases: Vec<Value> = SAMPLES.iter().map(|name| json!({ "name": name })).collect();
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let dumped = app_dump("tree", "tree", &cases, root);
-    assert_eq!(dumped.len(), cases.len());
+    let saved: Value = serde_json::from_str(
+        &std::fs::read_to_string(common::fixture_path("tree-samples.json")).unwrap(),
+    )
+    .unwrap();
+    let samples = saved["samples"].as_array().unwrap();
+    assert_eq!(samples.len(), SAMPLES.len());
+    check_view(saved["viewNames"].as_array().unwrap());
 
-    let view = dumped[0]["view"].as_array().expect("view cases");
-    check_view(view);
-
-    for (case, dump) in cases.iter().zip(&dumped) {
-        let name = case["name"].as_str().unwrap();
+    let mut layouts = Vec::new();
+    for dump in samples {
+        let name = dump["name"].as_str().unwrap();
+        assert!(SAMPLES.contains(&name), "unknown sample {name}");
         let built = rebuild(db, dump);
         let ctx = Context {
             db,
@@ -81,8 +73,67 @@ fn tree_samples_match_csharp() {
             required_attacks: &built.attacks,
             owner_names: &owners,
         });
-        compare_layout(name, &layout, dump);
+        assert!(!layout.nodes.is_empty(), "{name}: no cards");
+        layouts.push(layout_json(name, &layout));
     }
+    common::lock_fixture("tree-layouts.json", &json!(layouts));
+}
+
+fn layout_json(name: &str, layout: &palcalc_app::tree::TreeLayout) -> Value {
+    json!({
+        "name": name,
+        "width": layout.width,
+        "height": layout.height,
+        "nodes": layout.nodes.iter().map(|node| json!({
+            "id": node.id,
+            "x": node.x,
+            "y": node.y,
+            "width": node.width,
+            "height": node.height,
+            "source": source_name(node.source),
+            "sourceLabel": node.source_label,
+            "speciesName": node.species_name,
+            "internalName": node.internal_name,
+            "genderLabel": node.gender_label,
+            "genderSymbol": node.gender_symbol,
+            "usesGenderReverser": node.uses_gender_reverser,
+            "reverserSymbol": node.reverser_symbol,
+            "titleText": node.title_text,
+            "nickname": node.nickname,
+            "ownerText": node.owner_text,
+            "locationText": node.location_text,
+            "detailText": node.detail_text,
+            "ivsText": node.ivs_text,
+            "ivHp": node.iv_hp,
+            "ivAttack": node.iv_attack,
+            "ivDefense": node.iv_defense,
+            "attacksText": node.attacks_text,
+            "initials": node.initials,
+            "isTarget": node.is_target,
+            "goldCost": node.gold_cost,
+            "checkable": node.checkable,
+            "passives": node.passives.iter().map(|chip| json!({
+                "name": chip.name,
+                "role": role_name(chip.role),
+                "rank": chip.rank,
+                "tier": tier_name(chip.tier),
+                "chevronCount": chip.chevron_count,
+                "pointsDown": chip.points_down,
+            })).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
+        "edges": layout.edges.iter().map(|edge| json!({
+            "startX": edge.start_x,
+            "startY": edge.start_y,
+            "endX": edge.end_x,
+            "endY": edge.end_y,
+            "control1X": edge.control1_x,
+            "control1Y": edge.control1_y,
+            "control2X": edge.control2_x,
+            "control2Y": edge.control2_y,
+            "parent": edge.parent,
+            "child": edge.child,
+        })).collect::<Vec<_>>(),
+    })
 }
 
 struct Built {
@@ -365,209 +416,7 @@ fn location_type(name: &str) -> LocationType {
     }
 }
 
-fn compare_layout(name: &str, layout: &palcalc_app::tree::TreeLayout, dump: &Value) {
-    assert_close(name, "width", layout.width, dump["width"].as_f64().unwrap());
-    assert_close(
-        name,
-        "height",
-        layout.height,
-        dump["height"].as_f64().unwrap(),
-    );
-    let nodes = dump["layoutNodes"].as_array().unwrap();
-    assert_eq!(layout.nodes.len(), nodes.len(), "{name}: node count");
-    for (got, want) in layout.nodes.iter().zip(nodes) {
-        let label = format!("{name} {}", want["speciesName"]);
-        assert_eq!(got.id, want["id"].as_i64().unwrap() as i32, "{label} id");
-        assert_close(&label, "x", got.x, want["x"].as_f64().unwrap());
-        assert_close(&label, "y", got.y, want["y"].as_f64().unwrap());
-        assert_close(&label, "width", got.width, want["width"].as_f64().unwrap());
-        assert_close(
-            &label,
-            "height",
-            got.height,
-            want["height"].as_f64().unwrap(),
-        );
-        assert_eq!(
-            source_name(got.source),
-            want["source"].as_str().unwrap(),
-            "{label} source"
-        );
-        assert_eq!(
-            got.source_label,
-            want["sourceLabel"].as_str().unwrap(),
-            "{label} sourceLabel"
-        );
-        assert_eq!(
-            got.species_name,
-            want["speciesName"].as_str().unwrap(),
-            "{label} species"
-        );
-        assert_eq!(
-            got.internal_name,
-            want["internalName"].as_str().unwrap(),
-            "{label} internal"
-        );
-        assert_eq!(
-            got.gender_label,
-            want["genderLabel"].as_str().unwrap(),
-            "{label} genderLabel"
-        );
-        assert_eq!(
-            got.gender_symbol,
-            want["genderSymbol"].as_str().unwrap(),
-            "{label} genderSymbol"
-        );
-        assert_eq!(
-            got.uses_gender_reverser,
-            want["usesGenderReverser"].as_bool().unwrap(),
-            "{label} reverser"
-        );
-        assert_eq!(
-            got.reverser_symbol,
-            want["reverserSymbol"].as_str().unwrap(),
-            "{label} reverserSymbol"
-        );
-        assert_eq!(
-            got.title_text,
-            want["titleText"].as_str().unwrap(),
-            "{label} title"
-        );
-        assert_eq!(
-            got.nickname,
-            want["nickname"].as_str().unwrap(),
-            "{label} nickname"
-        );
-        assert_eq!(
-            got.owner_text,
-            want["ownerText"].as_str().unwrap(),
-            "{label} owner"
-        );
-        assert_eq!(
-            got.location_text,
-            want["locationText"].as_str().unwrap(),
-            "{label} location"
-        );
-        assert_eq!(
-            got.detail_text,
-            want["detailText"].as_str().unwrap(),
-            "{label} detail"
-        );
-        assert_eq!(
-            got.ivs_text,
-            want["ivsText"].as_str().unwrap(),
-            "{label} ivs"
-        );
-        assert_eq!(got.iv_hp, want["ivHp"].as_str().unwrap(), "{label} ivHp");
-        assert_eq!(
-            got.iv_attack,
-            want["ivAttack"].as_str().unwrap(),
-            "{label} ivAttack"
-        );
-        assert_eq!(
-            got.iv_defense,
-            want["ivDefense"].as_str().unwrap(),
-            "{label} ivDefense"
-        );
-        assert_eq!(
-            got.attacks_text,
-            want["attacksText"].as_str().unwrap(),
-            "{label} attacks"
-        );
-        assert_eq!(
-            got.initials,
-            want["initials"].as_str().unwrap(),
-            "{label} initials"
-        );
-        assert_eq!(
-            got.is_target,
-            want["isTarget"].as_bool().unwrap(),
-            "{label} target"
-        );
-        assert_eq!(
-            got.gold_cost,
-            want["goldCost"].as_i64().unwrap() as i32,
-            "{label} gold"
-        );
-        let chips = want["passives"].as_array().unwrap();
-        assert_eq!(got.passives.len(), chips.len(), "{label} passive count");
-        for (chip, want) in got.passives.iter().zip(chips) {
-            assert_eq!(
-                chip.name,
-                want["name"].as_str().unwrap(),
-                "{label} passive name"
-            );
-            assert_eq!(
-                role_name(chip.role),
-                want["role"].as_str().unwrap(),
-                "{label} role"
-            );
-            assert_eq!(
-                chip.rank,
-                want["rank"].as_i64().unwrap() as i32,
-                "{label} rank"
-            );
-            assert_eq!(
-                tier_name(chip.tier),
-                want["tier"].as_str().unwrap(),
-                "{label} tier"
-            );
-            assert_eq!(
-                chip.chevron_count,
-                want["chevronCount"].as_i64().unwrap() as i32,
-                "{label} chevrons"
-            );
-            assert_eq!(
-                chip.points_down,
-                want["pointsDown"].as_bool().unwrap(),
-                "{label} pointsDown"
-            );
-        }
-    }
-    let edges = dump["edges"].as_array().unwrap();
-    assert_eq!(layout.edges.len(), edges.len(), "{name}: edge count");
-    for (got, want) in layout.edges.iter().zip(edges) {
-        assert_close(
-            name,
-            "startX",
-            got.start_x,
-            want["startX"].as_f64().unwrap(),
-        );
-        assert_close(
-            name,
-            "startY",
-            got.start_y,
-            want["startY"].as_f64().unwrap(),
-        );
-        assert_close(name, "endX", got.end_x, want["endX"].as_f64().unwrap());
-        assert_close(name, "endY", got.end_y, want["endY"].as_f64().unwrap());
-        assert_close(
-            name,
-            "control1X",
-            got.control1_x,
-            want["control1X"].as_f64().unwrap(),
-        );
-        assert_close(
-            name,
-            "control1Y",
-            got.control1_y,
-            want["control1Y"].as_f64().unwrap(),
-        );
-        assert_close(
-            name,
-            "control2X",
-            got.control2_x,
-            want["control2X"].as_f64().unwrap(),
-        );
-        assert_close(
-            name,
-            "control2Y",
-            got.control2_y,
-            want["control2Y"].as_f64().unwrap(),
-        );
-    }
-}
-
-fn check_view(cases: &[Value]) {
+fn check_view(names: &[Value]) {
     let got = |name: &str| -> ViewState {
         match name {
             "fit-small" => ViewState::fit(336.0, 180.0, 1280.0, 640.0),
@@ -615,26 +464,21 @@ fn check_view(cases: &[Value]) {
             other => panic!("unknown view case {other}"),
         }
     };
-    for case in cases {
-        let name = case["name"].as_str().unwrap();
+    let mut answers = Vec::new();
+    for name in names {
+        let name = name.as_str().unwrap();
         let state = got(name);
-        assert_close(name, "zoom", state.zoom, case["zoom"].as_f64().unwrap());
-        assert_close(
-            name,
-            "scrollX",
-            state.scroll_x,
-            case["scrollX"].as_f64().unwrap(),
-        );
-        assert_close(
-            name,
-            "scrollY",
-            state.scroll_y,
-            case["scrollY"].as_f64().unwrap(),
-        );
         if name == "fit-small" {
             assert_eq!(zoom_label(state.zoom), "Zoom: 150%");
         }
+        answers.push(json!({
+            "name": name,
+            "zoom": state.zoom,
+            "scrollX": state.scroll_x,
+            "scrollY": state.scroll_y,
+        }));
     }
+    common::lock_fixture("tree-view.json", &json!(answers));
 }
 
 fn source_name(source: TreeSource) -> &'static str {
@@ -665,11 +509,4 @@ fn tier_name(tier: PassiveTier) -> &'static str {
         PassiveTier::Negative => "Negative",
         PassiveTier::Random => "Random",
     }
-}
-
-fn assert_close(case: &str, field: &str, got: f64, want: f64) {
-    assert!(
-        (got - want).abs() < 0.001,
-        "{case} {field}: rust {got} csharp {want}"
-    );
 }

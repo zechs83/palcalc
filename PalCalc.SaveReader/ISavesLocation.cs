@@ -86,7 +86,7 @@ namespace PalCalc.SaveReader
     }
 
 #if WINDOWS
-    // WinRT-only. The plain net9.0 build used by the Avalonia app doesn't include this type.
+    // WinRT-only. The plain net9.0 build used by the C# comparison program doesn't include this type.
     // possible thanks to https://github.com/Tom60chat/Xbox-Live-Save-Exporter/
     // (where that was possible thanks to "HunterStanton" and "snoozbuster", see that repo's README)
     public class XboxSavesLocation : ISavesLocation

@@ -949,8 +949,7 @@ pub(crate) mod tests {
         let second = solve(&req, &ScriptedHost::new(vec![Control::Run])).unwrap();
         assert!(!first.results.is_empty());
         assert_eq!(first, second);
-        // Any number of threads gives the same list. (The bridge tests check this on
-        // real game data.)
+        // Any number of threads gives the same list.
         for threads in [1, 2, 3, 0] {
             req.settings.max_threads = threads;
             let other = solve(&req, &ScriptedHost::new(vec![Control::Run])).unwrap();
