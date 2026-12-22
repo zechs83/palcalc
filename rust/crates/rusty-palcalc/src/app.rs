@@ -234,6 +234,8 @@ struct State {
     tree_tip: String,
     tree_tip_x: f32,
     tree_tip_y: f32,
+    /// The pointer is over a completion circle (regular pointer instead of the hand).
+    tree_over_check: bool,
     about_open: bool,
     licenses_open: bool,
     license_index: usize,
@@ -412,6 +414,7 @@ impl App {
                 tree_tip: String::new(),
                 tree_tip_x: 0.0,
                 tree_tip_y: 0.0,
+                tree_over_check: false,
                 about_open: false,
                 licenses_open: false,
                 license_index: 0,
@@ -1639,6 +1642,10 @@ impl Inner {
         s.solve_grids = session.grids;
         s.solve_show_step = false;
         s.solve_step_detail.clear();
+        // Drop the drawn tree too. A card without paths has no tree stamp, the same
+        // as the cleared one, so the refresh wouldn't redraw and the last card's tree
+        // would stay on screen. A card with paths gets its tree rebuilt.
+        s.tree_layout = TreeLayout::default();
         s.tree_stamp = None;
         s.tree_needs_fit = true;
         s.tree_user_adjusted = false;
@@ -1653,6 +1660,7 @@ impl Inner {
         s.tree_checked.clear();
         s.tree_check_press = None;
         s.tree_tip.clear();
+        s.tree_over_check = false;
         s.tree_stamp = None;
         s.tree_view = ViewState::IDENTITY;
         s.tree_user_adjusted = false;
@@ -2884,6 +2892,7 @@ impl Inner {
                 s.tree_checked.clear();
                 s.tree_check_press = None;
                 s.tree_tip.clear();
+                s.tree_over_check = false;
             }
             Self::apply_tree_view(&mut s);
         }
@@ -3020,6 +3029,7 @@ impl Inner {
         d.set_tree_tip(s.tree_tip.as_str().into());
         d.set_tree_tip_x(s.tree_tip_x);
         d.set_tree_tip_y(s.tree_tip_y);
+        d.set_tree_over_check(s.tree_over_check);
         drop(s);
         update_model(&self.tree_card_model, cards);
     }
@@ -3066,30 +3076,56 @@ impl Inner {
         self.push_tree();
     }
 
+    /// Hover text for the pill under the pointer, and whether it is on a completion circle.
     fn tree_hover(&self, x: f32, y: f32) {
         let (tx, ty) = self.tree_point(x, y);
-        let tip = tree::hit_pill(&self.state.borrow().tree_layout, tx, ty)
-            .unwrap_or("")
-            .to_string();
+        let (tip, over_check) = {
+            let s = self.state.borrow();
+            (
+                tree::hit_pill(&s.tree_layout, tx, ty)
+                    .unwrap_or("")
+                    .to_string(),
+                tree::hit_check(&s.tree_layout, tx, ty).is_some(),
+            )
+        };
         {
             let mut s = self.state.borrow_mut();
-            if s.tree_tip == tip && (s.tree_tip_x - x).abs() < 0.5 && (s.tree_tip_y - y).abs() < 0.5
+            if s.tree_tip == tip
+                && s.tree_over_check == over_check
+                && (s.tree_tip_x - x).abs() < 0.5
+                && (s.tree_tip_y - y).abs() < 0.5
             {
                 return;
             }
             s.tree_tip = tip;
+            s.tree_over_check = over_check;
             s.tree_tip_x = x;
             s.tree_tip_y = y;
         }
-        self.push_tree();
+        self.push_tree_hover();
     }
 
     fn tree_leave(&self) {
-        if self.state.borrow().tree_tip.is_empty() {
-            return;
+        {
+            let mut s = self.state.borrow_mut();
+            if s.tree_tip.is_empty() && !s.tree_over_check {
+                return;
+            }
+            s.tree_tip.clear();
+            s.tree_over_check = false;
         }
-        self.state.borrow_mut().tree_tip.clear();
-        self.push_tree();
+        self.push_tree_hover();
+    }
+
+    /// Only the hover text and pointer flag: a mouse move leaves the cards alone.
+    fn push_tree_hover(&self) {
+        let ui = self.ui();
+        let s = self.state.borrow();
+        let d = ui.global::<Dashboard>();
+        d.set_tree_tip(s.tree_tip.as_str().into());
+        d.set_tree_tip_x(s.tree_tip_x);
+        d.set_tree_tip_y(s.tree_tip_y);
+        d.set_tree_over_check(s.tree_over_check);
     }
 
     fn open_about(&self) {

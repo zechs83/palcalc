@@ -96,6 +96,9 @@ export global Dashboard {
     in property <string> tree-tip;
     in property <float> tree-tip-x;
     in property <float> tree-tip-y;
+    // The pointer is over a completion circle: show the regular pointer, since a click
+    // there ticks the card instead of dragging the tree.
+    in property <bool> tree-over-check;
 
     callback new-target();
     callback select-card(index: int);
@@ -272,13 +275,26 @@ component TreeCardView inherits Rectangle {
                 Text { text: card.iv-defense; font-size: 12px * root.zoom; color: #F4F4F0; }
             }
         }
+    }
+
+    // The pills sit at `card.pills-top`, the spot tree::pill_rect checks for hover text,
+    // instead of wherever the layout above would put them. The attack line follows.
+    VerticalLayout {
+        x: 10px * root.zoom;
+        y: card.pills-top * 1px * root.zoom;
+        width: parent.width - 20px * root.zoom;
+        opacity: card.complete ? 0.4 : 1;
+        spacing: 6px * root.zoom;
+        alignment: start;
 
         if card.passives.length > 0: Rectangle {
-            height: ((card.passives.length + 1) / 2) * 24px * root.zoom;
+            // Two pills to a row in equal columns 8px apart. `i / 2` is a decimal in
+            // Slint, so the row is floored; tree::pill_rect uses the same grid.
+            height: Math.floor((card.passives.length + 1) / 2) * 24px * root.zoom;
             for pill[i] in card.passives: Rectangle {
-                x: Math.mod(i, 2) == 0 ? 0px : parent.width / 2;
-                y: (i / 2) * 24px * root.zoom;
-                width: parent.width / 2 - 4px * root.zoom;
+                x: Math.mod(i, 2) == 0 ? 0px : self.width + 8px * root.zoom;
+                y: Math.floor(i / 2) * 24px * root.zoom;
+                width: (parent.width - 8px * root.zoom) / 2;
                 height: 20px * root.zoom;
                 border-radius: 4px * root.zoom;
                 border-width: 1px * root.zoom;
@@ -325,7 +341,6 @@ component TreeCardView inherits Rectangle {
                 }
             }
         }
-
         if card.attacks != "": Text {
             text: card.attacks;
             font-size: 11px * root.zoom;
@@ -408,13 +423,19 @@ component TreeCanvas inherits Rectangle {
     }
 
     TouchArea {
-        mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.grab;
+        mouse-cursor: root.checking || (!self.pressed && Dashboard.tree-over-check) ? MouseCursor.default
+            : self.pressed ? MouseCursor.grabbing : MouseCursor.grab;
         pointer-event(event) => {
             if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
                 root.checking = Dashboard.tree-press(self.mouse-x / 1px, self.mouse-y / 1px);
                 root.dragging = !root.checking;
                 root.drag-x = self.mouse-x;
                 root.drag-y = self.mouse-y;
+            }
+            // `moved` only runs while a button is held, so plain hovering (hover text,
+            // the regular pointer over a circle) is handled here.
+            if event.kind == PointerEventKind.move && !root.dragging && !root.checking {
+                Dashboard.tree-hover(self.mouse-x / 1px, self.mouse-y / 1px);
             }
             if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
                 if root.checking && event.kind == PointerEventKind.up {
@@ -429,8 +450,6 @@ component TreeCanvas inherits Rectangle {
                 Dashboard.tree-pan((self.mouse-x - root.drag-x) / 1px, (self.mouse-y - root.drag-y) / 1px);
                 root.drag-x = self.mouse-x;
                 root.drag-y = self.mouse-y;
-            } else if !root.checking {
-                Dashboard.tree-hover(self.mouse-x / 1px, self.mouse-y / 1px);
             }
         }
         changed has-hover => {
