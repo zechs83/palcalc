@@ -1,7 +1,8 @@
 // Breeding Dashboard: the three-pane workspace. Left is the save, Game Settings,
-// and Target Pals. Center is the solver bar and the breeding tree (or the empty card).
-// Right is the shared Target editor, Source Pals, and the results table. Every box binds
-// the same globals the stepped tabs use.
+// and Target Pals. Center is the solver bar, the start-here checkbox, and the breeding
+// tree (or the empty card). An open allow list covers that tree area. Right is the
+// shared Target editor, Source Pals, and the results table. Every box binds the same
+// globals the stepped tabs use.
 import { Button, LineEdit, ListView, ScrollView, ProgressIndicator, Palette } from "std-widgets.slint";
 import { Theme, MutedText, InvalidText, Card, ErrorBox, ColorButton, ExpanderHeader, Check } from "widgets.slint";
 import { LoadSave, GameSettingsForm } from "load_save.slint";
@@ -122,6 +123,9 @@ component CompactBox inherits HorizontalLayout {
     }
     LineEdit {
         width: 48px;
+        // Cards in the solver row share the tallest card's height. A fixed box
+        // height keeps Max Breeding Steps and Max Wild Pals from stretching.
+        height: 28px;
         enabled: Solve.can-edit;
         text: root.value;
         accessible-label: root.label;
@@ -436,6 +440,7 @@ component TreeCanvas inherits Rectangle {
 export component DashboardPage inherits Rectangle {
     out property <float> canvas-width: tree-canvas.width / 1px;
     out property <float> canvas-height: tree-canvas.height / 1px;
+    property <bool> list-open: Dashboard.surgery-list-open || Dashboard.wild-list-open || Dashboard.bred-list-open;
 
     HorizontalLayout {
         padding: 4px;
@@ -573,6 +578,7 @@ export component DashboardPage inherits Rectangle {
                                         SolverLabel { text: "Max Gold Cost"; }
                                         LineEdit {
                                             width: 64px;
+                                            height: 28px;
                                             enabled: Solve.can-edit;
                                             text: Solve.gold;
                                             accessible-label: "Max Gold Cost";
@@ -593,16 +599,15 @@ export component DashboardPage inherits Rectangle {
                                     }
                                     Button {
                                         text: "Allowed Surgery Passives";
+                                        height: 28px;
                                         enabled: Solve.can-edit;
-                                        clicked => { Dashboard.surgery-list-open = !Dashboard.surgery-list-open; }
-                                    }
-                                    Check {
-                                        enabled: Solve.can-edit;
-                                        wrap-text: true;
-                                        text: "Automatically load this save and start on Breeding Dashboard next time";
-                                        state: Dashboard.start-here ? 1 : 0;
-                                        clicked => { Dashboard.start-here-toggled(); }
-                                        Tooltip { text: @markdown("When this is checked, PalCalc loads your last save and opens on this tab the next time it starts."); }
+                                        clicked => {
+                                            Dashboard.surgery-list-open = !Dashboard.surgery-list-open;
+                                            if Dashboard.surgery-list-open {
+                                                Dashboard.wild-list-open = false;
+                                                Dashboard.bred-list-open = false;
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -613,8 +618,15 @@ export component DashboardPage inherits Rectangle {
                                     CompactBox { label: "Max Breeding Steps"; help: SolveHelp.steps; value: Solve.breeding; which: 0; }
                                     Button {
                                         text: "Allowed Bred Pals";
+                                        height: 28px;
                                         enabled: Filters.can-edit;
-                                        clicked => { Dashboard.bred-list-open = !Dashboard.bred-list-open; }
+                                        clicked => {
+                                            Dashboard.bred-list-open = !Dashboard.bred-list-open;
+                                            if Dashboard.bred-list-open {
+                                                Dashboard.wild-list-open = false;
+                                                Dashboard.surgery-list-open = false;
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -625,8 +637,15 @@ export component DashboardPage inherits Rectangle {
                                     CompactBox { label: "Max Wild Pals"; help: SolveHelp.wild; value: Solve.wild; which: 1; }
                                     Button {
                                         text: "Allowed Wild Pals";
+                                        height: 28px;
                                         enabled: Filters.can-edit;
-                                        clicked => { Dashboard.wild-list-open = !Dashboard.wild-list-open; }
+                                        clicked => {
+                                            Dashboard.wild-list-open = !Dashboard.wild-list-open;
+                                            if Dashboard.wild-list-open {
+                                                Dashboard.bred-list-open = false;
+                                                Dashboard.surgery-list-open = false;
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -655,7 +674,7 @@ export component DashboardPage inherits Rectangle {
                                     spacing: 4px;
                                     CompactBox { label: "Max Solver Steps"; help: SolveHelp.solver-steps; value: Solve.solver-steps; which: 2; }
                                     CompactBox { label: "Max CPUs"; help: SolveHelp.cpus; value: Solve.threads; which: 3; }
-                                    CompactBox { label: "Max Days"; help: "Drop any path slower than this many days."; value: Solve.days; which: 4; }
+                                    CompactBox { label: "Max Days"; help: "Leave blank to keep every path. A number drops any path slower than that many days."; value: Solve.days; which: 4; }
                                     HorizontalLayout {
                                         spacing: 6px;
                                         alignment: start;
@@ -684,62 +703,25 @@ export component DashboardPage inherits Rectangle {
                                 }
                             }
                         }
-                        if Dashboard.surgery-list-open: VerticalLayout {
-                            spacing: 6px;
-                            LineEdit {
-                                enabled: Solve.can-edit;
-                                text: Solve.surgery-query;
-                                placeholder-text: "Search surgery passives";
-                                accessible-label: "Search surgery passives";
-                                edited(text) => { Solve.surgery-query-edited(text); }
-                            }
-                            HorizontalLayout {
-                                spacing: 8px;
-                                Button { text: "Select all"; enabled: Solve.can-edit; clicked => { Solve.surgery-bulk(0); } }
-                                Button { text: "Clear"; enabled: Solve.can-edit; clicked => { Solve.surgery-bulk(1); } }
-                                Button { text: "Reset to defaults"; enabled: Solve.can-edit; clicked => { Solve.surgery-bulk(2); } }
-                            }
-                            MutedText { text: Solve.surgery-status; }
-                            ScrollView {
-                                height: min(160px, max(32px, Solve.surgery.length * 32px));
-                                VerticalLayout {
-                                    alignment: start;
-                                    for row in Solve.surgery: Check {
-                                        enabled: Solve.can-edit;
-                                        text: row.name;
-                                        detail: row.detail;
-                                        state: row.allowed ? 1 : 0;
-                                        clicked => { Solve.surgery-clicked(row.index); }
-                                    }
-                                }
-                            }
-                        }
-                        if Dashboard.wild-list-open: PalChecklist {
-                            wild: true;
-                            title: "Allowed wild pals";
-                            help: "Wild pals are catches the solver may add.";
-                            status: Filters.wild-status;
-                            pals: Filters.wild-pals;
-                            query <=> Filters.wild-query;
-                        }
-                        if Dashboard.bred-list-open: PalChecklist {
-                            wild: false;
-                            title: "Allowed bred pals";
-                            help: "Bred pals are children the solver may plan.";
-                            status: Filters.bred-status;
-                            pals: Filters.bred-pals;
-                            query <=> Filters.bred-query;
-                        }
                         if Solve.surgery-help != "" && !Solve.settings-valid: InvalidText { text: Solve.settings-help; }
-                        if Solve.has-outcome && Solve.outcome-is-error: ErrorBox { text: Solve.outcome; }
-                        if Solve.has-outcome && !Solve.outcome-is-error: Text { text: Solve.outcome; wrap: word-wrap; }
                     }
                 }
+
+                Check {
+                    enabled: Solve.can-edit;
+                    text: "Automatically load this save and start on Breeding Dashboard next time";
+                    state: Dashboard.start-here ? 1 : 0;
+                    clicked => { Dashboard.start-here-toggled(); }
+                    Tooltip { text: @markdown("When this is checked, PalCalc loads your last save and opens on this tab the next time it starts."); }
+                }
+                if Solve.has-outcome && Solve.outcome-is-error: ErrorBox { text: Solve.outcome; }
+                if Solve.has-outcome && !Solve.outcome-is-error: Text { text: Solve.outcome; wrap: word-wrap; }
 
                 Rectangle {
                     vertical-stretch: 1;
                     // A layout gives the canvas its size, so `changed width` runs.
-                    // Always laid out so Fit can wait for a real pane.
+                    // Always laid out so Fit can wait for a real pane. An open allow
+                    // list covers this pane; the canvas stays laid out underneath.
                     VerticalLayout {
                         tree-canvas := TreeCanvas {
                             vertical-stretch: 1;
@@ -747,7 +729,7 @@ export component DashboardPage inherits Rectangle {
                             visible: Dashboard.has-path;
                         }
                     }
-                    if !Dashboard.has-path: Card {
+                    if !Dashboard.has-path && !root.list-open: Card {
                         width: min(420px, parent.width - 24px);
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
@@ -763,6 +745,69 @@ export component DashboardPage inherits Rectangle {
                             MutedText { text: Dashboard.empty-message; }
                         }
                     }
+                    if Dashboard.surgery-list-open: Card {
+                        width: parent.width;
+                        height: parent.height;
+                        VerticalLayout {
+                            padding: 10px;
+                            spacing: 6px;
+                            Text {
+                                text: "Allowed Surgery Passives";
+                                font-size: 16px;
+                                font-weight: 600;
+                            }
+                            LineEdit {
+                                enabled: Solve.can-edit;
+                                text: Solve.surgery-query;
+                                placeholder-text: "Search surgery passives";
+                                accessible-label: "Search surgery passives";
+                                edited(text) => { Solve.surgery-query-edited(text); }
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: start;
+                                Button { text: "Select all"; enabled: Solve.can-edit; clicked => { Solve.surgery-bulk(0); } }
+                                Button { text: "Clear"; enabled: Solve.can-edit; clicked => { Solve.surgery-bulk(1); } }
+                                Button { text: "Reset to defaults"; enabled: Solve.can-edit; clicked => { Solve.surgery-bulk(2); } }
+                            }
+                            MutedText { text: Solve.surgery-status; }
+                            ScrollView {
+                                vertical-stretch: 1;
+                                VerticalLayout {
+                                    alignment: start;
+                                    for row in Solve.surgery: Check {
+                                        enabled: Solve.can-edit;
+                                        text: row.name;
+                                        detail: row.detail;
+                                        state: row.allowed ? 1 : 0;
+                                        clicked => { Solve.surgery-clicked(row.index); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if Dashboard.wild-list-open: PalChecklist {
+                        width: parent.width;
+                        height: parent.height;
+                        fill-height: true;
+                        wild: true;
+                        title: "Allowed wild pals";
+                        help: "Wild pals are catches the solver may add.";
+                        status: Filters.wild-status;
+                        pals: Filters.wild-pals;
+                        query <=> Filters.wild-query;
+                    }
+                    if Dashboard.bred-list-open: PalChecklist {
+                        width: parent.width;
+                        height: parent.height;
+                        fill-height: true;
+                        wild: false;
+                        title: "Allowed bred pals";
+                        help: "Bred pals are children the solver may plan.";
+                        status: Filters.bred-status;
+                        pals: Filters.bred-pals;
+                        query <=> Filters.bred-query;
+                    }
                 }
             }
         }
@@ -773,10 +818,10 @@ export component DashboardPage inherits Rectangle {
                 padding: 8px;
                 spacing: 8px;
                 ScrollView {
-                    // Tall enough for the stacked Minimum IV rows. A shorter box clips
-                    // them and the pane shows Source Pals immediately underneath.
-                    min-height: 560px;
-                    VerticalLayout {
+                    // Size to the editor. A fixed 560px floor left empty space above
+                    // Source Pals. The stacked Minimum IV rows still fit in this height.
+                    height: editor-body.preferred-height;
+                    editor-body := VerticalLayout {
                         // Without this the editor keeps its full-tab width and the
                         // Reset and Presets buttons slide off the pane.
                         width: parent.visible-width;

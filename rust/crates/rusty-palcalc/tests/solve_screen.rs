@@ -4,8 +4,9 @@
 //!
 //! The sentences are checked against the C# app by palcalc-app's `tests/solve_parity.rs`.
 //! This checks that the window shows them and that Run reaches the solver. The world is
-//! the made-up one from palcalc-savegame's tests. Guild boxes start unchecked and wild
-//! pals stay at 0, so the search has nothing to breed and finishes immediately.
+//! the made-up one from palcalc-savegame's tests. The test sets wild pals to 0, and the
+//! made-up owned Pals have no gender, so the search has nothing to breed and finishes
+//! immediately.
 //!
 //! Slint allows one platform per process, so this is one test that runs the steps in order.
 

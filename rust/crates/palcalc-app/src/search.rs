@@ -1,6 +1,7 @@
-//! The search settings the screens' boxes and lists give (C# `SolverSettingsViewModel
-//! .TryReadLimits`, `GameSettingsViewModel.ToModel`, `SurgerySettingsViewModel.ToOptions`,
-//! and `SolverSettingsFactory.Create`), with the same limits and messages.
+//! The search settings the screens' boxes and lists give (`GameSettingsViewModel.ToModel`,
+//! `SurgerySettingsViewModel.ToOptions`, and `SolverSettingsFactory.Create`).
+//! Max days may be blank: that keeps every path, however long. A typed number still
+//! has to be from 1 to 60.
 
 use palcalc_data::PassiveRef;
 use palcalc_savegame::LocationType;
@@ -25,7 +26,8 @@ pub struct Limits {
     pub max_wild_pals: i32,
     /// 0 means every core.
     pub max_threads: i32,
-    pub max_effort_days: i32,
+    /// `None` when the Max days box is blank: every path is kept.
+    pub max_effort_days: Option<i32>,
     pub max_solver_iterations: i32,
     pub max_input_irrelevant_passives: i32,
     pub max_bred_irrelevant_passives: i32,
@@ -68,7 +70,12 @@ pub fn read_limits(boxes: &SolverBoxes, processor_count: i32) -> Result<Limits, 
         4,
         "Bred irrelevant passives",
     )?;
-    let days = read_int(&boxes.max_effort_days, 1, 60, "Max days")?;
+    // Blank is the opening value: no day limit. A typed number still has to be in range.
+    let days = if is_blank(&boxes.max_effort_days) {
+        None
+    } else {
+        Some(read_int(&boxes.max_effort_days, 1, 60, "Max days")?)
+    };
     Ok(Limits {
         max_breeding_steps: steps,
         max_wild_pals: wild,
@@ -189,7 +196,11 @@ pub fn search_settings(r: &Remembered, limits: &Limits) -> SearchSettings {
             .collect(),
         max_input_irrelevant_passives: limits.max_input_irrelevant_passives,
         max_bred_irrelevant_passives: limits.max_bred_irrelevant_passives,
-        max_effort: Ticks(i64::from(limits.max_effort_days) * TICKS_PER_DAY),
+        max_effort: match limits.max_effort_days {
+            Some(days) => Ticks(i64::from(days) * TICKS_PER_DAY),
+            // Same ticks as .NET TimeSpan.MaxValue: the search keeps every path.
+            None => Ticks(i64::MAX),
+        },
         max_threads: limits.max_threads,
         max_surgery_cost: r.surgery.max_gold_cost.clamp(0, MAX_GOLD_COST),
         surgery_passives: r
@@ -207,5 +218,37 @@ pub fn search_settings(r: &Remembered, limits: &Limits) -> SearchSettings {
             SpecialCakePolicy::AttackInheritanceOnly
         },
         train_pals: true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::remembered::Remembered;
+    use palcalc_data::GameData;
+
+    #[test]
+    fn a_blank_max_days_box_keeps_every_path() {
+        let db = GameData::embedded();
+        let remembered = Remembered::new(db);
+        assert!(remembered.solver.max_effort_days.is_empty());
+        let limits = read_limits(&remembered.solver, processor_count()).unwrap();
+        assert_eq!(limits.max_effort_days, None);
+        assert_eq!(search_settings(&remembered, &limits).max_effort.0, i64::MAX);
+
+        let mut typed = remembered.solver.clone();
+        typed.max_effort_days = "7".into();
+        let limits = read_limits(&typed, processor_count()).unwrap();
+        assert_eq!(limits.max_effort_days, Some(7));
+        assert_eq!(
+            search_settings(&remembered, &limits).max_effort.0,
+            7 * TICKS_PER_DAY
+        );
+
+        typed.max_effort_days = "0".into();
+        assert_eq!(
+            read_limits(&typed, processor_count()).unwrap_err(),
+            "Max days needs a whole number from 1 to 60."
+        );
     }
 }

@@ -111,7 +111,7 @@ pub fn sample_search_best(db: &GameData) -> Result<Option<i64>, String> {
         max_breeding_steps: 2,
         max_wild_pals: 0,
         max_threads: 1,
-        max_effort_days: 7,
+        max_effort_days: Some(7),
         max_solver_iterations: 2,
         max_input_irrelevant_passives: 2,
         max_bred_irrelevant_passives: 1,

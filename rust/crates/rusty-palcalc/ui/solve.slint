@@ -184,15 +184,15 @@ export component SolvePage inherits Rectangle {
                     spacing-horizontal: 12px;
                     spacing-vertical: 12px;
                     Row {
-                        NumberBox { label: "Max Breeding Steps"; hint: "1 to 20. Default 6."; help: SolveHelp.steps; value: Solve.breeding; which: 0; }
-                        NumberBox { label: "Max Wild Pals"; hint: "0 to 15. Default 0."; help: SolveHelp.wild; value: Solve.wild; which: 1; }
+                        NumberBox { label: "Max Breeding Steps"; hint: "1 to 20. Default 10."; help: SolveHelp.steps; value: Solve.breeding; which: 0; }
+                        NumberBox { label: "Max Wild Pals"; hint: "0 to 15. Default 1."; help: SolveHelp.wild; value: Solve.wild; which: 1; }
                         NumberBox { label: "Max Solver Steps"; hint: "1 to 99. Default 20."; help: SolveHelp.solver-steps; value: Solve.solver-steps; which: 2; }
                         NumberBox { label: "Max CPUs"; hint: "0 = all CPU cores."; help: SolveHelp.cpus; value: Solve.threads; which: 3; }
                     }
                     Row {
-                        NumberBox { label: "Max Input Irrelevant Passives"; hint: "0 to 4. Default 2."; help: SolveHelp.input-passives; value: Solve.input-passives; which: 5; }
+                        NumberBox { label: "Max Input Irrelevant Passives"; hint: "0 to 4. Default 3."; help: SolveHelp.input-passives; value: Solve.input-passives; which: 5; }
                         NumberBox { label: "Max Bred Irrelevant Passives"; hint: "0 to 4. Default 1."; help: SolveHelp.bred-passives; value: Solve.bred-passives; which: 6; }
-                        NumberBox { label: "Max days"; hint: "1 to 60. Default 7."; help: "Drop any path slower than this many days."; value: Solve.days; which: 4; }
+                        NumberBox { label: "Max days"; hint: "Blank keeps every path. Or 1 to 60."; help: "Leave blank to keep every path. A number drops any path slower than that many days."; value: Solve.days; which: 4; }
                         VerticalLayout {
                             spacing: 4px;
                             alignment: start;

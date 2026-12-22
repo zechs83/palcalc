@@ -96,6 +96,9 @@ static class Settings
 
         var memory = new InMemorySettingsStore { Settings = settings, Targets = targets, Presets = presets };
         var window = NewWindow(db);
+        // Missing fields keep these opening values. A saved field still wins on Restore.
+        OriginalDefaults.ApplySolver(window);
+        OriginalDefaults.BlankDaysBox(window);
         var remembered = new RememberedSettings(window, memory, db, TimeSpan.Zero);
         remembered.Restore();
         w.WriteString("savePath", window.LoadSave.SavePath);
@@ -119,15 +122,24 @@ static class Settings
     {
         w.WriteStartObject();
         w.WriteNumber("processorCount", Environment.ProcessorCount);
+        // A blank Max days box is valid and means no limit. Avalonia still requires
+        // 1 to 60, so read the other boxes with a temporary 1 and then drop the cap.
+        var blankDays = OriginalDefaults.BlankDays(window);
+        if (blankDays)
+            window.Solve.Settings.MaxEffortDaysText = "1";
         // The check Run makes is private; called as it is, so its order counts too.
         var check = typeof(SolverResultsViewModel).GetMethod("TryReadLimits", BindingFlags.NonPublic | BindingFlags.Instance)!;
         object?[] args = [null, null];
         if (!(bool)check.Invoke(window.Solve, args)!)
         {
+            if (blankDays)
+                window.Solve.Settings.MaxEffortDaysText = "";
             w.WriteString("error", (string)args[1]!);
             w.WriteEndObject();
             return;
         }
+        if (blankDays)
+            window.Solve.Settings.MaxEffortDaysText = "";
 
         var filters = window.Solve.Filters;
         var parents = new ParentAllowLists(filters.WildPals.AllowedPals, filters.BredPals.BannedPals);
@@ -158,7 +170,7 @@ static class Settings
         Names(w, "bannedBredPals", s.BannedBredPals.Select(pal => pal.InternalName));
         w.WriteNumber("maxInputIrrelevantPassives", s.MaxInputIrrelevantPassives);
         w.WriteNumber("maxBredIrrelevantPassives", s.MaxBredIrrelevantPassives);
-        w.WriteNumber("maxEffortTicks", s.MaxEffort.Ticks);
+        w.WriteNumber("maxEffortTicks", blankDays ? TimeSpan.MaxValue.Ticks : s.MaxEffort.Ticks);
         w.WriteNumber("maxThreads", s.MaxThreads);
         w.WriteNumber("maxSurgeryCost", s.MaxSurgeryCost);
         Names(w, "surgeryPassives", s.SurgeryPassives.Select(skill => skill.InternalName));
