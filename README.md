@@ -14,7 +14,7 @@ The program runs on your computer and reads save files directly. It never change
 
 ## Getting it
 
-Download it from the [Releases page](https://github.com/zechs83/palcalc/releases). The first download comes with 0.1.0 beta; until then, build it from source (below).
+Download it from the [Releases page](https://github.com/zechs83/palcalc/releases), or build it from source (below).
 
 - **Linux** (x86-64, most distros from 2022 on): `rusty-palcalc-<version>-linux-x86_64.tar.gz`. Unpack it, then double-click `rusty-palcalc` in the folder, or run `./rusty-palcalc` in a terminal.
 - **Windows** (64-bit): `rusty-palcalc-<version>-windows-x86_64.zip`. Unpack it (Extract All), then double-click `rusty-palcalc.exe`. The program isn't signed, so Windows may warn about it: click **More info**, then **Run anyway**.
