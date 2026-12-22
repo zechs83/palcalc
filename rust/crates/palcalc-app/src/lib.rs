@@ -20,7 +20,10 @@
 //! - what the Filters screen shows and how its boxes behave ([`filters`],
 //!   `tests/filters_parity.rs`);
 //! - what the Target screen shows and how its pickers and presets behave ([`target`],
-//!   `tests/target_parity.rs`).
+//!   `tests/target_parity.rs`);
+//! - what the Solve screen shows ([`solve`], `tests/solve_parity.rs`): the sentences,
+//!   the surgery list, and the progress and outcome lines. The search itself runs in
+//!   the window.
 
 pub mod dotnet_path;
 pub mod english;
@@ -37,6 +40,7 @@ pub mod results;
 pub mod saves;
 pub mod search;
 pub mod self_check;
+pub mod solve;
 pub mod sources;
 pub mod target;
 

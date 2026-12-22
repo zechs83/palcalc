@@ -16,6 +16,8 @@ path = "src/main.rs"
 palcalc-app = { path = "../palcalc-app" }
 palcalc-data = { path = "../palcalc-data" }
 palcalc-savegame = { path = "../palcalc-savegame" }
+# The search runs in this window. palcalc-app decides the sentences; this crate calls the solver.
+palcalc-solver = { path = "../palcalc-solver" }
 # No Qt backend: winit opens the window and femtovg (OpenGL) draws it. The software
 # renderer draws screenshots and the headless tests; systemfonts lets it draw text.
 slint = { version = "1.19.1", default-features = false, features = [
