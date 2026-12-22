@@ -7,7 +7,7 @@ mod common;
 use palcalc_app::Context;
 use palcalc_app::location::Grids;
 use palcalc_app::tree::{
-    PassiveRole, PassiveTier, TreeInput, TreeSource, ViewState, layout, zoom_label,
+    PassiveRole, PassiveTier, TreeInput, TreeSource, ViewState, layout, segment_crosses, zoom_label,
 };
 use palcalc_data::{AttackRef, GameData, Gender, PassiveRef, RANDOM_INTERNAL_NAME};
 use palcalc_savegame::{LocationType, PalInstance, PalLocation};
@@ -49,6 +49,7 @@ fn tree_samples_hold() {
     check_view(saved["viewNames"].as_array().unwrap());
 
     let mut layouts = Vec::new();
+    let mut mixed_cards = 0;
     for dump in samples {
         let name = dump["name"].as_str().unwrap();
         assert!(SAMPLES.contains(&name), "unknown sample {name}");
@@ -74,8 +75,49 @@ fn tree_samples_hold() {
             owner_names: &owners,
         });
         assert!(!layout.nodes.is_empty(), "{name}: no cards");
+        check_connectors(name, &layout);
         layouts.push(layout_json(name, &layout));
+
+        // Cards list wanted passives first and a random one last, whatever order
+        // the Pal holds them in: reverse every list and the cards still read that way.
+        let mut reversed = built.solution.clone();
+        for step in &mut reversed.steps {
+            step.passives.reverse();
+            step.actual_passives.reverse();
+        }
+        let mut reversed_pals = built.pals.clone();
+        for pal in &mut reversed_pals {
+            pal.passives.reverse();
+        }
+        let reversed_ctx = Context {
+            db,
+            pals: &reversed_pals,
+            grids: &built.grids,
+        };
+        let flipped = palcalc_app::tree::layout(&TreeInput {
+            solution: &reversed,
+            root: built.root,
+            ctx: &reversed_ctx,
+            required_passives: &built.required,
+            optional_passives: &built.optional,
+            required_attacks: &built.attacks,
+            owner_names: &owners,
+        });
+        for node in &flipped.nodes {
+            let ranks: Vec<u8> = node.passives.iter().map(|p| role_rank(p.role)).collect();
+            assert!(
+                ranks.is_sorted(),
+                "{name}: {} pills out of order: {:?}",
+                node.title_text,
+                node.passives.iter().map(|p| &p.name).collect::<Vec<_>>()
+            );
+            mixed_cards += usize::from(ranks.first() != ranks.last());
+        }
     }
+    assert!(
+        mixed_cards > 0,
+        "a sample card mixes wanted and other passives"
+    );
     common::lock_fixture("tree-layouts.json", &json!(layouts));
 }
 
@@ -122,14 +164,7 @@ fn layout_json(name: &str, layout: &palcalc_app::tree::TreeLayout) -> Value {
             })).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
         "edges": layout.edges.iter().map(|edge| json!({
-            "startX": edge.start_x,
-            "startY": edge.start_y,
-            "endX": edge.end_x,
-            "endY": edge.end_y,
-            "control1X": edge.control1_x,
-            "control1Y": edge.control1_y,
-            "control2X": edge.control2_x,
-            "control2Y": edge.control2_y,
+            "points": edge.points.iter().map(|(x, y)| json!([x, y])).collect::<Vec<_>>(),
             "parent": edge.parent,
             "child": edge.child,
         })).collect::<Vec<_>>(),
@@ -508,5 +543,61 @@ fn tier_name(tier: PassiveTier) -> &'static str {
         PassiveTier::Rainbow => "Rainbow",
         PassiveTier::Negative => "Negative",
         PassiveTier::Random => "Random",
+    }
+}
+
+/// Reading order of a pill on its card: required, optional, the rest, random.
+fn role_rank(role: PassiveRole) -> u8 {
+    match role {
+        PassiveRole::Required => 0,
+        PassiveRole::Optional => 1,
+        PassiveRole::Normal => 2,
+        PassiveRole::Random => 3,
+    }
+}
+
+/// Every connector is straight segments that never run through a card, one straight
+/// line when nothing is in the way, ending on its child's left edge heading right.
+fn check_connectors(name: &str, layout: &palcalc_app::tree::TreeLayout) {
+    for edge in &layout.edges {
+        let child = layout.nodes.iter().find(|n| n.id == edge.child).unwrap();
+        let parent = layout.nodes.iter().find(|n| n.id == edge.parent).unwrap();
+        let first = edge.points[0];
+        let [.., before, end] = edge.points[..] else {
+            panic!("{name}: a connector needs at least two points");
+        };
+        assert_eq!(
+            first,
+            (parent.x + parent.width, parent.y + parent.height / 2.0)
+        );
+        assert_eq!(
+            end.0, child.x,
+            "{name}: arrow ends on the child's left edge"
+        );
+        assert!(end.1 > child.y && end.1 < child.y + child.height, "{name}");
+        assert!(before.0 < end.0, "{name}: the last segment heads right");
+        let direct = !layout.nodes.iter().any(|n| segment_crosses(first, end, n));
+        assert_eq!(
+            direct,
+            edge.points.len() == 2,
+            "{name}: straight when nothing is in the way"
+        );
+        for pair in edge.points.windows(2) {
+            for node in &layout.nodes {
+                assert!(
+                    !segment_crosses(pair[0], pair[1], node),
+                    "{name}: connector {} -> {} runs through {}",
+                    edge.parent,
+                    edge.child,
+                    node.title_text
+                );
+            }
+        }
+        assert!(
+            edge.points
+                .iter()
+                .all(|p| p.1 >= 0.0 && p.1 <= layout.height),
+            "{name}: connector stays on the canvas"
+        );
     }
 }

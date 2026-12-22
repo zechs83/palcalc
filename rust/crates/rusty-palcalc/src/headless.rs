@@ -57,6 +57,13 @@ impl Screen {
         self.advance(16);
     }
 
+    /// Moves the pointer to a window point without pressing a button.
+    pub fn hover(&self, x: f32, y: f32) {
+        self.send(WindowEvent::PointerMoved {
+            position: LogicalPosition::new(x, y),
+        });
+    }
+
     pub fn click(&self, x: f32, y: f32) {
         let position = LogicalPosition::new(x, y);
         self.send(WindowEvent::PointerMoved { position });

@@ -84,6 +84,16 @@ impl TargetPals {
             }
             list.cards.push(card_from_saved(db, target));
         }
+        // New cards count on from the highest saved counter id, so a restart doesn't
+        // hand out an id a saved card already has. Other ids (older GUIDs) can't clash
+        // with a counter often; `new_id` skips any that do.
+        let highest = list
+            .cards
+            .iter()
+            .filter_map(|c| u64::from_str_radix(&c.id, 16).ok())
+            .max()
+            .unwrap_or(0);
+        list.next_id = list.next_id.max(highest.saturating_add(1));
         list
     }
 
@@ -102,10 +112,16 @@ impl TargetPals {
 
     fn new_id(&mut self) -> String {
         // C# uses Guid.NewGuid().ToString("N"): 32 hex digits. The value itself is
-        // only a key; a counter is enough and stays the same across a test run.
-        let id = format!("{:032x}", self.next_id);
-        self.next_id += 1;
-        id
+        // only a key; a counter is enough and stays the same across a test run. It
+        // must never match a card already in the list (restored ones included):
+        // cards share search results by id, and loading drops a repeated id.
+        loop {
+            let id = format!("{:032x}", self.next_id);
+            self.next_id += 1;
+            if !self.cards.iter().any(|c| c.id == id) {
+                return id;
+            }
+        }
     }
 
     /// Writes the editor onto the open card, if there is one.
@@ -605,6 +621,40 @@ mod tests {
         assert_eq!(list.cards.len(), 1);
         assert_eq!(list.selected, None);
         assert_eq!(card_view(db, &list.cards[0], false).species_name, "Lamball");
+    }
+
+    #[test]
+    fn a_new_card_after_a_restart_gets_its_own_id() {
+        let (db, catalogs) = catalogs();
+        // A first launch makes one card and saves it.
+        let mut first = TargetPals::default();
+        let mut editor = TargetEditor::default();
+        editor.pick_species(&catalogs, lamball(&catalogs));
+        first.editor_changed(db, &editor, &catalogs);
+        let saved = first.saved_targets();
+        assert_eq!(saved.len(), 1);
+
+        // After a restart that card comes back, and a new one is made.
+        let mut list = TargetPals::restore(db, &saved);
+        let mut editor = TargetEditor::default();
+        editor.pick_species(&catalogs, cattiva(&catalogs));
+        list.editor_changed(db, &editor, &catalogs);
+        assert_eq!(list.cards.len(), 2);
+        assert_ne!(
+            list.cards[0].id, list.cards[1].id,
+            "the new card's id is its own"
+        );
+
+        // Saving and loading again keeps both cards.
+        let again = TargetPals::restore(db, &list.saved_targets());
+        assert_eq!(again.cards.len(), 2);
+
+        // An id from elsewhere (an older GUID) that happens to match the counter is
+        // skipped too.
+        let mut odd = TargetPals::restore(db, &saved);
+        odd.cards[0].id = format!("{:032x}", odd.next_id);
+        let fresh = odd.new_id();
+        assert_ne!(fresh, odd.cards[0].id);
     }
 
     #[test]
