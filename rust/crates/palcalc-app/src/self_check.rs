@@ -1,8 +1,7 @@
-//! `--self-check` (C# `SelfCheck`): checks that a download works, one line per check, for
-//! people and for the release workflow. The Oodle decoder must decode a known sample, a
-//! tiny search must find the known best time, and a save folder given after the flag
-//! must load (`OK   save: <world>, N pals, M players`, or the message the app would
-//! show). Exit code 0 when all pass, 1 otherwise.
+//! `--self-check`: checks that this build works, one line per check. The Oodle decoder
+//! must decode a known sample, a tiny search must find the known best time, and a save
+//! folder given after the flag must load (`OK   save: <world>, N pals, M players`, or
+//! the message the app would show). Exit code 0 when all pass, 1 otherwise.
 
 use std::io::Write;
 
@@ -17,7 +16,7 @@ pub const FLAG: &str = "--self-check";
 
 /// A Kraken block made by ooz (`ooz -z --kraken`) from [`sample_plain_bytes`], without
 /// the tool's size header; a Palworld PlM1 save holds the same kind of block. The same
-/// sample as the C# app's check.
+/// sample the C# self-check used.
 pub const KRAKEN_SAMPLE_HEX: &str = "8c0600004680004450616c43616c632030046c002d00081c08023217b40c4ff803f7ab88e19394a099a1e7287b78666d6f6b6f47b9fb0009fffc0410100009142e0100000000000000000080";
 
 /// The best time for the sample search, in .NET ticks (40 minutes: one breeding of two

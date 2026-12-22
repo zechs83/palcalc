@@ -17,9 +17,8 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
         with:
-          # 9 builds the existing engine and WPF app. 11 builds PalCalc.UI.Avalonia.
-          # The higher SDK is what `dotnet` runs, and it can still target net9.0
-          # because the 9.0 SDK is installed beside it.
+          # 9 builds the engine and the WPF app. The higher SDK is what `dotnet` runs,
+          # and it can still target net9.0 because the 9.0 SDK is installed beside it.
           dotnet-version: |
             9.0.x
             11.0.x

@@ -21,6 +21,3 @@ character*.json
 
 .claude/
 .vscode/
-
-# PalCalc Avalonia Edition downloads (packaging/build-local.sh)
-dist/

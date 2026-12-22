@@ -230,7 +230,7 @@ namespace PalCalc.SaveReader
     }
 
     // Xbox Game Pass saves live in the Windows WGS container format and need WinRT.
-    // The plain net9.0 build (what the Avalonia app references) doesn't include them.
+    // The plain net9.0 build (what the C# comparison program references) doesn't include them.
 #if WINDOWS
     public class XboxSaveGame : ISaveGame
     {

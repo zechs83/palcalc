@@ -1,6 +1,5 @@
 //! Runs the window without a screen: the software renderer draws into memory, time only
-//! moves when told to, and input is sent as events. For screenshots and tests. (From the
-//! Slint trial, `rust/prototypes/slint-trial`.)
+//! moves when told to, and input is sent as events. For screenshots and tests.
 
 use std::cell::Cell;
 use std::path::Path;

@@ -5,7 +5,7 @@
 //! defaults), the Next button, and every choice coming back after Reload and after a
 //! restart (from `data/settings.json`, written half a second after the last change).
 //!
-//! The words and rules are checked against the C# app by palcalc-app's
+//! The words and rules are locked by palcalc-app's
 //! `tests/filters_parity.rs`; this checks that the window shows them and that clicks reach
 //! them. The world is the made-up one from palcalc-savegame's tests with the most
 //! players, then the most Pals, then the first path, so Linux and Windows load the same

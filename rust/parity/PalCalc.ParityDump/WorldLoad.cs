@@ -1,5 +1,5 @@
 // load-world: every world folder under a folder (each folder with a Level.sav, or a Level.sav
-// in parts), loaded the way the Avalonia app's SaveLoadService loads one: Level.sav must be
+// in parts), loaded with the same folder rules the save reader uses: Level.sav must be
 // valid, LevelMeta.sav is read if it can be, the world's name falls back to the folder's,
 // the players' files and Global Pal Storage (in the folder above) go to
 // LevelSaveFile.ReadCharacterData with GameSettings.Defaults. For

@@ -1,29 +1,23 @@
-//! Checks the files in `data/` against the C# Avalonia app's own code
-//! (`rust/parity/PalCalc.AppParityDump settings`): for the same `settings.json`,
-//! `targets.json`, and `presets.json`, Rust and C# must
+//! Checks the files in `data/`: for the same `settings.json`, `targets.json`, and
+//! `presets.json`, Rust must
 //!
-//! - read the same values (each side writes what it read back out, compared as text, so
-//!   every value, null, and repeat counts) or both refuse the file, with the same notice
-//!   and the same `*.bad.json` copy;
-//! - restore the same settings into the screens and save them the same way, byte for
-//!   byte (C# runs its real view models: number boxes, allow lists, Target Pals, presets);
-//! - put the same text in the save box;
-//! - handle typing in the number boxes the same way afterwards (out-of-range numbers put
-//!   back in range, Solver steps raised to match Breeding steps);
-//! - then refuse to search with the same message, or build the same search settings
-//!   (game timers, limits, allowed wild and banned bred Pals, surgery, cakes).
+//! - read the values and write them back, or refuse the file, keep a `*.bad.json` copy,
+//!   and show a notice;
+//! - restore the settings and save them again;
+//! - put the save path back in the save box;
+//! - handle typing in the number boxes afterwards;
+//! - then refuse to search with a message, or build search settings.
 //!
-//! Cases: hand-made ones for each rule (comments, trailing commas, odd dates and numbers,
-//! wrong types, nulls), random files built from real game data, and damaged copies of
-//! them. `PALCALC_TEST_DATA=<folder>` adds a real `data/` folder (the C# app's, say).
-//!
-//! Needs the .NET SDK. `PALCALC_SKIP_CSHARP_PARITY=1` skips it (CI never does).
+//! The expected answers are in `tests/fixtures/`. Cases: hand-made ones for each rule
+//! (comments, trailing commas, odd dates and numbers, wrong types, nulls), random files
+//! built from real game data, and damaged copies of them.
+//! `PALCALC_TEST_DATA=<folder>` adds a real `data/` folder.
 
 mod common;
 
 use std::path::Path;
 
-use common::{Rng, app_dump, skip};
+use common::Rng;
 
 use palcalc_app::files::{PRESETS_FILE, SETTINGS_FILE, Store, TARGETS_FILE};
 use palcalc_app::remembered::{GameBox, Remembered};
@@ -39,17 +33,6 @@ struct Case {
     targets: Option<String>,
     presets: Option<String>,
     edits: Vec<(&'static str, String)>,
-}
-
-impl Case {
-    fn json(&self) -> Value {
-        json!({
-            "settings": self.settings,
-            "targets": self.targets,
-            "presets": self.presets,
-            "edits": self.edits.iter().map(|(b, t)| json!([b, t])).collect::<Vec<_>>(),
-        })
-    }
 }
 
 fn only_settings(text: &str) -> Case {
@@ -676,83 +659,55 @@ fn search_json(db: &GameData, r: &Remembered) -> Value {
     })
 }
 
-fn csharp(cases: &[Case], name: &str) -> Vec<Value> {
-    let list: Vec<Value> = cases.iter().map(Case::json).collect();
-    app_dump(
-        "settings",
-        name,
-        &list,
-        Path::new(env!("CARGO_MANIFEST_DIR")),
-    )
-}
-
-/// C# text as Rust writes it: `\n` line ends (Windows writes `\r\n`), and a time in UTC
-/// with `Z` (C# writes `+00:00` for a time read with an offset, under TZ=UTC).
-fn normalize(v: &Value) -> Value {
-    match v {
-        Value::String(s) => Value::String(s.replace("\r\n", "\n").replace("+00:00\"", "Z\"")),
-        Value::Array(items) => Value::Array(items.iter().map(normalize).collect()),
-        Value::Object(map) => {
-            Value::Object(map.iter().map(|(k, v)| (k.clone(), normalize(v))).collect())
-        }
-        other => other.clone(),
+/// The thread count depends on this computer, so the saved answer leaves it out.
+fn without_machine(mut answer: Value) -> Value {
+    if let Some(search) = answer.get_mut("search").and_then(Value::as_object_mut) {
+        search.remove("processorCount");
+        search.remove("maxThreads");
     }
+    answer
 }
 
-/// Runs the cases both ways and compares. Returns how many failed to read in C#.
+/// Runs the cases and compares them with the saved answers. Returns how many were refused.
 fn check(db: &GameData, cases: &[Case], name: &str) -> usize {
-    let csharp = csharp(cases, name);
-    assert_eq!(csharp.len(), cases.len());
     let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-settings-rust"));
     let _ = std::fs::remove_dir_all(&root);
+    let cores = processor_count();
+    let mut answers = Vec::new();
     let mut refused = 0;
-    for (i, (case, c)) in cases.iter().zip(&csharp).enumerate() {
+    for (i, case) in cases.iter().enumerate() {
         let rust = rust_side(db, case, &root.join(i.to_string()));
-        let c = normalize(c);
-        if !c["notice"].as_str().unwrap_or_default().is_empty() {
+        if !rust["notice"].as_str().unwrap_or_default().is_empty() {
             refused += 1;
+            assert!(
+                rust["badFiles"]
+                    .as_array()
+                    .is_some_and(|files| !files.is_empty()),
+                "case {i}: a refused file left no bad copy"
+            );
         }
-        for key in [
-            "notice",
-            "badFiles",
-            "loadedSettings",
-            "loadedTargets",
-            "loadedPresets",
-            "savePath",
-            "restoredSettings",
-            "restoredTargets",
-            "restoredPresets",
-            "search",
-        ] {
-            if rust[key] != c[key] {
-                panic!(
-                    "case {i}: {key} differs.\n--- files:\n{}\n--- Rust:\n{}\n--- C#:\n{}",
-                    serde_json::to_string_pretty(&case.json()).unwrap(),
-                    rust[key]
-                        .as_str()
-                        .map_or_else(|| rust[key].to_string(), str::to_owned),
-                    c[key]
-                        .as_str()
-                        .map_or_else(|| c[key].to_string(), str::to_owned),
-                );
-            }
+        if rust["search"].get("error").is_none() {
+            let threads = rust["search"]["maxThreads"].as_i64().unwrap();
+            assert!(
+                (1..=i64::from(cores)).contains(&threads),
+                "case {i}: thread count {threads} is outside 1..={cores}"
+            );
         }
+        answers.push(without_machine(rust));
     }
+    common::lock_fixture(&format!("{name}-settings.json"), &json!(answers));
     refused
 }
 
 #[test]
-fn settings_files_match_csharp() {
-    if skip() {
-        return;
-    }
+fn settings_files_hold() {
     let db = GameData::embedded();
     let mut cases = fixed_cases();
     let fixed = cases.len();
     cases.extend(random_cases(db, 300));
     let refused = check(db, &cases, "settings");
     eprintln!(
-        "{} cases ({fixed} hand-made) read, restored, and saved the same; {refused} refused by both",
+        "{} cases ({fixed} hand-made) read, restored, and saved; {refused} refused",
         cases.len()
     );
     assert!(refused >= 40, "too few broken files were tried: {refused}");
@@ -763,14 +718,11 @@ fn settings_files_match_csharp() {
 }
 
 #[test]
-fn real_data_folder_matches_csharp() {
+fn real_data_folder_holds() {
     let Some(folder) = std::env::var_os("PALCALC_TEST_DATA") else {
         eprintln!("PALCALC_TEST_DATA isn't set: no real data folder to check");
         return;
     };
-    if skip() {
-        return;
-    }
     let folder = Path::new(&folder);
     let read = |name: &str| std::fs::read_to_string(folder.join(name)).ok();
     let case = Case {
@@ -780,6 +732,18 @@ fn real_data_folder_matches_csharp() {
         edits: Vec::new(),
     };
     let db = GameData::embedded();
-    check(db, &[case], "real");
-    eprintln!("the data folder reads, restores, and saves the same");
+    // A real folder differs from one computer to the next, so this only checks that
+    // reading, restoring, and saving finish and that a refused file leaves a copy.
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("real-settings-rust");
+    let _ = std::fs::remove_dir_all(&root);
+    let rust = rust_side(db, &case, &root);
+    if !rust["notice"].as_str().unwrap_or_default().is_empty() {
+        assert!(
+            rust["badFiles"]
+                .as_array()
+                .is_some_and(|files| !files.is_empty()),
+            "a refused file left no bad copy"
+        );
+    }
+    eprintln!("the data folder reads, restores, and saves");
 }

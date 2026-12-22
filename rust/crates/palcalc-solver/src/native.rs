@@ -2,16 +2,15 @@
 //! as the save reader gives them, and results that name Pals, passives, and attacks the way
 //! `palcalc-data` does.
 //!
-//! [`SolverData`] builds the solver's game data exactly as the C# bridge does
-//! (`rust/bridge/PalCalc.Solver.Rust/RustGameData.cs`), in the same order, so a search gives
-//! the same answer whichever way it is started. [`SolverData::request`] turns a target,
-//! settings, and Pals into the same [`SolveRequest`] C# writes (`SolveRequestWriter.cs`).
-//! `tests/native_parity.rs` checks both against C#.
+//! [`SolverData`] builds the solver's game data from `palcalc-data`, in the same order
+//! the C# solver uses, so a search gives the same answer. [`SolverData::request`] turns a
+//! target, settings, and Pals into a [`SolveRequest`]. `tests/native_parity.rs` checks
+//! the best path against the C# solver.
 //!
-//! [`solve`] gives each Pal of the paths once, as a [`Step`] with the numbers the C# app
-//! works out for it once the bridge has rebuilt it (times, eggs, gold, passives, IVs),
-//! and bred parents in C#'s order. `palcalc-app` writes the path text from them;
-//! its `tests/path_text_parity.rs` checks every number against C#.
+//! [`solve`] gives each Pal of the paths once, as a [`Step`] with the numbers the C#
+//! solver works out for it (times, eggs, gold, passives, IVs), and bred parents in C#'s
+//! order. `palcalc-app` writes the path text from them; its `tests/path_text_parity.rs`
+//! checks every number against C#.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -162,8 +161,7 @@ pub struct Solution {
     pub is_canceled: bool,
 }
 
-/// One Pal of a breeding path, with the numbers the C# app shows for it (its
-/// `IPalReference` once the bridge has rebuilt it).
+/// One Pal of a breeding path, with the numbers the C# solver works out for it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Step {
     pub pal: PalIdx,
@@ -292,8 +290,7 @@ impl Host for Quiet {
 }
 
 impl SolverData {
-    /// Builds the solver's game data from `palcalc-data`, like the C# bridge's
-    /// `RustGameData.Load`.
+    /// Builds the solver's game data from `palcalc-data`, in the C# solver's order.
     pub fn new(db: &data::GameData) -> Result<Self, String> {
         // C#: Pals by InternalIndex, then InternalName (ordinal); OrderBy is stable.
         let mut pals: Vec<PalIdx> = (0..db.pals.len()).map(idx::<PalIdx>).collect();
@@ -563,9 +560,8 @@ impl SolverData {
         })
     }
 
-    /// [`SolverData::solve`], plus the same answer as the C# bridge gets it, so tests can
-    /// rebuild it in C# and compare. The last list gives, for each step, its place in the
-    /// response's `nodes`.
+    /// [`SolverData::solve`], plus the JSON node table the search produced. The last list
+    /// gives, for each step, its place in the response's `nodes`.
     pub fn solve_with_response(
         &self,
         prepared: &Prepared,
@@ -642,7 +638,7 @@ impl SolverData {
         )
     }
 
-    /// One Pal of a path as the C# bridge rebuilds it (`RustResultReader`).
+    /// One Pal of a path, with the numbers the C# solver works out for it.
     fn step(
         &self,
         search: &Search,

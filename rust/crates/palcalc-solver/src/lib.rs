@@ -1,19 +1,19 @@
-//! Rust port of the PalCalc breeding solver, loaded by PalCalc Avalonia Edition.
+//! Rust port of the PalCalc breeding solver.
 //!
 //! The original solver (C#, `PalCalc.Solver`) is by Tyler Camp, MIT License.
-//! Game data is loaded once and kept under a handle, and `pcs_solve` runs a search with
-//! live progress and Pause/Cancel. The whole breeding search is ported (on every core,
-//! with required attacks, Special Cakes, Gender Reversers, and surgery).
-//! `rust/bridge/PROTOCOL.md` describes the JSON formats. Rust callers skip the JSON and
-//! the handles: [`native`] builds the same game data and requests from `palcalc-data`.
+//! The whole breeding search is ported (on every core, with required attacks, Special
+//! Cakes, Gender Reversers, and surgery). [`native`] builds the game data and requests
+//! from `palcalc-data` and is what Rusty PalCalc calls.
 //!
-//! # How C# talks to this library
+//! The `pcs_*` functions are the older C entry points. Game data is loaded once and kept
+//! under a handle, and `pcs_solve` runs a search with live progress and Pause/Cancel.
+//! Tests in this file still call them.
 //! - Every function is `extern "C"` and named `pcs_*` (PalCalc solver).
-//! - Text goes in as a NUL-terminated UTF-8 string that C# owns.
+//! - Text goes in as a NUL-terminated UTF-8 string the caller owns.
 //! - Text comes back as a NUL-terminated UTF-8 string this library owns.
-//!   C# must hand it back to [`pcs_free_string`] once it has copied it.
+//!   The caller must hand it back to [`pcs_free_string`] once it has copied it.
 //! - Calls that can fail return a JSON envelope, `{"ok":true,"value":...}` or
-//!   `{"ok":false,"error":"..."}`, so a bad request never crashes the app.
+//!   `{"ok":false,"error":"..."}`, so a bad request never crashes the caller.
 //!   A Rust panic is caught at the boundary and reported the same way.
 
 pub mod attacks;
@@ -99,7 +99,7 @@ pub unsafe extern "C" fn pcs_echo_json(input: *const c_char) -> *mut c_char {
     into_c_string(reply.to_json())
 }
 
-/// Reads game data (see PROTOCOL.md) and keeps it for later searches.
+/// Reads game data JSON and keeps it for later searches.
 /// Replies `{"ok":true,"value":{"handle":N}}`. Free the reply with [`pcs_free_string`];
 /// release the data with [`pcs_unload_game_data`] when no longer needed.
 ///
@@ -134,7 +134,7 @@ pub type StatusCallback = unsafe extern "C" fn(user: *mut c_void, status: *const
 /// 0 = keep going, 1 = pause, 2 = cancel.
 pub type ControlCallback = unsafe extern "C" fn(user: *mut c_void) -> i32;
 
-/// Runs one search (request format in PROTOCOL.md) and blocks until it ends.
+/// Runs one search from a JSON request and blocks until it ends.
 /// Replies `{"ok":true,"value":{"results":[...],"isCanceled":false}}` or an error.
 /// Free the reply with [`pcs_free_string`].
 ///

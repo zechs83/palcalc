@@ -4,9 +4,10 @@
 		<OutputType>Library</OutputType>
 		<!--
 		  Two targets on purpose. PalCalc.UI is net9.0-windows and still needs the
-		  Xbox/WinRT code. PalCalc.UI.Avalonia is a plain net11.0 app, and a non-Windows
-		  TFM can't reference net9.0-windows, so we also build a plain net9.0 asset.
-		  Linux doesn't have the Windows targeting pack, so it only builds net9.0.
+		  Xbox/WinRT code. The C# comparison program is a plain net11.0 app, and a
+		  non-Windows TFM can't reference net9.0-windows, so we also build a plain
+		  net9.0 asset. Linux doesn't have the Windows targeting pack, so it only
+		  builds net9.0.
 		-->
 		<TargetFrameworks>net9.0;net9.0-windows10.0.17763.0</TargetFrameworks>
 		<TargetFrameworks Condition="'$(OS)' != 'Windows_NT'">net9.0</TargetFrameworks>
@@ -19,9 +20,9 @@
 		<DisableFody Condition="'$(Configuration)' != 'Release'">true</DisableFody>
 		<!--
 		  Costura's libooz.dll loader only runs on Windows, and only the WPF app (the
-		  net9.0-windows asset) uses it. The plain net9.0 asset is what PalCalc.UI.Avalonia
-		  loads on Linux and Windows; it finds libooz itself (see LibOoz.cs), so it skips
-		  Costura. Weaving it in crashes a Linux Release build at startup.
+		  net9.0-windows asset) uses it. The plain net9.0 asset is what the C# comparison
+		  program loads on Linux and Windows; it finds libooz itself (see LibOoz.cs), so
+		  it skips Costura. Weaving it in crashes a Linux Release build at startup.
 		-->
 		<DisableFody Condition="'$(TargetFramework)' == 'net9.0'">true</DisableFody>
 		<Configurations>Debug;Release;Release_NoBundle</Configurations>
@@ -91,9 +92,9 @@
 	-->
 	<!--
 	  win-x64 libooz.dll built by packaging/build-libooz.sh (see its libooz.source.txt): all
-	  static, so it needs no VC++ redistributable. Only the plain net9.0 asset (the Avalonia
-	  app) gets it; the WPF app keeps costura-win-x64/libooz.dll above. LibOoz.cs looks in
-	  runtimes/win-x64/native first.
+	  static, so it needs no VC++ redistributable. Only the plain net9.0 asset (the C#
+	  comparison program) gets it; the WPF app keeps costura-win-x64/libooz.dll above.
+	  LibOoz.cs looks in runtimes/win-x64/native first.
 	-->
 	<ItemGroup Condition="'$(TargetFramework)' == 'net9.0'">
 		<Content Include="runtimes\win-x64\native\libooz.dll">

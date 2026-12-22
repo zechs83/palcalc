@@ -1,15 +1,11 @@
-//! Checks the Filters rules and the owner names against the C# Avalonia app's own code
-//! (`rust/parity/PalCalc.AppParityDump sources`). For each world and each set of Filters
-//! choices, Rust and C# must let the same Pals through, show the same counts beside each
-//! container box, match the same Pals by guild and player, and name the same owner for
-//! every Pal.
+//! Checks the Filters rules and the owner names. For each world and each set of Filters
+//! choices, the test records which Pals get through, the counts beside each container
+//! box, which Pals match by guild and player, and the owner name of every Pal.
 //!
 //! Worlds: random made-up ones (players, guilds, bases with cages, containers, and Pals
 //! pointing at them, with IDs in mixed case, blank, or unknown), the made-up world
-//! folders from palcalc-savegame's tests (loaded by both apps), no world at all, and,
-//! with `PALCALC_TEST_SAVES=<folder>`, the first few real worlds there.
-//!
-//! Needs the .NET SDK. `PALCALC_SKIP_CSHARP_PARITY=1` skips it (CI never does).
+//! folders from palcalc-savegame's tests, no world at all, and, with
+//! `PALCALC_TEST_SAVES=<folder>`, the first few real worlds there.
 
 mod common;
 
@@ -18,8 +14,8 @@ mod savegame_common;
 
 use std::path::{Path, PathBuf};
 
+use common::Rng;
 use common::random_world::{TYPES, id, random_world, world_json};
-use common::{Rng, app_dump, skip};
 use palcalc_app::sources::{
     SourceFilter, count_expedition, count_in, format_owner, included_pals, matches_guild_or_player,
 };
@@ -72,16 +68,6 @@ fn random_filters(rng: &mut Rng, w: Option<&WorldContents>) -> Vec<SourceFilter>
     out
 }
 
-fn filter_json(f: &SourceFilter) -> Value {
-    json!({
-        "all": f.include_all_players,
-        "players": f.selected_player_ids,
-        "guilds": f.fully_selected_guild_ids,
-        "boxes": [f.palbox, f.party, f.base, f.cages, f.dimensional_storage,
-                  f.global_storage, f.custom, f.expedition],
-    })
-}
-
 fn rust_side(w: Option<&WorldContents>, filters: &[SourceFilter]) -> Value {
     let pals: &[PalInstance] = w.map_or(&[], |w| &w.pals);
     json!({
@@ -123,57 +109,37 @@ fn world_folders(root: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// Runs the cases both ways and compares; returns (worlds, filters) checked.
-fn check(name: &str, worlds: Vec<(Value, Option<WorldContents>)>, rng: &mut Rng) -> (usize, usize) {
-    let mut cases = Vec::new();
-    let mut filters = Vec::new();
-    for (source, world) in &worlds {
-        let f = random_filters(rng, world.as_ref());
-        let mut case = source.clone();
-        case["filters"] = json!(f.iter().map(filter_json).collect::<Vec<_>>());
-        cases.push(case);
-        filters.push(f);
-    }
-    let cwd = std::env::current_dir().unwrap();
-    let csharp = app_dump("sources", name, &cases, &cwd);
+/// Runs the cases and, for made-up worlds, compares them with the saved answers.
+/// Returns (worlds, filters) checked.
+fn check(
+    name: &str,
+    worlds: Vec<(Value, Option<WorldContents>)>,
+    rng: &mut Rng,
+    save: bool,
+) -> (usize, usize) {
+    let mut answers = Vec::new();
     let mut checked = (0, 0);
-    for (i, (((source, world), f), c)) in worlds.iter().zip(&filters).zip(&csharp).enumerate() {
-        if c.get("error").is_some() {
-            assert!(
-                world.is_none(),
-                "{name} {i}: C# couldn't load {source} but Rust could"
-            );
-            continue;
-        }
-        let world = world.as_ref();
-        if source.get("folder").is_some() {
-            assert!(
-                world.is_some(),
-                "{name} {i}: Rust couldn't load {source} but C# could"
-            );
-        }
-        let rust = rust_side(world, f);
-        assert_eq!(rust["owners"], c["owners"], "{name} {i}: owners differ");
-        for (j, (r, c)) in rust["filters"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .zip(c["filters"].as_array().unwrap())
-            .enumerate()
-        {
-            assert_eq!(r, c, "{name} {i}: filter {} differs", filter_json(&f[j]));
-        }
+    for (i, (_source, world)) in worlds.iter().enumerate() {
+        let filters = random_filters(rng, world.as_ref());
+        let rust = rust_side(world.as_ref(), &filters);
+        let pals = world.as_ref().map_or(0, |w| w.pals.len());
+        assert_eq!(
+            rust["owners"].as_array().unwrap().len(),
+            pals,
+            "{name} {i}: one owner name per Pal"
+        );
+        answers.push(rust);
         checked.0 += 1;
-        checked.1 += f.len();
+        checked.1 += filters.len();
+    }
+    if save {
+        common::lock_fixture(&format!("{name}-sources.json"), &json!(answers));
     }
     checked
 }
 
 #[test]
-fn filters_and_owners_match_csharp() {
-    if skip() {
-        return;
-    }
+fn filters_and_owners_hold() {
     let db = GameData::embedded();
     let mut rng = Rng(0x4B50CE);
     let mut worlds: Vec<(Value, Option<WorldContents>)> = vec![(json!({}), None)];
@@ -181,7 +147,7 @@ fn filters_and_owners_match_csharp() {
         let w = random_world(&mut rng);
         worlds.push((json!({ "world": world_json(&w) }), Some(w)));
     }
-    // The made-up world folders, loaded by both apps.
+    // The made-up world folders.
     let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("sources-worlds");
     let _ = std::fs::remove_dir_all(&root);
     for (path, bytes) in savegame_common::worlds::files() {
@@ -193,20 +159,17 @@ fn filters_and_owners_match_csharp() {
         let w = load(&folder, db);
         worlds.push((json!({ "folder": folder }), w));
     }
-    let (w, f) = check("made-up", worlds, &mut rng);
-    eprintln!("{w} worlds × {f} Filters choices: same Pals, counts, and owners");
+    let (w, f) = check("made-up", worlds, &mut rng, true);
+    eprintln!("{w} worlds × {f} Filters choices: Pals, counts, and owners");
     assert!(w > 300);
 }
 
 #[test]
-fn real_worlds_match_csharp() {
+fn real_worlds_hold() {
     let Some(folder) = std::env::var_os("PALCALC_TEST_SAVES") else {
         eprintln!("PALCALC_TEST_SAVES isn't set: no real worlds to check");
         return;
     };
-    if skip() {
-        return;
-    }
     let db = GameData::embedded();
     let mut rng = Rng(0x4B5EA1);
     // A few worlds keep the run short.
@@ -218,6 +181,6 @@ fn real_worlds_match_csharp() {
             (json!({ "folder": f }), w)
         })
         .collect();
-    let (w, f) = check("real", worlds, &mut rng);
-    eprintln!("{w} real worlds × {f} Filters choices: same Pals, counts, and owners");
+    let (w, f) = check("real", worlds, &mut rng, false);
+    eprintln!("{w} real worlds × {f} Filters choices: Pals, counts, and owners");
 }

@@ -8,7 +8,7 @@
 # the kept copy at https://github.com/zechs83/ooz, so the shipped libraries always match
 # the source the license notices point to. It never picks up newer upstream code by
 # itself: to move to a newer libooz, sync zechs83/ooz with zao/ooz, run this with the new
-# commit, and update the commit in PalCalc.UI.Avalonia/Licenses/THIRD-PARTY-NOTICES.txt.
+# commit, and update the commit in rust/crates/rusty-palcalc/Licenses/THIRD-PARTY-NOTICES.txt.
 #
 # A Linux library only runs on systems whose glibc is at least as new as the one it was
 # built on, so build the .so on an old distro: .github/workflows/build-libooz.yml uses an
@@ -114,7 +114,7 @@ cross-compiled with MinGW-w64 GCC $mingw_version:
 x86_64-w64-mingw32-g++ $windows_flags $defines
 The DLL exports Ooz_Decompress and links libstdc++, libgcc, and winpthread in, so it loads
 only DLLs that are part of Windows: no Visual C++ Redistributable needed.
-PalCalc Avalonia Edition's Windows download uses this file. The WPF app keeps using
+The C# save reader uses this file on Windows. The WPF app keeps using
 ../../../costura-win-x64/libooz.dll, the original PalCalc's own build.
 EOF
     echo "Installed $windows/libooz.dll"

@@ -1,8 +1,6 @@
-//! The JSON shapes C# and Rust exchange for one search, also used as the search's input
-//! when Rust calls the solver directly (`native.rs` builds a [`SolveRequest`]).
-//! `rust/bridge/PROTOCOL.md` describes them for humans; the C# side is `PalCalc.Solver.Rust/SolveRequestWriter.cs`
-//! and `RustResultReader.cs`. Unknown fields are rejected so the two sides can't drift
-//! apart silently.
+//! The JSON shapes for one search, also used as the search's input when Rust calls the
+//! solver directly (`native.rs` builds a [`SolveRequest`]). Unknown fields are rejected
+//! so a request can't drift from these shapes silently.
 
 use serde::{Deserialize, Serialize};
 

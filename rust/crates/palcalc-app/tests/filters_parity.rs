@@ -1,17 +1,14 @@
-//! Checks what the Filters screen shows ([`palcalc_app::filters`]) against the C# Avalonia
-//! app's `FiltersViewModel` and Next button (through `rust/parity/PalCalc.AppParityDump
-//! filters`). Each case loads a world, then clicks guilds, players, containers, and Pals,
-//! types in the searches and the "Max wild pals" box, presses Select all / Clear / Reset
-//! to defaults, loads other worlds, and puts back remembered checks; after every step
-//! both sides must show the same guild tree, counts, summary lines, checklist lines,
-//! allowed Pals, source Pals, Next button, and remembered checks.
+//! Checks what the Filters screen shows ([`palcalc_app::filters`]). Each case loads a
+//! world, then clicks guilds, players, containers, and Pals, types in the searches and
+//! the "Max wild pals" box, presses Select all / Clear / Reset to defaults, loads other
+//! worlds, and puts back remembered checks. After every step the guild tree, counts,
+//! summary lines, checklist lines, allowed Pals, source Pals, Next button, and
+//! remembered checks are compared with the saved answers.
 //!
 //! Worlds: random made-up ones (two per case, so loading the other one and coming back
 //! tests the checks remembered per world), the made-up world folders from
 //! palcalc-savegame's tests, and with `PALCALC_TEST_SAVES=<folder>` the first few real
 //! worlds.
-//!
-//! Needs the .NET SDK. `PALCALC_SKIP_CSHARP_PARITY=1` skips it (CI never does).
 
 mod common;
 
@@ -21,8 +18,8 @@ mod savegame_common;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use common::Rng;
 use common::random_world::{random_world, world_json};
-use common::{Rng, app_dump, skip};
 use palcalc_app::files::WorldPlayerSelection;
 use palcalc_app::filters::*;
 use palcalc_app::load_save::summary as load_summary;
@@ -303,19 +300,20 @@ fn random_step(rng: &mut Rng, worlds: &[String]) -> Value {
 }
 
 /// `made[i]`: case `i`'s made-up worlds (empty for a case that loads folders).
-fn compare(name: &str, cases: &[Value], made: &[BTreeMap<String, WorldContents>]) -> usize {
+fn compare(
+    name: &str,
+    cases: &[Value],
+    made: &[BTreeMap<String, WorldContents>],
+    save: bool,
+) -> usize {
     let db = GameData::embedded();
     let home = home_folder();
-    let csharp = app_dump(
-        "filters",
-        name,
-        cases,
-        Path::new(env!("CARGO_MANIFEST_DIR")),
-    );
+    let mut answers = Vec::new();
     let mut states = 0;
-    for (i, (c, cs)) in cases.iter().zip(&csharp).enumerate() {
-        if c.get("options").is_some() {
-            for (name, wild) in [("wild", true), ("bred", false)] {
+    for (i, case) in cases.iter().enumerate() {
+        if case.get("options").is_some() {
+            let mut lists = serde_json::Map::new();
+            for (list_name, wild) in [("wild", true), ("bred", false)] {
                 let list = if wild {
                     &Remembered::new(db).filters.wild_pals
                 } else {
@@ -325,28 +323,17 @@ fn compare(name: &str, cases: &[Value], made: &[BTreeMap<String, WorldContents>]
                     .iter()
                     .map(|o| json!([o.display, o.detail]))
                     .collect();
-                assert_eq!(json!(rust), cs[name], "{name} checklist entries");
+                lists.insert(list_name.to_owned(), json!(rust));
             }
+            answers.push(Value::Object(lists));
             continue;
         }
-        let rust = run_rust(c, &made[i], db, &home);
-        let (r, cs) = (
-            rust["states"].as_array().unwrap(),
-            cs["states"].as_array().unwrap(),
-        );
-        assert_eq!(r.len(), cs.len());
-        for (k, (a, b)) in r.iter().zip(cs).enumerate() {
-            let what = if k == 0 {
-                "after loading".to_owned()
-            } else {
-                format!("after step {} ({})", k - 1, c["steps"][k - 1])
-            };
-            for key in b.as_object().unwrap().keys() {
-                assert_eq!(a[key], b[key], "case {i} ({}): {key} {what}", c["world"]);
-            }
-            assert_eq!(a, b, "case {i}: {what}");
-            states += 1;
-        }
+        let rust = run_rust(case, &made[i], db, &home);
+        states += rust["states"].as_array().unwrap().len();
+        answers.push(common::stable_value(&rust));
+    }
+    if save {
+        common::lock_fixture(&format!("{name}-filters.json"), &json!(answers));
     }
     states
 }
@@ -371,10 +358,7 @@ fn world_folders(root: &Path) -> Vec<PathBuf> {
 }
 
 #[test]
-fn filters_match_csharp() {
-    if skip() {
-        return;
-    }
+fn filters_hold() {
     let mut rng = Rng(0x5B_F117);
     let mut cases = vec![json!({ "options": true })];
     let mut made_worlds = vec![BTreeMap::new()];
@@ -405,7 +389,7 @@ fn filters_match_csharp() {
             .push(json!({ "world": folders[0], "made": made, "restore": restore, "steps": steps }));
     }
 
-    // The made-up world folders, loaded by both apps.
+    // The made-up world folders.
     let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("filters-worlds");
     let _ = std::fs::remove_dir_all(&root);
     for (path, bytes) in savegame_common::worlds::files() {
@@ -423,24 +407,18 @@ fn filters_match_csharp() {
         made_worlds.push(BTreeMap::new());
     }
 
-    let states = compare("made-up", &cases, &made_worlds);
-    eprintln!(
-        "{} cases, {states} screen states shown the same",
-        cases.len()
-    );
+    let states = compare("made-up", &cases, &made_worlds, true);
+    eprintln!("{} cases, {states} screen states", cases.len());
     assert!(states > 1000);
     let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
-fn real_worlds_match_csharp() {
+fn real_worlds_hold() {
     let Some(folder) = std::env::var_os("PALCALC_TEST_SAVES") else {
         eprintln!("PALCALC_TEST_SAVES isn't set: no real worlds to check");
         return;
     };
-    if skip() {
-        return;
-    }
     let mut rng = Rng(0x5B_F118);
     let folders: Vec<String> = world_folders(Path::new(&folder))
         .into_iter()
@@ -455,9 +433,6 @@ fn real_worlds_match_csharp() {
         })
         .collect();
     let made = vec![BTreeMap::new(); cases.len()];
-    let states = compare("real", &cases, &made);
-    eprintln!(
-        "{} real worlds, {states} screen states shown the same",
-        cases.len()
-    );
+    let states = compare("real", &cases, &made, false);
+    eprintln!("{} real worlds, {states} screen states", cases.len());
 }
