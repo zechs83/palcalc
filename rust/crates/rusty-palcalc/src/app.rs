@@ -316,6 +316,11 @@ impl App {
     pub fn new(options: Options) -> Result<App, slint::PlatformError> {
         let db = GameData::embedded();
         let ui = MainWindow::new()?;
+        // Wayland and X11 match the title-bar icon from a desktop file named after
+        // this id. It has to be set before the window is shown.
+        if let Err(e) = slint::set_xdg_app_id(APP_ID) {
+            log::warn!("Could not set the window app id: {e}");
+        }
         ui.set_app_icon(app_icon());
         let mut store = Store::new(&options.data_folder);
         let mut remembered = Remembered::new(db);
@@ -469,6 +474,9 @@ impl App {
     }
 }
 
+/// Matches `rusty-palcalc.desktop`, which KDE uses for the title-bar icon on Wayland.
+pub const APP_ID: &str = "rusty-palcalc";
+
 /// The window icon: the rusty calculator the user chose for Rusty PalCalc.
 fn app_icon() -> slint::Image {
     let bytes = include_bytes!("../assets/icon.png");
@@ -482,6 +490,66 @@ fn app_icon() -> slint::Image {
             ))
         })
         .unwrap_or_default()
+}
+
+/// Puts the rusty calculator where the desktop looks up a Wayland window's title-bar
+/// icon. Wayland ignores the window icon itself, and KDE matches the window's app id
+/// to `rusty-palcalc.desktop`. The files go in the user's local share, because that is
+/// the folder the desktop reads. Settings still stay in the app's own `data/` folder.
+/// A failed write is logged; the window still opens.
+pub fn install_desktop_icon(home: &str) {
+    #[cfg(target_os = "linux")]
+    {
+        if let Err(e) = write_desktop_icon(home) {
+            log::warn!("Could not install the window icon for the desktop: {e}");
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = home;
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn write_desktop_icon(home: &str) -> std::io::Result<()> {
+    let data = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| PathBuf::from(home).join(".local/share"));
+    let icon_dir = data.join("icons/hicolor/512x512/apps");
+    let apps = data.join("applications");
+    std::fs::create_dir_all(&icon_dir)?;
+    std::fs::create_dir_all(&apps)?;
+    let icon_path = icon_dir.join("rusty-palcalc.png");
+    let bytes = include_bytes!("../assets/icon.png");
+    if std::fs::read(&icon_path).ok().as_deref() != Some(bytes.as_slice()) {
+        std::fs::write(&icon_path, bytes)?;
+    }
+    let exe = std::env::current_exe()?;
+    let desktop = format!(
+        "[Desktop Entry]\nType=Application\nName=Rusty PalCalc\nComment=Palworld breeding calculator\nExec={}\nIcon={}\nStartupWMClass={APP_ID}\nTerminal=false\nCategories=Utility;\n",
+        desktop_quote(&exe),
+        desktop_quote(&icon_path),
+    );
+    let desktop_path = apps.join("rusty-palcalc.desktop");
+    if std::fs::read_to_string(&desktop_path).ok().as_deref() != Some(desktop.as_str()) {
+        std::fs::write(&desktop_path, desktop)?;
+    }
+    Ok(())
+}
+
+/// Desktop-entry quoting: spaces and reserved characters stay inside the value.
+#[cfg(target_os = "linux")]
+fn desktop_quote(path: &std::path::Path) -> String {
+    let text = path.to_string_lossy();
+    if text
+        .chars()
+        .any(|c| c.is_whitespace() || matches!(c, '"' | '\\' | '`' | '$'))
+    {
+        format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
+    } else {
+        text.into_owned()
+    }
 }
 
 /// Answers the window's callbacks.

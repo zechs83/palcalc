@@ -124,7 +124,7 @@ pub fn settings_help(cores: i32) -> String {
          Solver steps is how many search passes to run (1 to {MAX_SOLVER_ITERATIONS}); keep it at least as high as breeding steps. \
          Threads 0 uses every core on this computer ({cores}). \
          Irrelevant passives are extras the target didn't ask for (0 to 4). \
-         Days drops any path slower than that. Higher steps or more wild pals make the search much slower."
+         A blank Max days box keeps every path; a number drops any path slower than that. Higher steps or more wild pals make the search much slower."
     )
 }
 

@@ -678,7 +678,10 @@ mod tests {
         reset_all_settings(db, &mut remembered);
         assert!(!remembered.start_on_dashboard);
         assert_eq!(remembered.game, GameSettingsBoxes::default());
-        assert_eq!(remembered.solver.max_wild_pals, "0");
+        assert_eq!(remembered.solver.max_wild_pals, "1");
+        assert_eq!(remembered.solver.max_breeding_steps, "10");
+        assert_eq!(remembered.solver.max_effort_days, "");
+        assert_eq!(remembered.solver.max_input_irrelevant_passives, "3");
         assert_eq!(remembered.targets.len(), 1);
         assert_eq!(remembered.targets[0].id, "keep");
     }

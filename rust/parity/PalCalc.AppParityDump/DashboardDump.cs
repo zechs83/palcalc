@@ -44,6 +44,7 @@ static class DashboardDump
                 window.LoadSave.SavePath = world.GetString()!;
                 if (window.LoadSave.LoadCommand.CanExecute(null))
                     window.LoadSave.LoadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+                OriginalDefaults.CheckFreshPlayers(window);
             }
 
             if (c.TryGetProperty("restore", out var restore) && restore.ValueKind == JsonValueKind.Array)
@@ -96,7 +97,9 @@ static class DashboardDump
         var target = new TargetSelectionViewModel(db);
         var settings = new SolverSettingsViewModel();
         var solve = new SolverResultsViewModel(load, target, db, filters: filters, settings: settings);
-        return new MainWindowViewModel(load, target, solve, db, filters);
+        var window = new MainWindowViewModel(load, target, solve, db, filters);
+        OriginalDefaults.ApplySolver(window);
+        return window;
     }
 
     static void Apply(MainWindowViewModel window, JsonElement step)
@@ -153,6 +156,8 @@ static class DashboardDump
                 }
             case "reset":
                 window.ResetSettingsToDefaults();
+                OriginalDefaults.ApplySolver(window);
+                OriginalDefaults.CheckFreshPlayers(window);
                 break;
             case "startHere":
                 window.LoadSave.StartOnDashboard = step.GetProperty("on").GetBoolean();
