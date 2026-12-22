@@ -140,12 +140,16 @@ jobs:
         with:
           name: download-windows
 
+      # Unpacked the way a Windows user would (Git Bash on the runner has no unzip).
+      - name: Unpack
+        shell: pwsh
+        run: Expand-Archive -Path "rusty-palcalc-$env:VERSION-windows-x86_64.zip" -DestinationPath .
+
       # bash waits for the program even though it's a windowed one (PowerShell wouldn't),
       # and the output reaches the log through the pipe.
       - name: Self-check
         shell: bash
         run: |
-          unzip -q "rusty-palcalc-$VERSION-windows-x86_64.zip"
           "rusty-palcalc-$VERSION/rusty-palcalc.exe" --self-check | tee check.txt
           grep -q "^OK   solver" check.txt
 
