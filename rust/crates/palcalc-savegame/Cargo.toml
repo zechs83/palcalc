@@ -12,6 +12,8 @@ publish.workspace = true
 palcalc-data = { path = "../palcalc-data" }
 palcalc-gvas = { path = "../palcalc-gvas" }
 palcalc-save = { path = "../palcalc-save" }
+# Saved breeding results keep the Pals they use (palcalc-app's paths.json).
+serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
 flate2 = "1"

@@ -14,10 +14,15 @@
 //! moment and written back in UTC (`Z`); C# writes it in the computer's time zone. The
 //! notice for a file that can't be opened ends with the system's own error text, which
 //! differs between .NET and Rust.
+//!
+//! The store also reads and writes `paths.json` (each card's last breeding paths,
+//! [`crate::saved_paths`]), which C# doesn't have. It uses the same `.bad.json` and
+//! `.tmp` rules.
 
 use std::path::{Path, PathBuf};
 
 use crate::json::{self, JsonError, Value, Writer};
+use crate::saved_paths::{PATHS_FILE, PathsFile};
 
 pub const SETTINGS_FILE: &str = "settings.json";
 pub const TARGETS_FILE: &str = "targets.json";
@@ -904,7 +909,8 @@ impl PassivePresetsFile {
 // ---------------------------------------------------------------------------------------
 // The store
 
-/// Reads and writes the three files in one folder (C# `PortableSettingsStore`).
+/// Reads and writes the data files in one folder (C# `PortableSettingsStore`, plus
+/// `paths.json`).
 #[derive(Debug)]
 pub struct Store {
     folder: PathBuf,
@@ -991,37 +997,68 @@ impl Store {
         self.write(PRESETS_FILE, &presets.to_json());
     }
 
+    /// Each card's saved breeding paths. A file that can't be read is kept as
+    /// `paths.bad.json` and the cards start without paths.
+    pub fn load_paths(&mut self) -> PathsFile {
+        let Some(bytes) = self.read_bytes(PATHS_FILE) else {
+            return PathsFile::default();
+        };
+        match PathsFile::from_json(&bytes) {
+            Ok(file) => file,
+            Err(e) => {
+                self.set_aside(PATHS_FILE, &e);
+                PathsFile::default()
+            }
+        }
+    }
+
+    pub fn save_paths(&mut self, paths: &PathsFile) {
+        self.write(PATHS_FILE, &paths.to_json());
+    }
+
     fn read<T>(
         &mut self,
         name: &str,
         from_json: fn(&Value) -> Result<Option<T>, JsonError>,
     ) -> Option<T> {
+        let bytes = self.read_bytes(name)?;
+        match json::parse(&bytes).and_then(|v| from_json(&v)) {
+            Ok(value) => value,
+            Err(e) => {
+                self.set_aside(name, &e.to_string());
+                None
+            }
+        }
+    }
+
+    /// The file's bytes; `None` when it's missing (quietly) or can't be opened (with a
+    /// notice).
+    fn read_bytes(&mut self, name: &str) -> Option<Vec<u8>> {
         let path = self.folder.join(name);
-        let bytes = match std::fs::read(&path) {
-            Ok(bytes) => bytes,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        match std::fs::read(&path) {
+            Ok(bytes) => Some(bytes),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(e) => {
                 log::warn!("Couldn't open {}; using defaults: {e}", path.display());
                 self.read_notice =
                     format!("{name} couldn't be opened, so defaults are in use. {e}");
-                return None;
-            }
-        };
-        match json::parse(&bytes).and_then(|v| from_json(&v)) {
-            Ok(value) => value,
-            Err(e) => {
-                log::warn!("Couldn't parse {}; using defaults: {e}", path.display());
-                let stem = name.trim_end_matches(".json");
-                let bad = self.folder.join(format!("{stem}.bad.json"));
-                if let Err(e) = std::fs::copy(&path, &bad) {
-                    log::warn!("Couldn't keep a copy of {}: {e}", path.display());
-                }
-                self.read_notice = format!(
-                    "{name} couldn't be read, so defaults are in use. The old file was kept as {stem}.bad.json."
-                );
                 None
             }
         }
+    }
+
+    /// Keeps an unreadable file as `<name>.bad.json` and says so.
+    fn set_aside(&mut self, name: &str, error: &str) {
+        let path = self.folder.join(name);
+        log::warn!("Couldn't parse {}; using defaults: {error}", path.display());
+        let stem = name.trim_end_matches(".json");
+        let bad = self.folder.join(format!("{stem}.bad.json"));
+        if let Err(e) = std::fs::copy(&path, &bad) {
+            log::warn!("Couldn't keep a copy of {}: {e}", path.display());
+        }
+        self.read_notice = format!(
+            "{name} couldn't be read, so defaults are in use. The old file was kept as {stem}.bad.json."
+        );
     }
 
     fn write(&mut self, name: &str, text: &str) {

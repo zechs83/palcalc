@@ -15,7 +15,7 @@ The program version is 0.1.0 beta. What it does for players is in the [main READ
 | `crates/palcalc-gvas/` | Reads the GVAS data inside an unpacked save. |
 | `crates/palcalc-savegame/` | Turns save data into Pals, players, and worlds. |
 | `crates/palcalc-solver/` | The breeding solver. |
-| `crates/palcalc-app/` | App logic without screens: path text, settings files, save finding, Filters, Target, Solve, dashboard, tree layout, About, the log, and the self-check. |
+| `crates/palcalc-app/` | App logic without screens: path text, settings files, saved breeding paths, save finding, Filters, Target, Solve, dashboard, tree layout, About, the log, and the self-check. |
 | `crates/rusty-palcalc/` | The program. Slint screens filled from `palcalc-app`. **GPL-3.0-or-later**. |
 | `parity/PalCalc.ParityDump/` | A C# program that writes what the C# engine reads, and the C# solver's best path, as JSON. The Rust tests compare against it. |
 

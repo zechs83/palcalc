@@ -8,13 +8,15 @@
 //!   module. It starts empty every launch. Presets go to `data/presets.json` at once.
 //! - The Solve tab (C# `SolverResultsViewModel`) follows palcalc-app's `solve` module for
 //!   the sentences. The search itself runs here, on a background thread, with Pause and
-//!   Cancel. Paths are not saved. Clearing the Pal on Target stops a running search and
-//!   drops its paths, unless that search belongs to another Target Pal card.
+//!   Cancel. Clearing the Pal on Target stops a running search and drops its paths,
+//!   unless that search belongs to another Target Pal card.
 //! - The Breeding Dashboard (C# `TargetPalListViewModel` and
 //!   `BreedingTreeViewModel`) uses the same Target editor, Filters, and Solve objects.
-//!   Cards go to `data/targets.json` half a second after a change. Which card is
-//!   selected, and each card's last search, stay in memory. After a search the center
-//!   pane draws the selected path as a left-to-right tree.
+//!   Cards go to `data/targets.json` half a second after a change. Each card's last
+//!   search goes to `data/paths.json` when it finishes (palcalc-app's `saved_paths`) and
+//!   comes back when that world is loaded again, until the card is run again. Which card
+//!   is selected stays in memory. After a search the center pane draws the selected path
+//!   as a left-to-right tree.
 //! - Saves are read on a background thread, so the window stays responsive; the result
 //!   comes back to the window's thread.
 //! - Settings are written to `data/settings.json` half a second after the last change, and
@@ -54,6 +56,7 @@ use palcalc_app::remembered::{
     GameBox, GameSettingsBoxes, Remembered, SolverBoxes, SurgeryChoices, is_blank, same_path,
 };
 use palcalc_app::results::{self, ResultRow, format_results_header};
+use palcalc_app::saved_paths::{self, OLDER_SAVE_NOTE, PathsFile, SavedPaths};
 use palcalc_app::saves::{DetectedSave, find_saves, home_folder, load_save, normalize_save_path};
 use palcalc_app::search::{
     check_settings, game_settings_message, grids, processor_count, read_limits, search_settings,
@@ -213,6 +216,10 @@ struct State {
     /// Last finished search for each card, this session only.
     sessions: HashMap<String, CardSession>,
     targets_dirty: bool,
+    /// Each card's last breeding paths, kept in `paths.json` across restarts.
+    paths: PathsFile,
+    /// A picked path row changed `paths`; it's written with the next save.
+    paths_dirty: bool,
     /// Kept so the dashboard can draw the selected path.
     solve_solution: Option<palcalc_solver::native::Solution>,
     /// The Pals that search used, so owned cards can show nickname, place, and IVs.
@@ -343,10 +350,11 @@ impl App {
         ui.set_app_icon(app_icon());
         let mut store = Store::new(&options.data_folder);
         let mut remembered = Remembered::new(db);
-        let (settings, targets, presets) = (
+        let (settings, targets, presets, paths) = (
             store.load_settings(),
             store.load_targets(),
             store.load_presets(),
+            store.load_paths(),
         );
         remembered.restore(db, &settings, &targets, &presets);
         let target_pals = TargetPals::restore(db, &remembered.targets);
@@ -400,6 +408,8 @@ impl App {
                 target_pals,
                 sessions: HashMap::new(),
                 targets_dirty: false,
+                paths,
+                paths_dirty: false,
                 solve_solution: None,
                 solve_pals: Vec::new(),
                 solve_grids: Grids::default(),
@@ -841,8 +851,99 @@ impl Inner {
                 let file = s.remembered.capture_targets(self.db);
                 s.store.save_targets(&file);
             }
+            if s.paths_dirty {
+                Self::save_paths_now(&mut s);
+            }
         }
         self.push();
+    }
+
+    /// Writes `paths.json` now, keeping only cards still in the Target Pals list.
+    fn save_paths_now(s: &mut State) {
+        let ids: Vec<String> = s.target_pals.cards.iter().map(|c| c.id.clone()).collect();
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        s.paths.keep_cards(&ids);
+        s.paths_dirty = false;
+        let State { store, paths, .. } = s;
+        store.save_paths(paths);
+    }
+
+    /// Keeps a card's finished search in `paths.json`, or forgets it when that run left
+    /// no paths (canceled, none found, or an error): a card's paths last until its next run.
+    fn store_card_paths(s: &mut State, card: &str, session: &CardSession) {
+        match (&session.solution, s.world.as_deref()) {
+            (Some(solution), Some(world)) if !session.rows.is_empty() => {
+                let roots: Vec<usize> = session.rows.iter().map(|r| r.root).collect();
+                let (solution, pals) = saved_paths::compact(solution, &session.pals, &roots);
+                let saved = SavedPaths {
+                    world_folder: world.world_folder.to_string_lossy().into_owned(),
+                    save_modified_ms: saved_paths::modified_ms(world.last_modified),
+                    selected: session.selected,
+                    outcome: session.outcome.clone(),
+                    status: session.status.clone(),
+                    elapsed: session.elapsed.clone(),
+                    grids: session.grids.clone(),
+                    solution,
+                    pals,
+                };
+                s.paths.cards.insert(card.to_owned(), saved);
+            }
+            _ => {
+                s.paths.cards.remove(card);
+            }
+        }
+        Self::save_paths_now(s);
+    }
+
+    /// After a world loads: each card's saved paths from that world come back. Paths from
+    /// another world stay in the file for when that world is loaded again. If the save
+    /// changed since the search, the outcome says so.
+    fn restore_saved_sessions(db: &'static GameData, s: &mut State) {
+        let Some(world) = s.world.clone() else {
+            return;
+        };
+        let folder = world.world_folder.to_string_lossy().into_owned();
+        let modified = saved_paths::modified_ms(world.last_modified);
+        let ids: Vec<String> = s.target_pals.cards.iter().map(|c| c.id.clone()).collect();
+        for id in ids {
+            let Some(saved) = s.paths.cards.get(&id) else {
+                continue;
+            };
+            if saved.world_folder != folder {
+                continue;
+            }
+            let ctx = palcalc_app::Context {
+                db,
+                pals: &saved.pals,
+                grids: &saved.grids,
+            };
+            let rows: Vec<ResultRow> = results::rows(&saved.solution, &ctx)
+                .into_iter()
+                .take(MAX_SHOWN_PATHS)
+                .collect();
+            let Some(last) = rows.len().checked_sub(1) else {
+                continue;
+            };
+            let mut outcome = saved.outcome.clone();
+            if saved.save_modified_ms != modified {
+                outcome = format!("{outcome} {OLDER_SAVE_NOTE}");
+            }
+            let session = CardSession {
+                selected: saved.selected.clamp(0, i32::try_from(last).unwrap_or(0)),
+                rows,
+                outcome,
+                outcome_error: false,
+                status: saved.status.clone(),
+                elapsed: saved.elapsed.clone(),
+                solution: Some(saved.solution.clone()),
+                pals: saved.pals.clone(),
+                grids: saved.grids.clone(),
+            };
+            s.sessions.insert(id, session);
+        }
+        if s.target_pals.selected_card().is_some() && !s.solve_running {
+            Self::restore_selected_session(s);
+        }
     }
 
     // --- Loading ---
@@ -889,7 +990,8 @@ impl Inner {
             s.rows.clear();
             s.tree.clear();
             s.summary = Summary::default();
-            // Paths belong to the save that was on screen. Cards stay.
+            // Paths belong to the save that was on screen. Cards stay, and once the save
+            // loads, each card's saved paths from that world come back from paths.json.
             s.sessions.clear();
             Self::drop_tree_inputs(&mut s);
             s.remembered.world_folder = None;
@@ -942,6 +1044,7 @@ impl Inner {
                         recent_entry(&world, DateTime::now_utc()),
                     );
                     s.world = Some(Rc::new(world));
+                    Self::restore_saved_sessions(self.db, &mut s);
                     true
                 }
                 Err(message) => {
@@ -1714,6 +1817,9 @@ impl Inner {
             };
             if let Some(id) = id {
                 s.sessions.remove(&id);
+                if s.paths.cards.remove(&id).is_some() {
+                    Self::save_paths_now(&mut s);
+                }
             }
             if result.load_selected {
                 Self::restore_selected_session(&mut s);
@@ -2565,6 +2671,7 @@ impl Inner {
             let finished = s.target_pals.search_finished();
             if let Some(owner) = finished.owner {
                 let session = Self::visible_session(&s);
+                Self::store_card_paths(&mut s, &owner, &session);
                 s.sessions.insert(owner, session);
             }
             if finished.restore_selected {
@@ -2604,6 +2711,12 @@ impl Inner {
         s.tree_needs_fit = true;
         s.tree_user_adjusted = false;
         Self::remember_visible_session(&mut s);
+        let selected = s.solve_selected;
+        let card = s.target_pals.selected_card().map(|c| c.id.clone());
+        if let Some(saved) = card.and_then(|id| s.paths.cards.get_mut(&id)) {
+            saved.selected = selected;
+            s.paths_dirty = true;
+        }
         drop(s);
         self.push_solve();
         self.push();
