@@ -1,5 +1,10 @@
 # PalCalc limitations
 
+Rusty PalCalc uses the same breeding search as the original PalCalc, rewritten in
+Rust and checked against it. The limits below apply to both programs; "PalCalc"
+here means either one. Limits that only apply to Rusty PalCalc are in
+[Rusty PalCalc only](#rusty-palcalc-only) at the end.
+
 PalCalc skips some breeding options to keep searches manageable. That means a
 valid plan — or a faster one — can be missed. Its estimates also simplify some game
 rules. The sections below explain when the results may differ from the game.
@@ -150,6 +155,19 @@ on the first attempt or take much longer. The results are useful alternatives fr
 the retained search space, not an exhaustive list or a guarantee of the fastest
 possible real-world plan.
 
-Saved estimates may need a fresh solve after mechanics or settings change. A saved
-tree records a previous result; it doesn't itself establish that its estimate uses
-the current model.
+The original PalCalc keeps solved trees between launches. A saved tree records a
+previous result; it doesn't itself establish that its estimate uses the current
+model, so solve again after mechanics or settings change. Rusty PalCalc doesn't save
+breeding paths, so every path it shows comes from a search you just ran.
+
+## Rusty PalCalc only
+
+- **Steam saves only.** Xbox and Game Pass saves can't be read. Use the original
+  PalCalc on Windows for those.
+- **Game data is only as new as this repository.** Pal, passive, and breeding data
+  come from upstream's `db.json` and `breeding.json`. After a Palworld update, new
+  Pals or passives appear only once that data has been synced here.
+- **Lists of equal paths can differ.** When many paths tie, the original PalCalc's
+  list can change between launches. Rusty PalCalc's list is the same every time, so
+  the two can show different extra paths. The best path should match. Developer
+  details are in [rust/README.md](rust/README.md#c-vs-rust-differences).
