@@ -16,7 +16,7 @@ The first version of Rusty PalCalc, a Palworld breeding calculator for Linux and
 - Step-by-step tabs (Load save, Filters, Target, Solve) and a Breeding Dashboard with the ranked results and a zoomable breeding tree.
 - Targets with required and optional passives, minimum IVs, attack skills, and gender. Passive presets can be saved.
 - Search options for wild Pals, gold, surgery, gender reversers, and Special Cakes.
-- Settings, Filters, recent saves, Target Pals, and presets are kept in a `data` folder beside the program.
+- Settings, Filters, recent saves, Target Pals, presets, and each Target Pal's last breeding paths are kept in a `data` folder beside the program.
 - No download yet: build it from source (see the README).
 
 Earlier v1.0.x releases in this repository were a different app, PalCalc Avalonia Edition, which Rusty PalCalc replaces.

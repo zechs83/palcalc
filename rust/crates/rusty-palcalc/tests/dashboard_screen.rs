@@ -16,6 +16,7 @@ mod savegame_common;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use palcalc_app::saved_paths::OLDER_SAVE_NOTE;
 use palcalc_app::saves::load_save;
 use palcalc_app::target::Catalogs;
 use palcalc_data::GameData;
@@ -210,19 +211,7 @@ fn dashboard_tab() {
 
     // Each card keeps its own last search while the program runs. Switching cards
     // shows that card's paths and tree; only running a card again replaces them.
-    let tree_of = || -> Vec<(String, String, String)> {
-        dashboard
-            .get_tree_cards()
-            .iter()
-            .map(|c| {
-                (
-                    c.title.to_string(),
-                    c.detail.to_string(),
-                    c.gender_label.to_string(),
-                )
-            })
-            .collect()
-    };
+    let tree_of = || tree_cards(&dashboard);
     let tree_a = tree_of();
     dashboard.invoke_new_target();
     target.invoke_species_picked(species as i32);
@@ -256,5 +245,99 @@ fn dashboard_tab() {
     dashboard.invoke_select_card(1);
     assert_eq!(tree_of(), tree_b, "and the second card's tree is kept too");
 
+    // The paths are saved. After a restart each card's tree is back once its save loads
+    // (start-here loads it here), until that card is run again.
     wait_save(&screen);
+    drop((target, dashboard, solve, nav));
+    drop(app);
+    assert!(data.join("paths.json").is_file(), "paths.json is written");
+    let app = open(&data, &screen);
+    let dashboard = app.ui.global::<Dashboard>();
+    let solve = app.ui.global::<Solve>();
+    assert!(!dashboard.get_has_path(), "no card is open yet");
+    dashboard.invoke_select_card(0);
+    assert!(
+        dashboard.get_has_path(),
+        "the first card's paths are back after a restart"
+    );
+    assert_eq!(tree_cards(&dashboard), tree_a, "with the same tree");
+    assert!(!solve.get_outcome().contains(OLDER_SAVE_NOTE));
+    dashboard.invoke_select_card(1);
+    assert_eq!(
+        tree_cards(&dashboard),
+        tree_b,
+        "and so are the second card's"
+    );
+
+    // Another world doesn't show them, but keeps them for when this one is back.
+    let other = world(&root.join("other-worlds"));
+    app.load_path(&other);
+    screen.advance(100);
+    assert!(
+        !dashboard.get_has_path(),
+        "paths from another world stay hidden"
+    );
+    app.load_path(&folder);
+    screen.advance(100);
+    assert_eq!(
+        tree_cards(&dashboard),
+        tree_b,
+        "and come back with their world"
+    );
+    assert!(!solve.get_outcome().contains(OLDER_SAVE_NOTE));
+
+    // The game writes the save again: the paths stay, and say they're from before.
+    let level = PathBuf::from(&folder).join("Level.sav");
+    std::fs::File::options()
+        .write(true)
+        .open(&level)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(120))
+        .unwrap();
+    app.load_path(&folder);
+    screen.advance(100);
+    assert!(
+        dashboard.get_has_path(),
+        "a reload keeps the open card's paths"
+    );
+    assert_eq!(tree_cards(&dashboard), tree_b);
+    assert!(
+        solve.get_outcome().contains(OLDER_SAVE_NOTE),
+        "{}",
+        solve.get_outcome()
+    );
+
+    // Deleting a card forgets its paths at once; the other card's stay.
+    let saved = || {
+        palcalc_app::files::Store::new(&data)
+            .load_paths()
+            .cards
+            .len()
+    };
+    assert_eq!(saved(), 2);
+    dashboard.invoke_delete_card(1);
+    assert_eq!(
+        saved(),
+        1,
+        "the deleted card's paths are gone from paths.json"
+    );
+    dashboard.invoke_select_card(0);
+    assert_eq!(tree_cards(&dashboard), tree_a);
+
+    wait_save(&screen);
+}
+
+/// What each tree card shows, to tell one card's tree from another's.
+fn tree_cards(dashboard: &Dashboard) -> Vec<(String, String, String)> {
+    dashboard
+        .get_tree_cards()
+        .iter()
+        .map(|c| {
+            (
+                c.title.to_string(),
+                c.detail.to_string(),
+                c.gender_label.to_string(),
+            )
+        })
+        .collect()
 }

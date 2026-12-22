@@ -4,15 +4,21 @@
 use std::fmt;
 
 /// Position of a Pal in [`crate::GameData::pals`] (db.json order, like C# `PalDB.Pals`).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+#[derive(
+    Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, serde::Serialize, serde::Deserialize,
+)]
 pub struct PalIdx(pub u32);
 
 /// Position of a passive in [`crate::GameData::passives`] (db.json order).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+#[derive(
+    Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, serde::Serialize, serde::Deserialize,
+)]
 pub struct PassiveIdx(pub u32);
 
 /// Position of an attack in [`crate::GameData::attacks`] (db.json order).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+#[derive(
+    Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, serde::Serialize, serde::Deserialize,
+)]
 pub struct AttackIdx(pub u32);
 
 /// Position of an element in [`crate::GameData::elements`] (db.json order).
@@ -70,7 +76,7 @@ impl fmt::Display for PalId {
 
 /// A Pal's gender as PalCalc uses it (C# `PalGender`). The game only has male and female;
 /// the others are for breeding rules and for Pals saved without one.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Gender {
     Male,
     Female,

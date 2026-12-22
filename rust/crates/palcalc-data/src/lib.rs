@@ -40,7 +40,7 @@ impl std::error::Error for LoadError {}
 
 /// What a passive's internal name or English name points to (C# returns a `PassiveSkill`,
 /// a `RandomPassiveSkill`, or an `UnrecognizedPassiveSkill`).
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum PassiveRef {
     Known(PassiveIdx),
     /// "Any passive", for targets and wild Pals.
@@ -51,7 +51,7 @@ pub enum PassiveRef {
 
 /// What an attack's internal name or English name points to (C# `ActiveSkill`,
 /// `RandomActiveSkill`, or `UnrecognizedActiveSkill`).
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum AttackRef {
     Known(AttackIdx),
     /// "Any attack".
@@ -99,6 +99,18 @@ impl GameData {
     /// The game data packed into the program, read on first use (about a tenth of a second).
     pub fn embedded() -> &'static GameData {
         &EMBEDDED
+    }
+
+    /// A fingerprint of the packed-in db.json and breeding.json (FNV-1a, 64-bit). Saved
+    /// results store Pals, passives, and attacks by position in this data, so they're
+    /// only good while the fingerprint is the same.
+    pub fn embedded_fingerprint() -> u64 {
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for byte in DB_JSON.bytes().chain([0]).chain(BREEDING_JSON.bytes()) {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+        }
+        hash
     }
 
     /// Reads game data from the text of db.json and breeding.json.

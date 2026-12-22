@@ -3132,6 +3132,7 @@ dependencies = [
  "palcalc-save",
  "palcalc-savegame",
  "palcalc-solver",
+ "serde",
  "serde_json",
 ]
 
@@ -3173,6 +3174,7 @@ dependencies = [
  "palcalc-data",
  "palcalc-gvas",
  "palcalc-save",
+ "serde",
  "serde_json",
 ]
 
