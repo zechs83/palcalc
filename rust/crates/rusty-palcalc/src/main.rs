@@ -7,8 +7,8 @@
 //!   (as loaded, with the first guild checked, and with a search), then the Target tab
 //!   (empty, with a Pal picked, and with Attack Skills), then Solve with that Pal
 //!   ready to search, then Breeding Dashboard (the workspace, Source Pals
-//!   open, the Reset confirmation, and the tree after a search). Settings go in
-//!   `<folder>/data`. Only the last shot runs a search.
+//!   open, the Reset confirmation, the tree after a search, and Allowed Bred Pals
+//!   covering the tree). Settings go in `<folder>/data`. Only the tree shots run a search.
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -47,6 +47,8 @@ fn main() -> ExitCode {
     let _ = std::fs::create_dir_all(&options.data_folder);
     log_file::start_logging(&options.data_folder);
     log::info!("{} starting", name_and_version());
+    // Wayland title bars read the icon from the desktop file, not from the window.
+    rusty_palcalc::app::install_desktop_icon(&options.home);
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         log::error!("Error: {info}");
@@ -130,6 +132,9 @@ fn screenshots(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         }
         app.ui.global::<Solve>().invoke_run();
         shot("15-dashboard-tree")?;
+        app.ui.global::<Dashboard>().set_bred_list_open(true);
+        shot("16-dashboard-bred-list")?;
+        app.ui.global::<Dashboard>().set_bred_list_open(false);
     }
     Ok(())
 }

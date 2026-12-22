@@ -1,6 +1,7 @@
-//! What the Filters tab shows and how its boxes behave (C# `FiltersViewModel`,
-//! `GuildFilterNode`, `PlayerFilterNode`, `SourceContainerOption`, `PalAllowListViewModel`,
-//! and `PalAllowOption`), with the same words and the same rules.
+//! What the Filters tab shows and how its boxes behave (`GuildFilterNode`,
+//! `PlayerFilterNode`, `SourceContainerOption`, `PalAllowListViewModel`, and
+//! `PalAllowOption`). A world with no saved checks starts with every guild and
+//! player checked. A saved list, including an empty one, is kept as saved.
 //!
 //! The remembered parts (containers, the two Pal checklists, the checked players per
 //! world) live in [`FilterChoices`]; the guild and player tree is rebuilt from the loaded
@@ -218,27 +219,32 @@ pub fn checked_ids(tree: &[GuildNode]) -> Vec<String> {
         .collect()
 }
 
-/// The players remembered as checked for a world folder (none for a blank folder).
-pub fn remembered_checks(choices: &FilterChoices, world_folder: Option<&str>) -> Vec<String> {
-    let Some(folder) = world_folder.filter(|f| !is_blank(f)) else {
-        return Vec::new();
-    };
+/// The players remembered as checked for a world folder. `None` means this world
+/// has no saved entry, so a fresh tree checks everyone. `Some` with an empty list
+/// means the user unchecked every player, and those boxes stay off.
+pub fn remembered_checks(
+    choices: &FilterChoices,
+    world_folder: Option<&str>,
+) -> Option<Vec<String>> {
+    let folder = world_folder.filter(|f| !is_blank(f))?;
     choices
         .players_by_world
         .iter()
         .find(|w| same_path(&w.world_folder, folder))
         .map(|w| w.player_ids.clone())
-        .unwrap_or_default()
 }
 
-/// A tree for a world just loaded: the boxes remembered for its folder.
+/// A tree for a world just loaded: the boxes remembered for its folder, or every
+/// player checked when this world has never been saved.
 pub fn fresh_tree(
     world: Option<&WorldContents>,
     world_folder: Option<&str>,
     choices: &FilterChoices,
 ) -> Vec<GuildNode> {
-    let ids = remembered_checks(choices, world_folder);
-    build_tree(world, &|id| ids.iter().any(|x| eq_ignore_case(x, id)))
+    match remembered_checks(choices, world_folder) {
+        Some(ids) => build_tree(world, &|id| ids.iter().any(|x| eq_ignore_case(x, id))),
+        None => build_tree(world, &|_| true),
+    }
 }
 
 /// After a box changes: this world's checked players move to the front of the remembered
@@ -403,7 +409,7 @@ pub fn summary(world: Option<&WorldContents>, included: usize) -> Summary {
     let player_help = if world.players.len() <= 1 {
         "This save has one player. Check that guild or player to include their pals."
     } else {
-        "Check a guild to include every player in it, or pick any combination of players. Base pals follow the guild. Guilds and players start unchecked."
+        "Check a guild to include every player in it, or pick any combination of players. Base pals follow the guild. Guilds and players start checked."
     }
     .to_owned();
     let included = if total == 0 {
@@ -582,9 +588,8 @@ pub fn bulk(db: &GameData, list: &mut [(PalIdx, bool)], wild: bool, what: Bulk) 
     }
 }
 
-/// C# `FiltersViewModel.ResetToDefaults`: every container on, both checklists back to
-/// their defaults, and no remembered players for any world. The caller rebuilds the
-/// tree (every box then starts unchecked).
+/// Every container on, both checklists back to their defaults, and no remembered
+/// players for any world. The caller rebuilds the tree, which checks every player.
 pub fn reset_to_defaults(db: &GameData, choices: &mut FilterChoices) {
     for c in &mut choices.containers {
         c.1 = true;
@@ -624,6 +629,26 @@ mod tests {
         assert_eq!(g.state(), Some(true));
         g.click();
         assert_eq!(g.state(), Some(false));
+    }
+
+    #[test]
+    fn a_world_with_no_saved_checks_starts_with_every_player_on() {
+        let choices = FilterChoices {
+            containers: Vec::new(),
+            wild_pals: Vec::new(),
+            bred_pals: Vec::new(),
+            players_by_world: Vec::new(),
+        };
+        assert_eq!(remembered_checks(&choices, Some("/world")), None);
+
+        let mut saved = choices.clone();
+        saved
+            .players_by_world
+            .push(crate::remembered::PlayerChecks {
+                world_folder: "/world".into(),
+                player_ids: Vec::new(),
+            });
+        assert_eq!(remembered_checks(&saved, Some("/world")), Some(Vec::new()));
     }
 
     #[test]

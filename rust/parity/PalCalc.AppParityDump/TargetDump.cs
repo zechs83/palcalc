@@ -134,6 +134,7 @@ static class TargetDump
         window.LoadSave.SavePath = folder;
         if (window.LoadSave.LoadCommand.CanExecute(null))
             window.LoadSave.LoadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        OriginalDefaults.CheckFreshPlayers(window);
     }
 
     static void Apply(MainWindowViewModel window, JsonElement step)
@@ -359,6 +360,8 @@ static class TargetDump
         var target = new TargetSelectionViewModel(db);
         var settings = new SolverSettingsViewModel();
         var solve = new SolverResultsViewModel(load, target, db, filters: filters, settings: settings);
-        return new MainWindowViewModel(load, target, solve, db, filters);
+        var window = new MainWindowViewModel(load, target, solve, db, filters);
+        OriginalDefaults.ApplySolver(window);
+        return window;
     }
 }

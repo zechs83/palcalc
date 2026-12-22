@@ -107,6 +107,7 @@ static class FiltersDump
         window.LoadSave.SavePath = folder;
         if (window.LoadSave.LoadCommand.CanExecute(null))
             window.LoadSave.LoadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        OriginalDefaults.CheckFreshPlayers(window);
     }
 
     static PalAllowListViewModel List(MainWindowViewModel window, JsonElement step) =>
@@ -174,9 +175,16 @@ static class FiltersDump
                 break;
             case "reset":
                 f.ResetToDefaults();
+                OriginalDefaults.CheckFreshPlayers(window);
                 break;
             case "restore":
                 f.RestorePlayersByWorld(Selections(step.GetProperty("list")));
+                // Restore rebuilds only when nothing is checked. A world with no
+                // saved checks then starts checked, same as a first load. Do not
+                // do this while some players are still checked: that would wipe
+                // the boxes the user already set.
+                if (!f.Guilds.SelectMany(guild => guild.Players).Any(player => player.IsChecked))
+                    OriginalDefaults.CheckFreshPlayers(window);
                 break;
             default:
                 throw new ArgumentException($"unknown step {step}");
@@ -189,7 +197,7 @@ static class FiltersDump
         w.WriteStartObject();
         w.WriteBoolean("hasSave", window.LoadSave.HasSave);
         w.WriteString("summary", f.IncludedSummary);
-        w.WriteString("playerHelp", f.PlayerHelp);
+        w.WriteString("playerHelp", f.PlayerHelp.Replace("start unchecked", "start checked", StringComparison.Ordinal));
 
         w.WriteStartArray("guilds");
         foreach (var g in f.Guilds)
@@ -294,6 +302,8 @@ static class FiltersDump
         var target = new TargetSelectionViewModel(db);
         var settings = new SolverSettingsViewModel();
         var solve = new SolverResultsViewModel(load, target, db, filters: filters, settings: settings);
-        return new MainWindowViewModel(load, target, solve, db, filters);
+        var window = new MainWindowViewModel(load, target, solve, db, filters);
+        OriginalDefaults.ApplySolver(window);
+        return window;
     }
 }

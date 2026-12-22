@@ -193,10 +193,10 @@ fn first_launch_and_load(s: &Setup, screen: &Screen, data: &Path) {
         "the newest recent save is listed first"
     );
 
-    // Next goes on to Filters.
+    // Next goes on to Filters. Guild and player boxes start checked, so Next is ready.
     nav.invoke_next();
     assert_eq!(nav.get_current_tab(), 1);
-    assert_eq!(nav.get_next_label(), "Select a Source");
+    assert_eq!(nav.get_next_label(), "Next: Target");
     nav.invoke_select_tab(0);
     app.flush();
 }

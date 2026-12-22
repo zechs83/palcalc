@@ -41,6 +41,7 @@ static class SolveDump
                 window.LoadSave.SavePath = world.GetString()!;
                 if (window.LoadSave.LoadCommand.CanExecute(null))
                     window.LoadSave.LoadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+                OriginalDefaults.CheckFreshPlayers(window);
             }
 
             w.WriteStartObject();
@@ -69,7 +70,10 @@ static class SolveDump
         var target = new TargetSelectionViewModel(db);
         var settings = new SolverSettingsViewModel();
         var solve = new SolverResultsViewModel(load, target, db, filters: filters, settings: settings);
-        return new MainWindowViewModel(load, target, solve, db, filters);
+        var window = new MainWindowViewModel(load, target, solve, db, filters);
+        OriginalDefaults.ApplySolver(window);
+        OriginalDefaults.BlankDaysBox(window);
+        return window;
     }
 
     static void Apply(MainWindowViewModel window, JsonElement step)
@@ -146,11 +150,21 @@ static class SolveDump
     static void WriteState(Utf8JsonWriter w, MainWindowViewModel window)
     {
         var solve = window.Solve;
+        // Blank Max days is valid. Avalonia marks it invalid, so read the boxes with
+        // a temporary 1 and then put the blank back.
+        var blankDays = OriginalDefaults.BlankDays(window);
+        if (blankDays)
+            solve.MaxEffortDaysText = "1";
         w.WriteStartObject();
         w.WriteString("save", solve.SaveSummary);
         w.WriteString("target", solve.TargetSummary);
         w.WriteString("readiness", solve.Readiness);
-        w.WriteString("help", solve.SettingsHelp);
+        w.WriteString("help", solve.SettingsAreValid
+            ? solve.SettingsHelp.Replace(
+                "Days drops any path slower than that.",
+                "A blank Max days box keeps every path; a number drops any path slower than that.",
+                StringComparison.Ordinal)
+            : solve.SettingsHelp);
         w.WriteBoolean("valid", solve.SettingsAreValid);
         w.WriteString("time", solve.TimeAssumption);
         w.WriteString("surgeryHelp", solve.Surgery.Help);
@@ -171,5 +185,7 @@ static class SolveDump
         }
         w.WriteEndArray();
         w.WriteEndObject();
+        if (blankDays)
+            solve.MaxEffortDaysText = "";
     }
 }

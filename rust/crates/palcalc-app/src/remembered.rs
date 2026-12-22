@@ -547,8 +547,9 @@ pub fn parse_int(text: &str) -> Option<i32> {
 // ---------------------------------------------------------------------------------------
 // Solver settings
 
-/// The search settings boxes (C# `SolverSettingsViewModel`). The text stays as typed;
-/// the search checks each box when it starts.
+/// The search settings boxes. The text stays as typed; the search checks each box
+/// when it starts. A new window uses the original PalCalc numbers: 10 breeding
+/// steps, 1 wild pal, 3 input irrelevant passives, and a blank Max days box.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SolverBoxes {
     pub max_breeding_steps: String,
@@ -569,12 +570,13 @@ pub const MAX_SOLVER_ITERATIONS: i32 = 99;
 impl Default for SolverBoxes {
     fn default() -> Self {
         SolverBoxes {
-            max_breeding_steps: "6".into(),
-            max_wild_pals: "0".into(),
+            max_breeding_steps: "10".into(),
+            max_wild_pals: "1".into(),
             max_solver_iterations: "20".into(),
             max_threads: "0".into(),
-            max_effort_days: "7".into(),
-            max_input_irrelevant_passives: "2".into(),
+            // Blank means no day limit. A saved number still drops slower paths.
+            max_effort_days: String::new(),
+            max_input_irrelevant_passives: "3".into(),
             max_bred_irrelevant_passives: "1".into(),
             allow_special_cakes_for_passives: false,
             use_rust_solver: true,

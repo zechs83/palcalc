@@ -1,5 +1,5 @@
 //! Drives the window without a screen and checks what the Filters tab and the tab bar show
-//! after each step: the guild and player boxes after a load (all unchecked at first), a
+//! after each step: the guild and player boxes after a load (all checked at first), a
 //! real mouse click on a guild's box, a player's box leaving its guild partly checked,
 //! containers, the wild and bred checklists (search, a Pal's box, Clear, Reset to
 //! defaults), the Next button, and every choice coming back after Reload and after a
@@ -129,24 +129,24 @@ fn filters_tab() {
     nav.invoke_next();
     assert_eq!(nav.get_current_tab(), 1);
 
-    // Every guild and player box starts unchecked, so Next waits. Global Palbox Pals
-    // still count when that container is on, so the summary need not start at 0.
+    // Every guild and player box starts checked, so a newly loaded save includes
+    // every player. Global Palbox Pals also count when that container is on.
     let rows = tree(&app);
     assert!(rows.len() >= 3, "a guild with players: {rows:?}");
-    assert!(rows.iter().all(|r| r.state == 0));
+    assert!(rows.iter().all(|r| r.state == 1));
     let included_before = included_count(&f.get_summary());
-    assert_eq!(nav.get_next_label(), "Select a Source");
-    assert!(!nav.get_next_ready());
+    assert_eq!(nav.get_next_label(), "Next: Target");
+    assert!(nav.get_next_ready());
 
-    // A real click on the first guild's box (the top of the guild list) checks its players.
-    // The box sits a bit higher or lower depending on the system's fonts, so we try a
-    // short strip at the guild checkbox column (players are indented further right).
+    // A real click on the first guild's box (the top of the guild list) unchecks its
+    // players. The box sits a bit higher or lower depending on the system's fonts, so
+    // we try a short strip at the guild checkbox column (players are indented further right).
     screen.advance(100);
     let mut clicked = false;
     for y in (240..=310).step_by(2) {
         screen.click(47.0, y as f32);
         screen.advance(50);
-        if tree(&app)[0].state == 1 {
+        if tree(&app)[0].state == 0 {
             clicked = true;
             break;
         }
@@ -154,20 +154,24 @@ fn filters_tab() {
     let rows = tree(&app);
     assert!(clicked, "the click reached the guild's box: {rows:?}");
     assert_eq!(
-        rows[0].state, 1,
+        rows[0].state, 0,
         "the click reached the guild's box: {rows:?}"
     );
     let first_guild: Vec<&TreeRowItem> = rows.iter().filter(|r| r.guild == 0).collect();
-    assert!(first_guild.iter().all(|r| r.state == 1));
+    assert!(first_guild.iter().all(|r| r.state == 0));
+    // Wild pals start at 1, so Next stays ready even if this click dropped owned Pals.
     assert_eq!(nav.get_next_label(), "Next: Target");
     assert!(nav.get_next_ready());
     let summary = f.get_summary();
     assert!(
-        included_count(&summary) > included_before,
-        "checking the guild should include more Pals: {summary}"
+        included_count(&summary) < included_before,
+        "unchecking the guild should include fewer Pals: {summary}"
     );
 
-    // A player's box leaves the guild partly checked; the guild's box then checks them all.
+    // Check the guild again, then a player's box leaves it partly checked.
+    f.invoke_tree_clicked(0, -1);
+    assert_eq!(tree(&app)[0].state, 1);
+    let rows = tree(&app);
     let player = rows.iter().find(|r| r.guild == 0 && r.player >= 0).unwrap();
     f.invoke_tree_clicked(0, player.player);
     if first_guild.len() > 2 {
