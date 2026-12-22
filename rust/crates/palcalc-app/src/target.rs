@@ -348,6 +348,34 @@ impl TargetEditor {
         self.species = None;
     }
 
+    /// Empties the Pal box, label included. The screen's clear button uses this.
+    /// `clear_species` keeps the typed text, which is what the C# picker did.
+    pub fn blank_species(&mut self) {
+        self.species = None;
+        self.species_query.clear();
+    }
+
+    /// Empties one Required or Optional slot.
+    pub fn blank_passive(&mut self, required: bool, slot: usize) {
+        let slots = if required {
+            &mut self.required
+        } else {
+            &mut self.optional
+        };
+        if let Some(entry) = slots.get_mut(slot) {
+            entry.selected = None;
+            entry.query.clear();
+        }
+    }
+
+    /// Empties one Attack Skills slot.
+    pub fn blank_attack(&mut self, slot: usize) {
+        if let Some(entry) = self.attacks.get_mut(slot) {
+            entry.selected = None;
+            entry.query.clear();
+        }
+    }
+
     pub fn set_gender(&mut self, gender: Gender) {
         if matches!(gender, Gender::Wildcard | Gender::Male | Gender::Female) {
             self.gender = gender;
