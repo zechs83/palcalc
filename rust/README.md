@@ -1,8 +1,8 @@
-# Rusty PalCalc
+# Rusty PalCalc workspace
 
 Rusty PalCalc is a Rust rewrite of PalCalc. The original PalCalc is by Tyler Camp (MIT License). Game data still comes from upstream's `PalCalc.Model/db.json` and `breeding.json`, so Palworld updates can be synced from upstream and then checked against the C# engine.
 
-The program version is 0.1.0 beta.
+The program version is 0.1.0 beta. What it does for players is in the [main README](../README.md).
 
 ## What's here
 
@@ -15,11 +15,11 @@ The program version is 0.1.0 beta.
 | `crates/palcalc-gvas/` | Reads the GVAS data inside an unpacked save. |
 | `crates/palcalc-savegame/` | Turns save data into Pals, players, and worlds. |
 | `crates/palcalc-solver/` | The breeding solver. |
-| `crates/palcalc-app/` | App logic without screens: path text, settings files, save finding, Filters, the log, and the self-check. |
+| `crates/palcalc-app/` | App logic without screens: path text, settings files, save finding, Filters, Target, Solve, dashboard, tree layout, About, the log, and the self-check. |
 | `crates/rusty-palcalc/` | The program. Slint screens filled from `palcalc-app`. **GPL-3.0-or-later**. |
 | `parity/PalCalc.ParityDump/` | A C# program that writes what the C# engine reads, and the C# solver's best path, as JSON. The Rust tests compare against it. |
 
-CI: `.github/workflows/rust.yml` runs format, lint, and tests on Linux and Windows, and builds Rusty PalCalc for both systems.
+CI: `.github/workflows/rust.yml` runs format, lint, and tests on Linux and Windows, and builds Rusty PalCalc for both systems. `.github/workflows/build-libooz.yml` rebuilds the Linux `libooz.so` that the C# save reader uses in those tests.
 
 ## Try Rusty PalCalc
 
@@ -28,7 +28,10 @@ cd rust
 cargo run --release -p rusty-palcalc
 ```
 
-Settings go in `target/release/data/`. `cargo run --release -p rusty-palcalc -- --screenshot <folder> [world folder]` draws the screens into PNG files without opening a window.
+Settings go in `target/release/data/`. Other options:
+
+- `cargo run --release -p rusty-palcalc -- --screenshot <folder> [world folder]` draws the screens into PNG files without opening a window.
+- `cargo run --release -p rusty-palcalc -- --self-check [world folder]` checks the Oodle decoder, the solver, and optionally one save, then exits with 0 (all OK) or 1.
 
 ## Build and test (fish)
 
@@ -39,6 +42,16 @@ cd rust
 cargo fmt --all --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
+dotnet build parity/PalCalc.ParityDump/PalCalc.ParityDump.csproj -warnaserror
+```
+
+A full build on every core can use a lot of memory (Slint with LTO in release). If your computer runs out, build the tests first with two jobs and a memory limit, then run them in a smaller one (Linux with systemd):
+
+```fish
+cd rust
+systemd-run --user --scope -p MemoryMax=8G -p MemorySwapMax=2G env CARGO_BUILD_JOBS=2 cargo test --locked --workspace --release --no-run
+systemd-run --user --scope -p MemoryMax=8G -p MemorySwapMax=2G env CARGO_BUILD_JOBS=2 cargo test --locked --workspace --no-run
+systemd-run --user --scope -p MemoryMax=3G -p MemorySwapMax=0 cargo test --locked --workspace
 ```
 
 To compare real saves with the C# reader, point `PALCALC_TEST_SAVES` at a folder of them. Saves stay on your computer and are never committed.
@@ -47,9 +60,32 @@ To compare real saves with the C# reader, point `PALCALC_TEST_SAVES` at a folder
 PALCALC_TEST_SAVES=/path/to/saves cargo test --release -p palcalc-save -p palcalc-gvas -p palcalc-savegame -p palcalc-solver -p palcalc-app
 ```
 
+Other test switches:
+
+- `PALCALC_PARITY_DUMP=<file>` reuses a game-data dump instead of running the C# program again.
+- `PALCALC_TEST_DATA=<folder>` reads a real `data/` folder (settings, targets, presets) in the settings test.
+- `PALCALC_WRITE_FIXTURES=1` rewrites the screen-wording and `data/*.json` fixtures in `crates/palcalc-app/tests/fixtures/`. Check the diff before committing.
+
+Screen tests (`crates/rusty-palcalc/tests/`) use one Slint platform per process, so each file has a single `#[test]`. They draw at 1600×900 without a window. Run them as part of the workspace, because the build shares Slint features across crates.
+
+## C# vs Rust differences
+
+The Rust code copies the C# engine closely, including some odd behavior, so tests can compare the two directly. These are the differences we know about and accept:
+
+- **C# isn't fully repeatable.** The same C# search can give a different list of paths in a different launch or with a different thread count, because .NET randomizes string hashes per launch and ties are decided by hash order. The best path almost always matches. The tests compare Rust's best path (time, eggs, gold, cakes) with the one-thread C# search, and pass if any of up to 12 C# launches matches. Rust gives the same list on every run and for every thread count.
+- **Owned male/female pairs.** When Rust uses a male and a female copy of an owned Pal, it can label that input `composite` where C# labels it `owned`.
+- **Gender wildcards.** When either gender costs the same, C# can mark parents `WILDCARD` or `OPPOSITE_WILDCARD`. Rust may pick a definite gender there.
+- **Same-species parents** can be listed in either order. C# orders them by a per-launch hash.
+- **Element names.** C# leaves element English names empty (a constructor parameter name doesn't match the JSON field). Rust reads them, so attack details show the element.
+- **Times.** Rust writes times in `data/*.json` and reads save times in UTC; C# uses local time. Only the order of saves depends on this.
+- **Error text.** Folder errors use the system's own message, and the Rust save reader words its failure reasons differently. Messages that start the same way ("couldn't finish reading this save.") still match.
+- **Surgery gold.** When optional surgery is added on top of required surgery, C# counts the required surgery's gold twice. Rust copies this on purpose so the results match. It may be a C# bug; if so, it should be fixed in both at once.
+- **Damaged Oodle data.** On some damaged data libooz carries on and fills the output with whatever memory follows its buffer. `palcalc-ooz` returns an error instead. When both accept the data, they give the same bytes.
+- **Sorting non-English text.** C# sorts some names (player files, presets) by culture rules; Rust uses the .NET en-US order measured for ASCII and falls back to code-point order for other characters.
+
 ## Licenses
 
-The code in this workspace is MIT, except `crates/palcalc-ooz`, which is **GPL-3.0-or-later** because it's translated from ooz, and `crates/rusty-palcalc`, which is **GPL-3.0-or-later** because it includes both and uses Slint under its GPL option. A Rusty PalCalc download is covered by the GPL-3.0 as a whole.
+The code in this workspace is MIT, except `crates/palcalc-ooz`, which is **GPL-3.0-or-later** because it's translated from ooz, and `crates/rusty-palcalc`, which is **GPL-3.0-or-later** because it includes both and uses Slint under its GPL option. A Rusty PalCalc build is covered by the GPL-3.0 as a whole.
 
 - **Save files** use `flate2` and related crates, all usable under the MIT License.
 - **Slint** is used under its GPL-3.0 option. About carries the "Made with Slint" credit.
