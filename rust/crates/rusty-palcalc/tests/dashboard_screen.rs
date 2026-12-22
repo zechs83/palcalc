@@ -1,6 +1,6 @@
-//! Drives the window without a screen and checks the Breeding Dashboard & Tree: cards
+//! Drives the window without a screen and checks the Breeding Dashboard: cards
 //! come back with an empty editor, New keeps the card, Reset asks first and keeps Target
-//! Pals, Start here next time opens this tab, and Run fills the results table.
+//! Pals, the start-here checkbox opens this tab, and Run fills the results table.
 //!
 //! The card labels and Reset rules are checked against the C# app by palcalc-app's
 //! `tests/dashboard_parity.rs`. This checks that the window shows them and that the
@@ -146,7 +146,7 @@ fn dashboard_tab() {
         "Reset leaves the Target editor as it is"
     );
 
-    // Start here next time is a setting. Checking it, then restarting, opens this tab.
+    // The start-here checkbox is a setting. Checking it, then restarting, opens this tab.
     dashboard.invoke_start_here_toggled();
     assert!(dashboard.get_start_here());
     wait_save(&screen);
@@ -160,7 +160,7 @@ fn dashboard_tab() {
     assert_eq!(
         nav.get_current_tab(),
         4,
-        "Start here next time opens the dashboard"
+        "the start-here checkbox opens the dashboard"
     );
     assert_eq!(
         dashboard.get_cards().row_count(),
@@ -194,11 +194,18 @@ fn dashboard_tab() {
         "the results table fills after Run"
     );
     assert!(dashboard.get_has_path());
-    assert!(!dashboard.get_path_text().is_empty());
+    assert!(
+        dashboard.get_tree_cards().row_count() > 0,
+        "the selected path is drawn as tree cards"
+    );
     assert!(
         dashboard.get_results_header().contains("Result"),
         "{}",
         dashboard.get_results_header()
+    );
+    assert!(
+        solve.get_can_edit(),
+        "option boxes unlock after the search finishes"
     );
 
     wait_save(&screen);

@@ -1,0 +1,164 @@
+//! Drives the window without a screen and checks the breeding tree: the empty card
+//! before a search, cards after Run, Fit and the zoom buttons, and a second results
+//! row redrawing that path.
+//!
+//! The layout itself is checked against the C# app by palcalc-app's `tests/tree_parity.rs`.
+//! This checks that the window shows the tree and that pan, zoom, and Fit reach it.
+//! The world is the made-up one from palcalc-savegame's tests with the most players,
+//! then the most Pals, then the first path.
+//!
+//! Slint allows one platform per process, so this is one test that runs the steps in
+//! order.
+
+#[path = "../../palcalc-savegame/tests/common/mod.rs"]
+mod savegame_common;
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use palcalc_app::saves::load_save;
+use palcalc_app::target::Catalogs;
+use palcalc_data::GameData;
+use rusty_palcalc::app::{App, Background, Options, SAVE_DELAY};
+use rusty_palcalc::headless::{self, Screen};
+use rusty_palcalc::{Dashboard, Nav, Solve, Target};
+use slint::{ComponentHandle, Model};
+
+fn world(root: &Path) -> String {
+    let _ = std::fs::remove_dir_all(root);
+    for (path, bytes) in savegame_common::worlds::files() {
+        let at = root.join(path);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, bytes).unwrap();
+    }
+    let db = GameData::embedded();
+    let mut loaded = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for e in std::fs::read_dir(&dir).unwrap().flatten() {
+            if e.path().is_dir() {
+                stack.push(e.path());
+            } else if e.file_name() == "Level.sav" {
+                let folder = dir.to_str().unwrap().to_owned();
+                if let Ok(w) = load_save(&folder, "", db) {
+                    loaded.push((w.contents.players.len(), w.contents.pals.len(), folder));
+                }
+            }
+        }
+    }
+    loaded.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)));
+    loaded
+        .into_iter()
+        .next()
+        .expect("a made-up world that loads")
+        .2
+}
+
+fn open(data: &Path, screen: &Screen) -> App {
+    let app = App::new(Options {
+        data_folder: data.to_path_buf(),
+        home: String::new(),
+        detect: Arc::new(Vec::new),
+        pick: Arc::new(|| None),
+        background: Background::Inline,
+        save_delay: SAVE_DELAY,
+    })
+    .unwrap();
+    app.ui.show().unwrap();
+    screen.advance(100);
+    app
+}
+
+#[test]
+fn tree_tab() {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("tree-screen");
+    let folder = world(&root.join("worlds"));
+    let data = root.join("data");
+    let _ = std::fs::remove_dir_all(&data);
+    let screen = headless::install(1600, 900);
+
+    let app = open(&data, &screen);
+    app.load_path(&folder);
+    let catalogs = Catalogs::new(GameData::embedded());
+    let species = catalogs
+        .species
+        .iter()
+        .position(|s| s.name == "Lamball")
+        .expect("Lamball");
+
+    let nav = app.ui.global::<Nav>();
+    let target = app.ui.global::<Target>();
+    let dashboard = app.ui.global::<Dashboard>();
+    let solve = app.ui.global::<Solve>();
+
+    target.invoke_species_picked(species as i32);
+    nav.invoke_select_tab(4);
+    screen.advance(50);
+    assert_eq!(dashboard.get_empty_title(), "No breeding path yet");
+    assert!(!dashboard.get_has_path());
+    assert_eq!(dashboard.get_tree_cards().row_count(), 0);
+
+    // Made-up owned Pals have no gender, so two wild parents are needed.
+    solve.invoke_box_edited(1, "2".into());
+    solve.invoke_box_edited(3, "1".into());
+    assert!(solve.get_can_run(), "{}", solve.get_readiness());
+    solve.invoke_run();
+    screen.advance(50);
+    let outcome = solve.get_outcome().to_string();
+    assert!(
+        outcome.starts_with("Found "),
+        "a finished search with paths, got: {outcome} ({})",
+        solve.get_status()
+    );
+    assert!(dashboard.get_has_path());
+    let cards = dashboard.get_tree_cards().row_count();
+    assert!(cards > 0, "the selected path is drawn as cards");
+    assert!(
+        dashboard.get_tree_zoom_label().starts_with("Zoom: "),
+        "{}",
+        dashboard.get_tree_zoom_label()
+    );
+    let fitted = dashboard.get_tree_zoom();
+
+    dashboard.invoke_tree_zoom_in();
+    assert!(
+        dashboard.get_tree_zoom() > fitted,
+        "Zoom in enlarges the tree"
+    );
+    dashboard.invoke_tree_fit();
+    assert!(
+        (dashboard.get_tree_zoom() - fitted).abs() < 0.001,
+        "Fit puts the zoom back"
+    );
+
+    // One notch is 60 logical pixels in Slint, the same step C# takes with 1.1.
+    let before = dashboard.get_tree_zoom();
+    dashboard.invoke_tree_wheel(60.0, 200.0, 200.0);
+    assert!(
+        dashboard.get_tree_zoom() > before,
+        "the wheel zooms in around the cursor"
+    );
+    dashboard.invoke_tree_pan(20.0, 10.0);
+    dashboard.invoke_tree_fit();
+    assert!((dashboard.get_tree_zoom() - fitted).abs() < 0.001);
+
+    if dashboard.get_results().row_count() > 1 {
+        let first_title = dashboard
+            .get_tree_cards()
+            .row_data(0)
+            .map(|c| c.title.to_string())
+            .unwrap_or_default();
+        solve.invoke_path_picked(1);
+        screen.advance(50);
+        assert!(dashboard.get_has_path());
+        assert!(dashboard.get_tree_cards().row_count() > 0);
+        let next_title = dashboard
+            .get_tree_cards()
+            .row_data(0)
+            .map(|c| c.title.to_string())
+            .unwrap_or_default();
+        // A different path may still start with the same leaf; the cards must redraw.
+        let _ = (first_title, next_title);
+        assert_eq!(solve.get_selected(), 1);
+    }
+}

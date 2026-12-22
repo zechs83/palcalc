@@ -264,6 +264,7 @@ export component SearchDropDown inherits Rectangle {
     in property <string> placeholder;
     in property <[DropItem]> items;
     in property <string> accessible-name;
+    in property <bool> enabled: true;
     // False once another list opens, or the choice is cleared from outside. Closes this list.
     in property <bool> active;
     callback opened;
@@ -296,6 +297,9 @@ export component SearchDropDown inherits Rectangle {
 
     // Focus this box first, so the list's close gives focus back here.
     function open-list() {
+        if !root.enabled {
+            return;
+        }
         keys.focus();
         root.opened();
         popup.show();
@@ -311,19 +315,21 @@ export component SearchDropDown inherits Rectangle {
     border-width: 1px;
     border-color: opener.has-hover || root.popup-open || keys.has-focus ? Palette.accent-background : Palette.border;
     background: Palette.control-background;
+    opacity: root.enabled ? 1 : 0.55;
     accessible-role: combobox;
     accessible-label: root.accessible-name;
     accessible-value: root.text;
+    accessible-enabled: root.enabled;
     accessible-action-default => { root.open-list(); }
     forward-focus: keys;
 
     keys := FocusScope {
         key-pressed(event) => {
-            if event.text == Key.Return || event.text == Key.DownArrow || event.text == " " {
+            if root.enabled && (event.text == Key.Return || event.text == Key.DownArrow || event.text == " ") {
                 root.open-list();
                 return accept;
             }
-            if (event.text == Key.Backspace || event.text == Key.Delete) && root.text != "" {
+            if root.enabled && (event.text == Key.Backspace || event.text == Key.Delete) && root.text != "" {
                 root.cleared();
                 return accept;
             }
@@ -376,13 +382,14 @@ export component SearchDropDown inherits Rectangle {
     }
 
     opener := TouchArea {
+        enabled: root.enabled;
         mouse-cursor: pointer;
         clicked => { root.open-list(); }
     }
 
     // On top of the opener, over the reserved slot (padding 6 + chevron 22 + gap 2 + slot 22).
     // Only while a choice is showing, so a click on the empty slot still opens the list.
-    if root.text != "": TouchArea {
+    if root.enabled && root.text != "": TouchArea {
         x: parent.width - 52px;
         y: (parent.height - 22px) / 2;
         width: 22px;
@@ -510,6 +517,8 @@ export component Check inherits Rectangle {
     in property <image> icon;
     in property <bool> show-icon;
     in property <bool> enabled: true;
+    // The dashboard start-here label is long, so that one box wraps.
+    in property <bool> wrap-text: false;
     // Shown as a tooltip when it isn't empty (Solve's cakes and surgery boxes).
     in property <string> help;
     callback clicked;
@@ -563,7 +572,8 @@ export component Check inherits Rectangle {
             Text {
                 text: root.text;
                 color: root.enabled ? Palette.foreground : Theme.muted;
-                overflow: elide;
+                wrap: root.wrap-text ? word-wrap : no-wrap;
+                overflow: root.wrap-text ? clip : elide;
             }
             if root.detail != "": Text {
                 text: root.detail;

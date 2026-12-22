@@ -2,7 +2,7 @@
 //! checks what the Load save tab and the tab bar show after each step: finding saves,
 //! loading from the dropdown, Browse, and Load; the summary and the Pal list; searching;
 //! Game Settings; settings written half a second after the last change; a save that won't
-//! load; "Start here next time"; and the "Something went wrong" box.
+//! load; the start-here checkbox; and the "Something went wrong" box.
 //!
 //! The words themselves are checked against the C# app by palcalc-app's
 //! `tests/load_save_parity.rs`; this checks that the window shows them at the right time.
