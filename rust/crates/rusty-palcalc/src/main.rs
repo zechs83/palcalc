@@ -10,6 +10,12 @@
 //!   open, the Reset confirmation, the tree after a search, and Allowed Bred Pals
 //!   covering the tree), then About and Licenses. Settings go in `<folder>/data`.
 //!   Only the tree shots run a search.
+//!
+//! On Windows it's a windowed program, so double-clicking it opens no console window.
+//! The two command-line modes print to the terminal they were started from.
+
+// Not in debug builds, so `cargo run` and test runs still show panics in the terminal.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -27,6 +33,9 @@ use slint::ComponentHandle;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if self_check::is_requested(&args) || args.first().map(String::as_str) == Some("--screenshot") {
+        attach_terminal();
+    }
     if self_check::is_requested(&args) {
         let mut out = std::io::stdout();
         let code = self_check::run(&args, &mut out, &name_and_version(), GameData::embedded());
@@ -62,6 +71,31 @@ fn main() -> ExitCode {
         }
     }
 }
+
+/// A windowed Windows program starts with no terminal output. Started from a terminal,
+/// it borrows that terminal for the command-line modes. Output already sent to a file
+/// or pipe (`> out.txt`, CI) is left alone.
+#[cfg(windows)]
+fn attach_terminal() {
+    const STD_OUTPUT_HANDLE: u32 = -11i32 as u32;
+    const ATTACH_PARENT_PROCESS: u32 = -1i32 as u32;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetStdHandle(which: u32) -> *mut std::ffi::c_void;
+        fn AttachConsole(process: u32) -> i32;
+    }
+    // SAFETY: both are plain Win32 calls with no pointers passed in. GetStdHandle may
+    // return null (no output yet) or an invalid handle; either way only the result's
+    // null-ness is read, and AttachConsole fails harmlessly with no parent terminal.
+    unsafe {
+        if GetStdHandle(STD_OUTPUT_HANDLE).is_null() {
+            AttachConsole(ATTACH_PARENT_PROCESS);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn attach_terminal() {}
 
 fn screenshots(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let folder = PathBuf::from(args.first().map_or("screenshots", String::as_str));
