@@ -64,6 +64,8 @@ pub struct TreePassive {
     pub tier: PassiveTier,
     pub chevron_count: i32,
     pub points_down: bool,
+    /// Shown when the pointer is over the pill. A random skill says it is random.
+    pub description: String,
 }
 
 /// A positioned card. X grows to the right: leaves have the small X values and
@@ -98,6 +100,10 @@ pub struct TreeNode {
     pub initials: String,
     pub is_target: bool,
     pub gold_cost: i32,
+    /// Bred, wild, and surgery cards can be marked done. Owned cards cannot.
+    pub checkable: bool,
+    /// Unzoomed Y of the first passive pill, from the top of the card.
+    pub pills_top: f64,
 }
 
 impl TreeNode {
@@ -127,7 +133,20 @@ pub struct TreeEdge {
     pub control1_y: f64,
     pub control2_x: f64,
     pub control2_y: f64,
+    /// The parent card this connector leaves.
+    pub parent: i32,
+    /// The child card this connector enters.
+    pub child: i32,
 }
+
+/// The completion circle is 16px, inset from the card's top-right corner.
+pub const CHECK_SIZE: f64 = 16.0;
+pub const CHECK_INSET: f64 = 8.0;
+/// Passive pills are drawn in two columns, 20px tall, 24px apart.
+pub const PILL_HEIGHT: f64 = 20.0;
+pub const PILL_ROW: f64 = 24.0;
+pub const CARD_PAD_X: f64 = 10.0;
+pub const CARD_PAD_TOP: f64 = 8.0;
 
 /// One solved path turned into cards and connectors.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -797,7 +816,100 @@ fn connect(parent: &TreeNode, child: &TreeNode) -> TreeEdge {
         control1_y: start_y,
         control2_x: mid_x,
         control2_y: end_y,
+        parent: parent.id,
+        child: child.id,
     }
+}
+
+/// Cards marked done: each checked card, and every parent behind it.
+/// A parent stays done while any card that uses it is still checked.
+pub fn complete_ids(layout: &TreeLayout, checked: &HashSet<i32>) -> HashSet<i32> {
+    let mut parents: HashMap<i32, Vec<i32>> = HashMap::new();
+    for edge in &layout.edges {
+        parents.entry(edge.child).or_default().push(edge.parent);
+    }
+    let mut complete = HashSet::new();
+    let mut stack: Vec<i32> = checked.iter().copied().collect();
+    while let Some(id) = stack.pop() {
+        if !complete.insert(id) {
+            continue;
+        }
+        if let Some(behind) = parents.get(&id) {
+            stack.extend(behind.iter().copied());
+        }
+    }
+    complete
+}
+
+/// Where the completion circle sits on a checkable card, in tree pixels.
+pub fn check_rect(node: &TreeNode) -> Option<(f64, f64, f64, f64)> {
+    if !node.checkable {
+        return None;
+    }
+    Some((
+        node.x + node.width - CHECK_INSET - CHECK_SIZE,
+        node.y + CHECK_INSET,
+        CHECK_SIZE,
+        CHECK_SIZE,
+    ))
+}
+
+/// Where one passive pill sits, in tree pixels.
+pub fn pill_rect(node: &TreeNode, index: usize) -> (f64, f64, f64, f64) {
+    let inner = node.width - CARD_PAD_X * 2.0;
+    let col = index % 2;
+    let row = index / 2;
+    let width = inner / 2.0 - 4.0;
+    let x = node.x + CARD_PAD_X + if col == 0 { 0.0 } else { inner / 2.0 };
+    let y = node.y + node.pills_top + row as f64 * PILL_ROW;
+    (x, y, width, PILL_HEIGHT)
+}
+
+/// The card under a tree point, and what on it was hit.
+pub fn hit_card(layout: &TreeLayout, x: f64, y: f64) -> Option<&TreeNode> {
+    layout.nodes.iter().rev().find(|node| {
+        x >= node.x && x <= node.x + node.width && y >= node.y && y <= node.y + node.height
+    })
+}
+
+fn contains(rect: (f64, f64, f64, f64), x: f64, y: f64) -> bool {
+    x >= rect.0 && x <= rect.0 + rect.2 && y >= rect.1 && y <= rect.1 + rect.3
+}
+
+/// The checkable card whose circle contains this tree point.
+pub fn hit_check(layout: &TreeLayout, x: f64, y: f64) -> Option<i32> {
+    layout.nodes.iter().find_map(|node| {
+        check_rect(node)
+            .filter(|rect| contains(*rect, x, y))
+            .map(|_| node.id)
+    })
+}
+
+/// Hover text for a random passive pill.
+pub fn random_passive_description() -> &'static str {
+    "This skill is random."
+}
+
+/// The passive description under this tree point, if the pointer is on a pill.
+pub fn hit_pill(layout: &TreeLayout, x: f64, y: f64) -> Option<&str> {
+    let node = hit_card(layout, x, y)?;
+    node.passives.iter().enumerate().find_map(|(index, pill)| {
+        contains(pill_rect(node, index), x, y).then_some(pill.description.as_str())
+    })
+}
+
+/// Unzoomed Y of the passive pills. Matches the card drawing: padding, header,
+/// IVs, then the pills. Text lines follow the same wrap counts as the card height.
+pub fn pills_top(owner: &str, location: &str, detail: &str) -> f64 {
+    let mut text_lines = 1;
+    if !owner.is_empty() {
+        text_lines += 1;
+    }
+    text_lines += wrapped_lines(location, 36);
+    text_lines += wrapped_lines(detail, 36);
+    let header = (text_lines as f64 * 16.0).max(52.0);
+    // Padding, header, the gap before the IVs, the IV block, and the gap before the pills.
+    CARD_PAD_TOP + header + 6.0 + 36.0 + 6.0
 }
 
 fn equipped_attacks(
@@ -884,6 +996,7 @@ fn describe(key: Key, input: &TreeInput<'_>, is_target: bool, attacks: &[String]
         &attacks_text,
     );
     let gender = gender_of(key, input, step, owned);
+    let pill_y = pills_top(&owner, &location, &detail);
     let node = TreeNode {
         id: 0,
         x: 0.0,
@@ -920,8 +1033,29 @@ fn describe(key: Key, input: &TreeInput<'_>, is_target: bool, attacks: &[String]
         initials: initials(&species, &internal_name),
         is_target,
         gold_cost: gold,
+        checkable: matches!(
+            source,
+            TreeSource::Wild | TreeSource::Bred | TreeSource::Surgery
+        ),
+        pills_top: pill_y,
     };
     Described { node, height }
+}
+
+fn passive_description(passive: &palcalc_data::PassiveSkill) -> String {
+    if let Some(text) = passive
+        .description
+        .as_deref()
+        .filter(|text| !text.is_empty())
+    {
+        return text.to_string();
+    }
+    passive
+        .localized_descriptions
+        .as_ref()
+        .and_then(|names| names.get("en"))
+        .unwrap_or("")
+        .to_string()
 }
 
 fn resolve<'a>(
@@ -1162,18 +1296,22 @@ fn passives_of(
                 tier: PassiveTier::Random,
                 chevron_count: 1,
                 points_down: false,
+                description: random_passive_description().into(),
             },
             other => {
-                let (name, rank, internal) = match other {
+                let (name, rank, internal, description) = match other {
                     PassiveRef::Known(i) => {
                         let p = input.ctx.db.passive(*i);
                         (
                             passive_display(&p.name, &p.internal_name),
                             p.rank,
                             p.internal_name.clone(),
+                            passive_description(p),
                         )
                     }
-                    PassiveRef::Unrecognized(n) => (passive_display("", n), 0, n.clone()),
+                    PassiveRef::Unrecognized(n) => {
+                        (passive_display("", n), 0, n.clone(), String::new())
+                    }
                     PassiveRef::Random => unreachable!(),
                 };
                 let key = internal.to_ascii_lowercase();
@@ -1191,6 +1329,7 @@ fn passives_of(
                     tier: classify(rank),
                     chevron_count: chevron_count(rank, false),
                     points_down: rank < 0,
+                    description,
                 }
             }
         })
@@ -1464,6 +1603,8 @@ fn empty_node() -> TreeNode {
         initials: String::new(),
         is_target: false,
         gold_cost: 0,
+        checkable: false,
+        pills_top: 0.0,
     }
 }
 
@@ -1524,5 +1665,93 @@ mod tests {
     fn one_wheel_notch_zooms_by_a_tenth() {
         assert!((wheel_factor(60.0) - 1.1).abs() < 0.0001);
         assert!((wheel_factor(-60.0) - 1.0 / 1.1).abs() < 0.0001);
+    }
+
+    fn card(id: i32, source: TreeSource) -> TreeNode {
+        let mut node = empty_node();
+        node.id = id;
+        node.source = source;
+        node.checkable = matches!(
+            source,
+            TreeSource::Wild | TreeSource::Bred | TreeSource::Surgery
+        );
+        node.x = f64::from(id) * 40.0;
+        node.y = 10.0;
+        node.width = NODE_WIDTH;
+        node.height = 120.0;
+        node.pills_top = 80.0;
+        node
+    }
+
+    #[test]
+    fn checking_a_card_marks_every_parent_behind_it() {
+        let layout = TreeLayout {
+            nodes: vec![
+                card(0, TreeSource::Owned),
+                card(1, TreeSource::Wild),
+                card(2, TreeSource::Bred),
+            ],
+            edges: vec![
+                TreeEdge {
+                    start_x: 0.0,
+                    start_y: 0.0,
+                    end_x: 0.0,
+                    end_y: 0.0,
+                    control1_x: 0.0,
+                    control1_y: 0.0,
+                    control2_x: 0.0,
+                    control2_y: 0.0,
+                    parent: 0,
+                    child: 2,
+                },
+                TreeEdge {
+                    start_x: 0.0,
+                    start_y: 0.0,
+                    end_x: 0.0,
+                    end_y: 0.0,
+                    control1_x: 0.0,
+                    control1_y: 0.0,
+                    control2_x: 0.0,
+                    control2_y: 0.0,
+                    parent: 1,
+                    child: 2,
+                },
+            ],
+            width: 400.0,
+            height: 200.0,
+        };
+        let checked = HashSet::from([2]);
+        let complete = complete_ids(&layout, &checked);
+        assert!(complete.contains(&0) && complete.contains(&1) && complete.contains(&2));
+        assert!(check_rect(&layout.nodes[0]).is_none());
+        assert!(check_rect(&layout.nodes[1]).is_some());
+        let circle = check_rect(&layout.nodes[2]).unwrap();
+        assert_eq!(hit_check(&layout, circle.0 + 2.0, circle.1 + 2.0), Some(2));
+    }
+
+    #[test]
+    fn a_random_pill_says_the_skill_is_random() {
+        let mut node = card(0, TreeSource::Bred);
+        node.passives.push(TreePassive {
+            name: "(Random)".into(),
+            role: PassiveRole::Random,
+            rank: 0,
+            tier: PassiveTier::Random,
+            chevron_count: 1,
+            points_down: false,
+            description: random_passive_description().into(),
+        });
+        assert_eq!(random_passive_description(), "This skill is random.");
+        let layout = TreeLayout {
+            nodes: vec![node],
+            edges: Vec::new(),
+            width: 400.0,
+            height: 200.0,
+        };
+        let pill = pill_rect(&layout.nodes[0], 0);
+        assert_eq!(
+            hit_pill(&layout, pill.0 + 4.0, pill.1 + 4.0),
+            Some("This skill is random.")
+        );
     }
 }

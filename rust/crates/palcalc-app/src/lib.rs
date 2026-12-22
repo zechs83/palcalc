@@ -26,8 +26,10 @@
 //!   the window;
 //! - the Breeding Dashboard & Tree workspace ([`dashboard`], `tests/dashboard_parity.rs`):
 //!   Target Pals cards, their labels, Reset All Settings, and Start here next time;
-//! - the breeding tree ([`tree`], `tests/tree_parity.rs`): cards, connectors, and zoom.
+//! - the breeding tree ([`tree`], `tests/tree_parity.rs`): cards, connectors, and zoom;
+//! - the About overlay's credits and the license titles ([`about`]).
 
+pub mod about;
 pub mod dashboard;
 pub mod dotnet_path;
 pub mod english;

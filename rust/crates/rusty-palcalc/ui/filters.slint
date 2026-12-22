@@ -72,42 +72,64 @@ export component PalChecklist inherits Card {
     in property <bool> fill-height: false;
 
     VerticalLayout {
-        padding: 14px;
-        spacing: 8px;
-        Section { text: root.title; }
-        MutedText { text: root.help; }
-        LineEdit {
-            enabled: Filters.can-edit;
-            placeholder-text: root.wild ? "Search wild pals" : "Search bred pals";
-            text <=> root.query;
-            accessible-label: root.wild ? "Search wild pals" : "Search bred pals";
-            edited(text) => { Filters.query-edited(root.wild, text); }
+        // The dashboard list fills the tree pane. The header box is only as
+        // tall as its packed lines, so the leftover height goes to the rows.
+        // Search and the buttons stay 28px. The Filters tab keeps the roomier list.
+        padding: root.fill-height ? 8px : 14px;
+        spacing: root.fill-height ? 4px : 8px;
+        Rectangle {
+            vertical-stretch: 0;
+            height: pack.preferred-height;
+            pack := VerticalLayout {
+                alignment: start;
+                spacing: root.fill-height ? 4px : 8px;
+                Section { text: root.title; }
+                MutedText { text: root.help; }
+                LineEdit {
+                    min-height: root.fill-height ? 28px : 0px;
+                    max-height: root.fill-height ? 28px : 1000px;
+                    enabled: Filters.can-edit;
+                    placeholder-text: root.wild ? "Search wild pals" : "Search bred pals";
+                    text <=> root.query;
+                    accessible-label: root.wild ? "Search wild pals" : "Search bred pals";
+                    edited(text) => { Filters.query-edited(root.wild, text); }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Button {
+                        text: "Select all";
+                        min-width: 96px;
+                        min-height: root.fill-height ? 28px : 0px;
+                        max-height: root.fill-height ? 28px : 1000px;
+                        enabled: Filters.can-edit;
+                        clicked => { Filters.bulk(root.wild, 0); }
+                    }
+                    Button {
+                        text: "Clear";
+                        min-width: 96px;
+                        min-height: root.fill-height ? 28px : 0px;
+                        max-height: root.fill-height ? 28px : 1000px;
+                        enabled: Filters.can-edit;
+                        clicked => { Filters.bulk(root.wild, 1); }
+                    }
+                    Button {
+                        text: "Reset to defaults";
+                        min-width: 140px;
+                        min-height: root.fill-height ? 28px : 0px;
+                        max-height: root.fill-height ? 28px : 1000px;
+                        enabled: Filters.can-edit;
+                        clicked => { Filters.bulk(root.wild, 2); }
+                    }
+                }
+                MutedText { text: root.status; }
+            }
         }
-        HorizontalLayout {
-            spacing: 8px;
-            alignment: start;
-            Button {
-                text: "Select all";
-                min-width: 96px;
-                enabled: Filters.can-edit;
-                clicked => { Filters.bulk(root.wild, 0); }
-            }
-            Button {
-                text: "Clear";
-                min-width: 96px;
-                enabled: Filters.can-edit;
-                clicked => { Filters.bulk(root.wild, 1); }
-            }
-            Button {
-                text: "Reset to defaults";
-                min-width: 140px;
-                enabled: Filters.can-edit;
-                clicked => { Filters.bulk(root.wild, 2); }
-            }
-        }
-        MutedText { text: root.status; }
         ListView {
-            height: root.fill-height ? 120px : 280px;
+            // A set height keeps the dashboard rows at 120px even with stretch.
+            // The dashboard list grows with the pane; the Filters tab stays 280px.
+            min-height: root.fill-height ? 120px : 280px;
+            max-height: root.fill-height ? 100000px : 280px;
             vertical-stretch: root.fill-height ? 1 : 0;
             for pal in root.pals: HorizontalLayout {
                 padding-top: 2px;
