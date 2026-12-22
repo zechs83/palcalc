@@ -153,7 +153,7 @@ pub struct Prepared {
 
 /// The paths found. Paths share most of their Pals, so each Pal is listed once in `steps`
 /// (parents before children) and the paths point into that list.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Solution {
     pub steps: Vec<Step>,
     /// The paths, best first, as places in `steps`.
@@ -162,7 +162,7 @@ pub struct Solution {
 }
 
 /// One Pal of a breeding path, with the numbers the C# solver works out for it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Step {
     pub pal: PalIdx,
     /// [`data::Gender::Wildcard`] for either gender.
@@ -190,7 +190,7 @@ pub struct Step {
 }
 
 /// What kind of Pal a [`Step`] is.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum StepKind {
     /// A Pal already in the save.
     Owned(OwnedStep),
@@ -214,7 +214,7 @@ pub enum StepKind {
     },
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct OwnedStep {
     /// Place in the list of Pals given to [`SolverData::request`].
     pub source: usize,
@@ -224,7 +224,7 @@ pub struct OwnedStep {
     pub reversed: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BredStep {
     /// Places in [`Solution::steps`], always earlier than this one.
     pub parent1: usize,
@@ -239,7 +239,7 @@ pub struct BredStep {
 }
 
 /// An IV after breeding: `min..=max`, and whether the target cares about it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct IvRange {
     pub relevant: bool,
     pub min: i32,
@@ -247,7 +247,7 @@ pub struct IvRange {
 }
 
 /// The attacks each parent equips so the child inherits the wanted ones.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Inheritance {
     pub mode: Mode,
     pub parent1_loadout: Vec<Loadout>,
@@ -259,7 +259,7 @@ pub struct Inheritance {
 }
 
 /// One attack a parent equips.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Loadout {
     Attack(AttackRef),
     /// Any attack will do.
@@ -269,7 +269,7 @@ pub enum Loadout {
 }
 
 /// One surgery operation: adds `added`, taking off `removed` if given.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SurgeryOp {
     pub removed: Option<PassiveRef>,
     pub added: PassiveRef,

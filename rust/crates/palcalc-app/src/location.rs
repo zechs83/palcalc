@@ -5,7 +5,7 @@ use palcalc_savegame::{LocationType, PalLocation};
 
 /// Columns and rows of each container (C# `GameSettings.LocationTypeGridWidths` and
 /// `LocationTypeGridHeights`). `None` rows: one long list without tabs.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Grids {
     pub sizes: Vec<(LocationType, i32, Option<i32>)>,
 }
