@@ -62,7 +62,7 @@ The **Target** tab starts empty every time. Breeding paths are not saved: run th
 ## Known bugs and rough edges
 
 - This is a beta. Some screens haven't had much use outside testing yet.
-- **Linux desktop file:** Wayland only shows a window icon if a desktop file exists, so on Linux the program writes `rusty-palcalc.desktop` and its icon into your local share folder (`$XDG_DATA_HOME`, usually `~/.local/share`). Because of this, Rusty PalCalc also shows up in your app menu. These are the only files it writes outside its `data` folder. Delete `applications/rusty-palcalc.desktop` and `icons/hicolor/512x512/apps/rusty-palcalc.png` from that folder to remove them.
+- **No title-bar icon on Wayland.** Wayland desktops take a window's icon from an installed desktop file, and the program doesn't write one (it writes nothing outside its `data` folder), so the title bar shows a generic icon. Windows and X11 show the Rusty PalCalc icon.
 - **Results can vary a little** between searches with many equal paths. The best path stays the same, but the other paths in a long list can differ from the original app's list.
 - The search has the same limits as the original solver: it can miss a valid or faster plan. See [LIMITATIONS.md](LIMITATIONS.md).
 
