@@ -1,56 +1,68 @@
-//! Shared by the tests that compare with the C# app: running
-//! `rust/parity/PalCalc.AppParityDump`, and a repeatable random source.
+//! Shared by the app tests: saved answers, path cleanup, and a repeatable random source.
 
 #![allow(dead_code)]
 
 pub mod random_world;
 
-use std::path::Path;
-use std::process::Command;
-use std::sync::Mutex;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-/// One `dotnet` at a time: two builds of the same projects at once trip over each other.
-static DOTNET: Mutex<()> = Mutex::new(());
-
-/// Whether `PALCALC_SKIP_CSHARP_PARITY` says not to run C#.
-pub fn skip() -> bool {
-    let skip = std::env::var_os("PALCALC_SKIP_CSHARP_PARITY").is_some();
-    if skip {
-        eprintln!("PALCALC_SKIP_CSHARP_PARITY is set: not comparing with C#");
-    }
-    skip
+/// Where a saved answer lives.
+pub fn fixture_path(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name)
 }
 
-/// Runs `PalCalc.AppParityDump <command>` on `cases` and returns its list of answers.
-/// `name` keeps the files of different runs apart; the program runs in `cwd`.
-pub fn app_dump(command: &str, name: &str, cases: &[Value], cwd: &Path) -> Vec<Value> {
-    let _one_at_a_time = DOTNET.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"));
-    let input = dir.join(format!("{name}-{command}-cases.json"));
-    let out = dir.join(format!("{name}-{command}.json"));
-    std::fs::write(&input, serde_json::to_vec(cases).unwrap()).unwrap();
-    let project = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../parity/PalCalc.AppParityDump/PalCalc.AppParityDump.csproj");
-    let status = Command::new("dotnet")
-        .args(["run", "-c", "Release", "--project"])
-        .arg(&project)
-        .arg("--")
-        .arg(command)
-        .arg(&input)
-        .arg(&out)
-        .current_dir(cwd)
-        // cargo test holds cargo's lock: the solver bridge must not run cargo.
-        .env("SkipCargoBuild", "true")
-        // Local time is then UTC, as Rust writes it.
-        .env("TZ", "UTC")
-        .stdout(std::process::Stdio::null())
-        .status()
-        .expect("running `dotnet` (needs the .NET SDK; set PALCALC_SKIP_CSHARP_PARITY=1 to skip)");
-    assert!(status.success(), "PalCalc.AppParityDump failed: {status}");
-    let all: Value = serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
-    all.as_array().expect("a list").clone()
+/// Compares `answer` with `tests/fixtures/<name>`, or writes that file when
+/// `PALCALC_WRITE_FIXTURES` is set.
+pub fn lock_fixture(name: &str, answer: &Value) {
+    let path = fixture_path(name);
+    if std::env::var_os("PALCALC_WRITE_FIXTURES").is_some() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, serde_json::to_vec(answer).unwrap()).unwrap();
+        return;
+    }
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|_| panic!("missing fixture {}", path.display()));
+    let want: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(answer, &want, "{name} changed");
+}
+
+/// Text that is the same on every computer: forward slashes, a plain space before
+/// AM/PM, Unix line endings, and the test scratch folder written as `<tmp>`.
+pub fn stable_text(text: &str) -> String {
+    let mut out = text
+        .replace('\\', "/")
+        .replace('\u{202f}', " ")
+        .replace("\r\n", "\n");
+    let tmp = env!("CARGO_TARGET_TMPDIR").replace('\\', "/");
+    if !tmp.is_empty() {
+        out = out.replace(&tmp, "<tmp>");
+    }
+    // A saved answer must not keep this computer's home folder.
+    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+        let home = home.to_string_lossy().replace('\\', "/");
+        if home.len() > 1 {
+            out = out.replace(&home, "<home>");
+        }
+    }
+    out
+}
+
+/// [`stable_text`] on every string in a JSON value.
+pub fn stable_value(value: &Value) -> Value {
+    match value {
+        Value::String(text) => Value::String(stable_text(text)),
+        Value::Array(items) => Value::Array(items.iter().map(stable_value).collect()),
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(key, item)| (key.clone(), stable_value(item)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
 }
 
 /// A small, repeatable random source (xorshift64*).

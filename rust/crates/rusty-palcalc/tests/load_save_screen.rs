@@ -4,7 +4,7 @@
 //! Game Settings; settings written half a second after the last change; a save that won't
 //! load; the start-here checkbox; and the "Something went wrong" box.
 //!
-//! The words themselves are checked against the C# app by palcalc-app's
+//! The words themselves are locked by palcalc-app's
 //! `tests/load_save_parity.rs`; this checks that the window shows them at the right time.
 //! The worlds are the made-up ones from palcalc-savegame's tests.
 //!

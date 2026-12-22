@@ -1,11 +1,7 @@
-//! Checks what the Target screen shows ([`palcalc_app::target`]) against the C# Avalonia
-//! app's `TargetSelectionViewModel`, presets, and Next button (through
-//! `rust/parity/PalCalc.AppParityDump target`). Each case may load a world and restore
-//! presets, then types in the pickers, picks rows, sets IVs, resets, applies and edits
-//! presets, and clicks a Filters guild; after every step both sides must show the same
-//! form, summary, warnings, presets, and Next button.
-//!
-//! Needs the .NET SDK. `PALCALC_SKIP_CSHARP_PARITY=1` skips it (CI never does).
+//! Checks what the Target screen shows ([`palcalc_app::target`]). Each case may load a
+//! world and restore presets, then types in the pickers, picks rows, sets IVs, resets,
+//! applies and edits presets, and clicks a Filters guild. After every step the form,
+//! summary, warnings, presets, and Next button are compared with the saved answers.
 
 mod common;
 
@@ -15,8 +11,8 @@ mod savegame_common;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use common::Rng;
 use common::random_world::{random_world, world_json};
-use common::{Rng, app_dump, skip};
 use palcalc_app::filters::{GuildNode, fresh_tree, has_usable_sources, source_pals};
 use palcalc_app::load_save::summary as load_summary;
 use palcalc_app::navigation::{self, NavState, TARGET_TAB};
@@ -404,68 +400,36 @@ fn random_step(rng: &mut Rng, catalogs: &Catalogs, worlds: &[String]) -> Value {
 fn compare(name: &str, cases: &[Value], made: &[BTreeMap<String, WorldContents>]) -> usize {
     let db = GameData::embedded();
     let home = home_folder();
-    let cwd = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let csharp = app_dump("target", name, cases, cwd);
-    assert_eq!(csharp.len(), cases.len());
+    let mut answers = Vec::new();
     let mut states = 0;
     for (i, case) in cases.iter().enumerate() {
         if case.get("options").is_some() {
             let rust = catalogs_json(db);
-            assert_eq!(
-                rust["species"], csharp[i]["species"],
-                "{name} catalog species"
-            );
-            assert_eq!(
-                rust["passives"], csharp[i]["passives"],
-                "{name} catalog passives"
-            );
-            // C# PalElement's constructor takes `englishName`, which the JSON `Name` never
-            // fills, so every attack's ElementName is empty there. Rust reads the name.
-            let rust_attacks = rust["attacks"].as_array().unwrap();
-            let csharp_attacks = csharp[i]["attacks"].as_array().unwrap();
-            assert_eq!(
-                rust_attacks.len(),
-                csharp_attacks.len(),
-                "{name} catalog attacks"
-            );
-            for (left, right) in rust_attacks.iter().zip(csharp_attacks) {
-                assert_eq!(left[0], right[0], "{name} attack name");
-                assert_eq!(right[1], "", "{name} C# now reads element names");
+            for attack in rust["attacks"].as_array().unwrap() {
                 assert!(
-                    left[1].as_str().is_some_and(|s| !s.is_empty()),
-                    "{name} Rust attack element"
+                    attack[1].as_str().is_some_and(|s| !s.is_empty()),
+                    "{name} attack element"
                 );
             }
+            answers.push(rust);
             continue;
         }
         let rust = run_rust(case, &made[i], db, &home);
-        let a = rust["states"].as_array().unwrap();
-        let b = csharp[i]["states"].as_array().unwrap();
-        assert_eq!(a.len(), b.len(), "{name} case {i} state count");
-        for (s, (left, right)) in a.iter().zip(b).enumerate() {
-            if left != right {
-                panic!("{name} case {i} state {s}\nRust: {left}\nC#:   {right}");
-            }
-            states += 1;
-        }
+        states += rust["states"].as_array().unwrap().len();
+        answers.push(common::stable_value(&rust));
     }
+    common::lock_fixture(&format!("{name}-target.json"), &json!(answers));
     states
 }
 
 #[test]
-fn catalogs_match_csharp() {
-    if skip() {
-        return;
-    }
+fn catalogs_hold() {
     let cases = vec![json!({ "options": true })];
     compare("options", &cases, &[BTreeMap::new()]);
 }
 
 #[test]
-fn random_edits_match_csharp() {
-    if skip() {
-        return;
-    }
+fn random_edits_hold() {
     let db = GameData::embedded();
     let catalogs = Catalogs::new(db);
     let mut rng = Rng(0x5C_7A46);
@@ -503,9 +467,6 @@ fn random_edits_match_csharp() {
     }
 
     let states = compare("random", &cases, &made_worlds);
-    eprintln!(
-        "{} cases, {states} screen states shown the same",
-        cases.len()
-    );
+    eprintln!("{} cases, {states} screen states", cases.len());
     assert!(states > 200);
 }

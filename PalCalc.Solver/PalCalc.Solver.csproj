@@ -22,8 +22,6 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="PalCalc.Solver.Tests" />
-    <!-- RUST-SOLVER: lets the bridge tests (rust/bridge/) compare the Rust port against internal C# formulas. Delete with the C# bridge. -->
-    <InternalsVisibleTo Include="PalCalc.Solver.Rust.Tests" />
   </ItemGroup>
 
 </Project>

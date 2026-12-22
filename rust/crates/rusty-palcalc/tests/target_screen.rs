@@ -3,7 +3,7 @@
 //! search, then a click or Enter), a bad IV, Reset, and a preset saved to
 //! `data/presets.json` and still there after a restart.
 //!
-//! The words and rules are checked against the C# app by palcalc-app's
+//! The words and rules are locked by palcalc-app's
 //! `tests/target_parity.rs`; this checks that the window shows them and that the
 //! callbacks reach them. The world is the made-up one from palcalc-savegame's tests with
 //! the most players, then the most Pals, then the first path.

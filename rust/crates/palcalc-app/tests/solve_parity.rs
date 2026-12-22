@@ -1,10 +1,6 @@
-//! Checks what the Solve screen shows before a search ([`palcalc_app::solve`]) against
-//! the C# Avalonia app's solver and surgery view models (through
-//! `rust/parity/PalCalc.AppParityDump solve`). Boxes, the surgery list, and the
-//! readiness sentences are compared after every edit. The search itself runs in the
-//! window test.
-//!
-//! Needs the .NET SDK. `PALCALC_SKIP_CSHARP_PARITY=1` skips it (CI never does).
+//! Checks what the Solve screen shows before a search ([`palcalc_app::solve`]). Boxes,
+//! the surgery list, and the readiness sentences are compared with the saved answers
+//! after every edit. The search itself runs in the window test.
 
 mod common;
 
@@ -13,10 +9,10 @@ mod savegame_common;
 
 use std::path::Path;
 
-use common::{app_dump, skip};
 use palcalc_app::filters::{fresh_tree, source_pals};
 use palcalc_app::remembered::Remembered;
 use palcalc_app::saves::load_save;
+use palcalc_app::search::processor_count;
 use palcalc_app::solve::{self, SolveInputs};
 use palcalc_app::target::{Catalogs, TargetEditor, view as target_view};
 use palcalc_data::GameData;
@@ -24,10 +20,7 @@ use palcalc_savegame::LoadedWorld;
 use serde_json::{Value, json};
 
 #[test]
-fn solve_screen_matches_csharp() {
-    if skip() {
-        return;
-    }
+fn solve_screen_holds() {
     let db = GameData::embedded();
     let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("solve-parity");
     let _ = std::fs::remove_dir_all(&root);
@@ -65,8 +58,9 @@ fn solve_screen_matches_csharp() {
             {"op": "box", "which": 4, "text": "0"},
         ]}),
     ];
-    let dumped = app_dump("solve", "solve", &cases, &root);
-    for (case, dump) in cases.iter().zip(dumped) {
+    let cores = processor_count();
+    let mut answers = Vec::new();
+    for case in &cases {
         let mut remembered = Remembered::new(db);
         let mut editor = TargetEditor::default();
         let mut query = String::new();
@@ -74,22 +68,14 @@ fn solve_screen_matches_csharp() {
         let loaded = case["world"]
             .as_str()
             .and_then(|folder| load_save(folder, "", db).ok());
-        let cores = dump["cores"].as_i64().unwrap() as i32;
-        let states = dump["states"].as_array().unwrap();
-        // The pieces that don't change between steps, so compare stays under clippy's argument cap.
         let fixed = Fixed {
             db,
             catalogs: &catalogs,
             loaded: loaded.as_ref(),
             cores,
         };
-        compare(&fixed, &remembered, &editor, &query, &states[0]);
-        for (step, state) in case["steps"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .zip(states.iter().skip(1))
-        {
+        let mut states = vec![state_json(&fixed, &remembered, &editor, &query)];
+        for step in case["steps"].as_array().unwrap() {
             apply(
                 db,
                 &catalogs,
@@ -98,9 +84,11 @@ fn solve_screen_matches_csharp() {
                 &mut query,
                 step,
             );
-            compare(&fixed, &remembered, &editor, &query, state);
+            states.push(state_json(&fixed, &remembered, &editor, &query));
         }
+        answers.push(json!(states));
     }
+    common::lock_fixture("solve.json", &json!(answers));
 }
 
 fn apply(
@@ -162,13 +150,12 @@ struct Fixed<'a> {
     cores: i32,
 }
 
-fn compare(
+fn state_json(
     fixed: &Fixed<'_>,
     remembered: &Remembered,
     editor: &TargetEditor,
     query: &str,
-    state: &Value,
-) {
+) -> Value {
     let Fixed {
         db,
         catalogs,
@@ -208,43 +195,26 @@ fn compare(
         },
         query,
     );
-    assert_eq!(shown.save_summary, state["save"].as_str().unwrap());
-    assert_eq!(shown.target_summary, state["target"].as_str().unwrap());
-    assert_eq!(shown.readiness, state["readiness"].as_str().unwrap());
-    assert_eq!(shown.settings_help, state["help"].as_str().unwrap());
-    assert_eq!(shown.settings_valid, state["valid"].as_bool().unwrap());
-    assert_eq!(shown.time_assumption, state["time"].as_str().unwrap());
-    assert_eq!(shown.surgery_help, state["surgeryHelp"].as_str().unwrap());
-    assert_eq!(
-        shown.surgery_status,
-        state["surgeryStatus"].as_str().unwrap()
-    );
-    assert_eq!(shown.can_run, state["canRun"].as_bool().unwrap());
-    assert_eq!(shown.can_edit, state["canEdit"].as_bool().unwrap());
-    assert_eq!(
-        remembered.solver.max_breeding_steps,
-        state["breeding"].as_str().unwrap()
-    );
-    assert_eq!(
-        remembered.solver.max_solver_iterations,
-        state["iterations"].as_str().unwrap()
-    );
-    assert_eq!(
-        remembered.surgery.max_gold_cost_text,
-        state["gold"].as_str().unwrap()
-    );
-    let rows = state["rows"].as_array().unwrap();
-    assert_eq!(
-        shown.surgery_rows.len(),
-        rows.len(),
-        "{}",
-        shown.surgery_status
-    );
-    for (row, dumped) in shown.surgery_rows.iter().zip(rows) {
-        assert_eq!(row.name, dumped[0].as_str().unwrap());
-        assert_eq!(row.detail, dumped[1].as_str().unwrap(), "{}", row.name);
-        assert_eq!(row.allowed, dumped[2].as_bool().unwrap(), "{}", row.name);
-    }
+    // The help sentence names this computer's core count.
+    let help = shown
+        .settings_help
+        .replace(&format!("({cores})"), "(<cores>)");
+    json!({
+        "save": shown.save_summary,
+        "target": shown.target_summary,
+        "readiness": shown.readiness,
+        "help": help,
+        "valid": shown.settings_valid,
+        "time": shown.time_assumption,
+        "surgeryHelp": shown.surgery_help,
+        "surgeryStatus": shown.surgery_status,
+        "canRun": shown.can_run,
+        "canEdit": shown.can_edit,
+        "breeding": remembered.solver.max_breeding_steps,
+        "iterations": remembered.solver.max_solver_iterations,
+        "gold": remembered.surgery.max_gold_cost_text,
+        "rows": shown.surgery_rows.iter().map(|row| json!([row.name, row.detail, row.allowed])).collect::<Vec<_>>(),
+    })
 }
 
 fn first_world(root: &Path) -> String {

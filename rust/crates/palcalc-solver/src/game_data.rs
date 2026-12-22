@@ -2,8 +2,8 @@
 //! as JSON and it is kept here under a numeric handle so each search doesn't resend ~10 MB;
 //! Rust callers build the same lists from `palcalc-data` instead (`native.rs`).
 //!
-//! Everything refers to other entries by index into these lists, in the order C# assigns
-//! when it builds the JSON (see `rust/bridge/PROTOCOL.md`).
+//! Everything refers to other entries by index into these lists, in the order the solver
+//! assigns when it builds the lists from `palcalc-data`.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};

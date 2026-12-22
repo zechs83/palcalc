@@ -1,5 +1,5 @@
 //! JSON read and written the way the C# app's `System.Text.Json` settings do, so the
-//! files in `data/` stay interchangeable with PalCalc Avalonia Edition:
+//! files in `data/` keep the same JSON rules:
 //!
 //! - **Reading:** strict JSON, plus `//` and `/* */` comments and a trailing comma after
 //!   the last item (`ReadCommentHandling.Skip`, `AllowTrailingCommas`). A UTF-8 byte-order

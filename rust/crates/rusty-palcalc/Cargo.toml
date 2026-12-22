@@ -45,6 +45,6 @@ palcalc-gvas = { path = "../palcalc-gvas" }
 palcalc-save = { path = "../palcalc-save" }
 serde_json = "1"
 
-# Fonts are found through fontconfig, loaded at runtime (see prototypes/slint-trial).
+# Fonts are found through fontconfig, loaded at runtime.
 [target.'cfg(target_os = "linux")'.dependencies]
 fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }

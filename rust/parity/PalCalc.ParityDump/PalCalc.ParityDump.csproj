@@ -1,11 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
     Writes what the C# engine reads (game data, unpacked saves as hashes, the save reader's
-    events, the players, world details, and Pals read from saves, and what the solver bridge
-    sends the Rust solver) as plain JSON, so the Rust crates in rust/ can be checked against
-    it (rust/crates/*/tests/*parity*.rs run it). Not shipped. It stays when the C# app is
-    removed, as long as Rust is checked against upstream's C# code; the solver-* and path-text
-    commands go with the bridge and the app.
+    events, the players, world details, and Pals read from saves, and the C# solver's best
+    path) as plain JSON, so the Rust crates in rust/ can be checked against it
+    (rust/crates/*/tests/*parity*.rs run it). Not shipped.
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -34,31 +32,5 @@
     <ProjectReference Include="..\..\..\PalCalc.Model\PalCalc.Model.csproj" />
     <ProjectReference Include="..\..\..\PalCalc.SaveReader\PalCalc.SaveReader.csproj" />
     <ProjectReference Include="..\..\..\PalCalc.Solver\PalCalc.Solver.csproj" />
-  </ItemGroup>
-
-  <!--
-    The solver bridge's own code, compiled in (not referenced), so solver-game-data and
-    solver-requests can write exactly what C# sends the Rust solver, through its internal
-    builders, without building or loading the Rust library (the bridge project would run cargo).
-  -->
-  <PropertyGroup>
-    <!-- The bridge's LibraryImport code needs it. -->
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-  </PropertyGroup>
-  <ItemGroup>
-    <Compile Include="..\..\bridge\PalCalc.Solver.Rust\*.cs" LinkBase="SolverBridge" />
-  </ItemGroup>
-
-  <!--
-    The Avalonia app's text formatters (plain C#, no screens), compiled in the same way, so
-    path-text writes exactly what the app shows for a path. Only read from here; they go
-    with the app.
-  -->
-  <ItemGroup>
-    <Compile Include="..\..\..\PalCalc.UI.Avalonia\Services\BreedingPathFormatter.cs" LinkBase="AppText" />
-    <Compile Include="..\..\..\PalCalc.UI.Avalonia\Services\BreedingResultFormatter.cs" LinkBase="AppText" />
-    <Compile Include="..\..\..\PalCalc.UI.Avalonia\Services\PalLocationFormatter.cs" LinkBase="AppText" />
-    <Compile Include="..\..\..\PalCalc.UI.Avalonia\Services\GenderReverser.cs" LinkBase="AppText" />
-    <Compile Include="..\..\..\PalCalc.UI.Avalonia\Services\EnglishText.cs" LinkBase="AppText" />
   </ItemGroup>
 </Project>
