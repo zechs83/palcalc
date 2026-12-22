@@ -1,5 +1,5 @@
 // The Target tab: pick a Pal, passives, attacks, gender, and minimum IVs. The same editor
-// will sit on the Breeding Dashboard & Tree. Rust fills Target (src/app.rs) from
+// sits on the Breeding Dashboard & Tree. Rust fills Target (src/app.rs) from
 // palcalc-app's target module. The Target tab's form is never saved; presets are.
 import { Button, ComboBox, LineEdit, ScrollView, Palette } from "std-widgets.slint";
 import { Theme, MutedText, InvalidText, Card, ErrorBox, SearchDropDown, DropItem } from "widgets.slint";
@@ -141,58 +141,47 @@ component SlotPair inherits HorizontalLayout {
     }
 }
 
-export component TargetPage inherits Rectangle {
+// The shared Target editor: Pal, gender, skills, and minimum IVs. The Target tab
+// and the Breeding Dashboard both show this, bound to the same Target global.
+export component TargetEditorForm inherits VerticalLayout {
+    // The dashboard pane is too narrow for all three IV boxes on one line.
+    in property <bool> narrow: false;
+    alignment: start;
+    spacing: 10px;
+
     HorizontalLayout {
-        padding-top: 8px;
-        spacing: 16px;
-
-        ScrollView {
+        spacing: 8px;
+        VerticalLayout {
+            horizontal-stretch: 2;
+            spacing: 4px;
+            Text { text: "Pal"; font-weight: 600; }
+            SearchDropDown {
+                text: Target.species-query;
+                placeholder: "Search species";
+                items: Target.picker-items;
+                accessible-name: "Target species";
+                active: Target.open-picker == 0;
+                opened => { Target.picker-opened(0); }
+                searched(text) => { Target.picker-searched(text); }
+                picked(index) => { Target.species-picked(index); }
+                cleared => { Target.species-cleared(); }
+                dismissed => { Target.picker-dismissed(); }
+            }
+        }
+        VerticalLayout {
             horizontal-stretch: 1;
-            VerticalLayout {
-                alignment: start;
-                spacing: 10px;
-                Text {
-                    text: "Choose a breeding target";
-                    font-size: 26px;
-                    font-weight: 600;
+            spacing: 4px;
+            Text { text: "Gender"; font-weight: 600; }
+            ComboBox {
+                model: ["Any", "Male", "Female"];
+                current-index: Target.gender-index;
+                accessible-label: "Gender";
+                selected(value) => {
+                    Target.gender-picked(self.current-index);
                 }
-                MutedText {
-                    text: "Pick a species, required or optional passives, attack skills, a gender, and minimum IVs. The solver searches for a Pal that matches.";
-                }
-
-                HorizontalLayout {
-                    spacing: 8px;
-                    VerticalLayout {
-                        horizontal-stretch: 2;
-                        spacing: 4px;
-                        Text { text: "Pal"; font-weight: 600; }
-                        SearchDropDown {
-                            text: Target.species-query;
-                            placeholder: "Search species";
-                            items: Target.picker-items;
-                            accessible-name: "Target species";
-                            active: Target.open-picker == 0;
-                            opened => { Target.picker-opened(0); }
-                            searched(text) => { Target.picker-searched(text); }
-                            picked(index) => { Target.species-picked(index); }
-                            cleared => { Target.species-cleared(); }
-                            dismissed => { Target.picker-dismissed(); }
-                        }
-                    }
-                    VerticalLayout {
-                        horizontal-stretch: 1;
-                        spacing: 4px;
-                        Text { text: "Gender"; font-weight: 600; }
-                        ComboBox {
-                            model: ["Any", "Male", "Female"];
-                            current-index: Target.gender-index;
-                            accessible-label: "Gender";
-                            selected(value) => {
-                                Target.gender-picked(self.current-index);
-                            }
-                        }
-                    }
-                }
+            }
+        }
+    }
 
                 Card {
                     VerticalLayout {
@@ -349,35 +338,53 @@ export component TargetPage inherits Rectangle {
                         MutedText {
                             text: "Enter the lowest IV you want for each stat, from 0 to 100. Leave a box blank (or 0) to accept any value.";
                         }
-                        HorizontalLayout {
-                            spacing: 12px;
-                            alignment: start;
+                        // The dashboard pane is too narrow for all three boxes, so Min DEF
+                        // drops to the next line, like the C# editor's wrapping row.
+                        VerticalLayout {
+                            spacing: 6px;
                             HorizontalLayout {
-                                spacing: 6px;
-                                Text { text: "Min HP"; vertical-alignment: center; }
-                                LineEdit {
-                                    width: 64px;
-                                    text: Target.min-hp;
-                                    placeholder-text: "Any";
-                                    accessible-label: "Minimum HP IV";
-                                    edited(text) => { Target.iv-edited(0, text); }
-                                    Tooltip { text: @markdown("The lowest HP IV the bred pal should have, from 0 to 100."); }
+                                spacing: 12px;
+                                alignment: start;
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    Text { text: "Min HP"; vertical-alignment: center; }
+                                    LineEdit {
+                                        width: 64px;
+                                        text: Target.min-hp;
+                                        placeholder-text: "Any";
+                                        accessible-label: "Minimum HP IV";
+                                        edited(text) => { Target.iv-edited(0, text); }
+                                        Tooltip { text: @markdown("The lowest HP IV the bred pal should have, from 0 to 100."); }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    Text { text: "Min ATK"; vertical-alignment: center; }
+                                    LineEdit {
+                                        width: 64px;
+                                        text: Target.min-attack;
+                                        placeholder-text: "Any";
+                                        accessible-label: "Minimum Attack IV";
+                                        edited(text) => { Target.iv-edited(1, text); }
+                                        Tooltip { text: @markdown("The lowest Attack IV the bred pal should have, from 0 to 100."); }
+                                    }
+                                }
+                                if !root.narrow: HorizontalLayout {
+                                    spacing: 6px;
+                                    Text { text: "Min DEF"; vertical-alignment: center; }
+                                    LineEdit {
+                                        width: 64px;
+                                        text: Target.min-defense;
+                                        placeholder-text: "Any";
+                                        accessible-label: "Minimum Defense IV";
+                                        edited(text) => { Target.iv-edited(2, text); }
+                                        Tooltip { text: @markdown("The lowest Defense IV the bred pal should have, from 0 to 100."); }
+                                    }
                                 }
                             }
-                            HorizontalLayout {
+                            if root.narrow: HorizontalLayout {
                                 spacing: 6px;
-                                Text { text: "Min ATK"; vertical-alignment: center; }
-                                LineEdit {
-                                    width: 64px;
-                                    text: Target.min-attack;
-                                    placeholder-text: "Any";
-                                    accessible-label: "Minimum Attack IV";
-                                    edited(text) => { Target.iv-edited(1, text); }
-                                    Tooltip { text: @markdown("The lowest Attack IV the bred pal should have, from 0 to 100."); }
-                                }
-                            }
-                            HorizontalLayout {
-                                spacing: 6px;
+                                alignment: start;
                                 Text { text: "Min DEF"; vertical-alignment: center; }
                                 LineEdit {
                                     width: 64px;
@@ -394,6 +401,27 @@ export component TargetPage inherits Rectangle {
                         if !Target.defense-ok: InvalidText { text: Target.defense-hint; }
                     }
                 }
+}
+
+export component TargetPage inherits Rectangle {
+    HorizontalLayout {
+        padding-top: 8px;
+        spacing: 16px;
+
+        ScrollView {
+            horizontal-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                spacing: 10px;
+                Text {
+                    text: "Choose a breeding target";
+                    font-size: 26px;
+                    font-weight: 600;
+                }
+                MutedText {
+                    text: "Pick a species, required or optional passives, attack skills, a gender, and minimum IVs. The solver searches for a Pal that matches.";
+                }
+                TargetEditorForm { }
             }
         }
 

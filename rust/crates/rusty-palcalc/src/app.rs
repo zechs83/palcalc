@@ -9,7 +9,10 @@
 //! - The Solve tab (C# `SolverResultsViewModel`) follows palcalc-app's `solve` module for
 //!   the sentences. The search itself runs here, on a background thread, with Pause and
 //!   Cancel. Paths are not saved. Clearing the Pal on Target stops a running search and
-//!   drops its paths.
+//!   drops its paths, unless that search belongs to another Target Pal card.
+//! - The Breeding Dashboard & Tree (C# `TargetPalListViewModel`) uses the same Target
+//!   editor, Filters, and Solve objects. Cards go to `data/targets.json` half a second
+//!   after a change. Which card is selected, and each card's last search, stay in memory.
 //! - Saves are read on a background thread, so the window stays responsive; the result
 //!   comes back to the window's thread.
 //! - Settings are written to `data/settings.json` half a second after the last change, and
@@ -27,6 +30,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::{Duration, Instant};
 
+use palcalc_app::dashboard::{
+    EMPTY_MESSAGE, EMPTY_TITLE, RESET_CONFIRM, RESET_MESSAGE, RESET_TITLE, SEARCH_STOPPED_DELETED,
+    TargetPals, card_view, reset_all_settings,
+};
 use palcalc_app::files::{DateTime, Store};
 use palcalc_app::filters::{
     Bulk, GuildNode, allow_options, allow_status, bulk, container_rows, fresh_tree,
@@ -42,7 +49,7 @@ use palcalc_app::remembered::CONTAINER_KEYS;
 use palcalc_app::remembered::{
     GameBox, GameSettingsBoxes, Remembered, SolverBoxes, SurgeryChoices, is_blank, same_path,
 };
-use palcalc_app::results::{self, ResultRow};
+use palcalc_app::results::{self, ResultRow, format_results_header};
 use palcalc_app::saves::{DetectedSave, find_saves, home_folder, load_save, normalize_save_path};
 use palcalc_app::search::{
     check_settings, game_settings_message, grids, processor_count, read_limits, search_settings,
@@ -65,8 +72,9 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, Vec
 
 use crate::portraits::portrait;
 use crate::{
-    ContainerItem, Crash, Dialog, DropItem, Filters, LoadSave, MainWindow, Nav, PalCheckItem,
-    PalRowItem, PathItem, PresetItem, SaveChoiceItem, Solve, SurgeryItem, Target, TreeRowItem,
+    ContainerItem, Crash, Dashboard, Dialog, DropItem, Filters, LoadSave, MainWindow, Nav,
+    PalCheckItem, PalRowItem, PathItem, PresetItem, ResultTableItem, SaveChoiceItem, Solve,
+    SurgeryItem, Target, TargetCardItem, TreeRowItem,
 };
 
 /// Where problems are reported.
@@ -188,6 +196,25 @@ struct State {
     /// Bumped to scroll the Solve page to Run, or down to the breeding steps.
     scroll_run: i32,
     scroll_steps: i32,
+    /// Dashboard Target Pals. Restored with no card selected.
+    target_pals: TargetPals,
+    /// Last finished search for each card, this session only.
+    sessions: HashMap<String, CardSession>,
+    targets_dirty: bool,
+    /// Kept so a later tree (Phase 5e-2) can draw the selected path.
+    solve_solution: Option<palcalc_solver::native::Solution>,
+}
+
+/// One card's last solve, held in memory until the app closes.
+#[derive(Clone, Default)]
+struct CardSession {
+    rows: Vec<ResultRow>,
+    selected: i32,
+    outcome: String,
+    outcome_error: bool,
+    status: String,
+    elapsed: String,
+    solution: Option<palcalc_solver::native::Solution>,
 }
 
 /// What Run captured, so a later edit can say the search is still using the old ones.
@@ -220,6 +247,8 @@ struct Inner {
     solver: Option<Arc<SolverData>>,
     surgery_model: Rc<VecModel<SurgeryItem>>,
     path_model: Rc<VecModel<PathItem>>,
+    card_model: Rc<VecModel<TargetCardItem>>,
+    result_model: Rc<VecModel<ResultTableItem>>,
     /// Ticks the run clock while a search is going.
     solve_timer: Timer,
 }
@@ -240,6 +269,7 @@ enum TargetDialog {
         label: String,
         overwrite: Option<usize>,
         delete: Option<usize>,
+        reset: bool,
     },
 }
 
@@ -264,6 +294,7 @@ impl App {
             store.load_presets(),
         );
         remembered.restore(db, &settings, &targets, &presets);
+        let target_pals = TargetPals::restore(db, &remembered.targets);
         let inner = Rc::new(Inner {
             ui: ui.as_weak(),
             db,
@@ -311,6 +342,10 @@ impl App {
                 solve_elapsed: String::new(),
                 scroll_run: 0,
                 scroll_steps: 0,
+                target_pals,
+                sessions: HashMap::new(),
+                targets_dirty: false,
+                solve_solution: None,
             }),
             save_timer: Timer::default(),
             tree_model: Rc::new(VecModel::default()),
@@ -327,6 +362,8 @@ impl App {
             },
             surgery_model: Rc::new(VecModel::default()),
             path_model: Rc::new(VecModel::default()),
+            card_model: Rc::new(VecModel::default()),
+            result_model: Rc::new(VecModel::default()),
             solve_timer: Timer::default(),
         });
         APP.with(|slot| *slot.borrow_mut() = Some(Rc::downgrade(&inner)));
@@ -340,6 +377,11 @@ impl App {
         let solve = ui.global::<Solve>();
         solve.set_surgery(ModelRc::from(inner.surgery_model.clone()));
         solve.set_paths(ModelRc::from(inner.path_model.clone()));
+        let dashboard = ui.global::<Dashboard>();
+        dashboard.set_cards(ModelRc::from(inner.card_model.clone()));
+        dashboard.set_results(ModelRc::from(inner.result_model.clone()));
+        dashboard.set_empty_title(EMPTY_TITLE.into());
+        dashboard.set_empty_message(EMPTY_MESSAGE.into());
         connect(&ui, &inner);
         inner.push_game_texts();
         inner.push();
@@ -473,6 +515,13 @@ fn connect(ui: &MainWindow, inner: &Rc<Inner>) {
     on!(dialog, on_cancel, |me| me.dialog_cancel());
     on!(nav, on_select_tab, |me, index| me.select_tab(index));
     on!(nav, on_next, |me| me.next());
+    on!(nav, on_reset, |me| me.ask_reset());
+    let dashboard = ui.global::<Dashboard>();
+    on!(dashboard, on_new_target, |me| me.new_target());
+    on!(dashboard, on_select_card, |me, index| me.select_card(index));
+    on!(dashboard, on_delete_card, |me, index| me.delete_card(index));
+    on!(dashboard, on_start_here_toggled, |me| me
+        .start_here_toggled());
     let solve = ui.global::<Solve>();
     on!(solve, on_box_edited, |me, which, text| me
         .box_edited(which, &text));
@@ -641,6 +690,20 @@ impl Inner {
 
     fn mark_settings(self: &Rc<Self>) {
         self.state.borrow_mut().settings_dirty = true;
+        self.schedule_save();
+    }
+
+    /// Cards go to `targets.json` on the same delay as settings.
+    fn mark_targets(self: &Rc<Self>) {
+        {
+            let mut s = self.state.borrow_mut();
+            s.remembered.targets = s.target_pals.saved_targets();
+            s.targets_dirty = true;
+        }
+        self.schedule_save();
+    }
+
+    fn schedule_save(self: &Rc<Self>) {
         if self.options.save_delay.is_zero() {
             self.flush();
             return;
@@ -663,6 +726,12 @@ impl Inner {
                 s.settings_dirty = false;
                 let file = s.remembered.capture_settings(self.db);
                 s.store.save_settings(&file);
+            }
+            if s.targets_dirty {
+                s.targets_dirty = false;
+                s.remembered.targets = s.target_pals.saved_targets();
+                let file = s.remembered.capture_targets(self.db);
+                s.store.save_targets(&file);
             }
         }
         self.push();
@@ -712,6 +781,9 @@ impl Inner {
             s.rows.clear();
             s.tree.clear();
             s.summary = Summary::default();
+            // Paths belong to the save that was on screen. Cards stay.
+            s.sessions.clear();
+            s.solve_solution = None;
             s.remembered.world_folder = None;
             s.show_other_tabs = navigation::show_other_tabs(s.show_other_tabs, false, true);
             s.tab = navigation::allowed_tab(s.tab, s.show_other_tabs);
@@ -720,6 +792,7 @@ impl Inner {
             path.clone_into(&mut s.remembered.save_path);
             path
         };
+        self.abandon_solve();
         self.push();
         self.push_rows();
         let (home, db) = (self.options.home.clone(), self.db);
@@ -907,6 +980,9 @@ impl Inner {
     fn tree_clicked(self: &Rc<Self>, guild: i32, player: i32) {
         {
             let mut s = self.state.borrow_mut();
+            if s.solve_running {
+                return;
+            }
             let s = &mut *s;
             let Some(g) = usize::try_from(guild).ok().and_then(|g| s.tree.get_mut(g)) else {
                 return;
@@ -929,6 +1005,9 @@ impl Inner {
     fn container_clicked(self: &Rc<Self>, index: i32) {
         {
             let mut s = self.state.borrow_mut();
+            if s.solve_running {
+                return;
+            }
             let Some(&key) = usize::try_from(index)
                 .ok()
                 .and_then(|i| CONTAINER_KEYS.get(i))
@@ -943,6 +1022,9 @@ impl Inner {
     }
 
     fn pal_query_edited(self: &Rc<Self>, wild: bool, text: &str) {
+        if self.state.borrow().solve_running {
+            return;
+        }
         text.clone_into(&mut self.state.borrow_mut().pal_queries[usize::from(!wild)]);
         self.push_filters();
     }
@@ -950,6 +1032,9 @@ impl Inner {
     fn pal_clicked(self: &Rc<Self>, wild: bool, index: i32) {
         {
             let mut s = self.state.borrow_mut();
+            if s.solve_running {
+                return;
+            }
             let filters = &mut s.remembered.filters;
             let list = if wild {
                 &mut filters.wild_pals
@@ -972,6 +1057,9 @@ impl Inner {
         };
         {
             let mut s = self.state.borrow_mut();
+            if s.solve_running {
+                return;
+            }
             let filters = &mut s.remembered.filters;
             let list = if wild {
                 &mut filters.wild_pals
@@ -1030,6 +1118,7 @@ impl Inner {
         }
         // Don't rebuild the open list here. The popup is destroyed when it closes, and
         // replacing its rows before `close()` drops the rest of the click.
+        self.cards_from_editor();
         self.push_target();
         self.push();
     }
@@ -1053,13 +1142,15 @@ impl Inner {
                 _ => return,
             }
         }
+        self.cards_from_editor();
         self.push_target();
         self.push();
     }
 
     fn species_cleared(self: &Rc<Self>) {
         self.state.borrow_mut().target.blank_species();
-        self.abandon_solve();
+        self.clear_because_target_cleared();
+        self.cards_from_editor();
         self.push_target();
         self.push();
     }
@@ -1074,6 +1165,7 @@ impl Inner {
                 _ => return,
             }
         }
+        self.cards_from_editor();
         self.push_target();
         self.push();
     }
@@ -1102,7 +1194,7 @@ impl Inner {
             s.open_picker = -1;
             s.picker_query.clear();
         }
-        self.abandon_solve();
+        self.clear_because_target_cleared();
         self.target_changed();
     }
 
@@ -1172,6 +1264,7 @@ impl Inner {
             label: "Overwrite".into(),
             overwrite: Some(i),
             delete: None,
+            reset: false,
         };
         s.presets_open = false;
         drop(s);
@@ -1192,6 +1285,7 @@ impl Inner {
             label: "Delete".into(),
             overwrite: None,
             delete: Some(i),
+            reset: false,
         };
         s.presets_open = false;
         drop(s);
@@ -1244,11 +1338,20 @@ impl Inner {
         {
             let mut s = self.state.borrow_mut();
             let TargetDialog::Confirm {
-                overwrite, delete, ..
+                overwrite,
+                delete,
+                reset,
+                ..
             } = s.dialog.clone()
             else {
                 return;
             };
+            if reset {
+                s.dialog = TargetDialog::None;
+                drop(s);
+                self.apply_reset();
+                return;
+            }
             if let Some(i) = overwrite {
                 let required = s.target.required_passives(&self.catalogs);
                 let optional = s.target.optional_passives(&self.catalogs);
@@ -1274,9 +1377,240 @@ impl Inner {
     }
 
     fn target_changed(self: &Rc<Self>) {
+        self.cards_from_editor();
         self.push_picker();
         self.push_target();
         self.push();
+    }
+
+    /// Writes the editor onto the open card, or starts a card on the first species pick.
+    fn cards_from_editor(self: &Rc<Self>) {
+        {
+            let mut s = self.state.borrow_mut();
+            let State {
+                target_pals,
+                target,
+                ..
+            } = &mut *s;
+            target_pals.editor_changed(self.db, target, &self.catalogs);
+        }
+        self.mark_targets();
+    }
+
+    // --- Dashboard ---
+
+    fn visible_session(s: &State) -> CardSession {
+        CardSession {
+            rows: s.solve_rows.clone(),
+            selected: s.solve_selected,
+            outcome: s.solve_outcome.clone(),
+            outcome_error: s.solve_outcome_error,
+            status: s.solve_status.clone(),
+            elapsed: s.solve_elapsed.clone(),
+            solution: s.solve_solution.clone(),
+        }
+    }
+
+    fn show_session(s: &mut State, session: CardSession) {
+        s.solve_rows = session.rows;
+        s.solve_selected = session.selected;
+        s.solve_outcome = session.outcome;
+        s.solve_outcome_error = session.outcome_error;
+        s.solve_status = session.status;
+        s.solve_elapsed = session.elapsed;
+        s.solve_solution = session.solution;
+        s.solve_show_step = false;
+        s.solve_step_detail.clear();
+    }
+
+    fn remember_visible_session(s: &mut State) {
+        let Some(id) = s.target_pals.selected_card().map(|c| c.id.clone()) else {
+            return;
+        };
+        // A running search still belongs to its card. Don't overwrite that card's last
+        // finished session with the in-progress screen.
+        if s.solve_running && s.target_pals.running_id.as_deref() == Some(id.as_str()) {
+            return;
+        }
+        let session = Self::visible_session(s);
+        s.sessions.insert(id, session);
+    }
+
+    fn restore_selected_session(s: &mut State) {
+        let session = s
+            .target_pals
+            .selected_card()
+            .and_then(|c| s.sessions.get(&c.id).cloned())
+            .unwrap_or_default();
+        Self::show_session(s, session);
+    }
+
+    /// C# `New`: keep the open card, clear the editor, leave a running search alone.
+    fn new_target(self: &Rc<Self>) {
+        let keep_search = {
+            let mut s = self.state.borrow_mut();
+            Self::remember_visible_session(&mut s);
+            let State {
+                target_pals,
+                target,
+                ..
+            } = &mut *s;
+            target_pals.new_target(self.db, target, &self.catalogs);
+            s.open_picker = -1;
+            s.picker_query.clear();
+            // New deselects, so a running search now belongs to another card.
+            // C# ClearBecauseTargetWasCleared then leaves that search going.
+            s.solve_running && s.target_pals.search_is_for_another_target()
+        };
+        if keep_search {
+            // Only the paths on screen clear. The run still writes onto the card
+            // that started it when it finishes.
+            let mut s = self.state.borrow_mut();
+            Self::show_session(&mut s, CardSession::default());
+        } else {
+            self.abandon_solve();
+        }
+        self.mark_targets();
+        self.push_target();
+        self.push();
+    }
+
+    fn select_card(self: &Rc<Self>, index: i32) {
+        let Ok(index) = usize::try_from(index) else {
+            return;
+        };
+        {
+            let mut s = self.state.borrow_mut();
+            Self::remember_visible_session(&mut s);
+            let selected = {
+                let State {
+                    target_pals,
+                    target,
+                    ..
+                } = &mut *s;
+                target_pals.select(self.db, index, target, &self.catalogs)
+            };
+            if !selected {
+                return;
+            }
+            s.open_picker = -1;
+            s.picker_query.clear();
+            if !(s.solve_running && !s.target_pals.search_is_for_another_target()) {
+                Self::restore_selected_session(&mut s);
+            }
+        }
+        self.mark_targets();
+        self.push_target();
+        self.push();
+    }
+
+    fn delete_card(self: &Rc<Self>, index: i32) {
+        let Ok(index) = usize::try_from(index) else {
+            return;
+        };
+        let stop_search = {
+            let mut s = self.state.borrow_mut();
+            Self::remember_visible_session(&mut s);
+            let id = s.target_pals.cards.get(index).map(|c| c.id.clone());
+            let result = {
+                let State {
+                    target_pals,
+                    target,
+                    ..
+                } = &mut *s;
+                target_pals.delete(index, target, &self.catalogs)
+            };
+            if let Some(id) = id {
+                s.sessions.remove(&id);
+            }
+            if result.load_selected {
+                Self::restore_selected_session(&mut s);
+            } else if result.cleared_editor {
+                Self::show_session(&mut s, CardSession::default());
+            }
+            s.open_picker = -1;
+            s.picker_query.clear();
+            result.stop_search
+        };
+        if stop_search {
+            // Stop the run, but keep whatever session is now on screen (the neighbor
+            // card, or an empty editor). C# StopSearchWithoutResults does the same.
+            self.stop_running_search();
+            let mut s = self.state.borrow_mut();
+            s.solve_status = SEARCH_STOPPED_DELETED.into();
+            s.solve_outcome = SEARCH_STOPPED_DELETED.into();
+            s.solve_outcome_error = false;
+        }
+        self.mark_targets();
+        self.push_target();
+        self.push();
+    }
+
+    fn start_here_toggled(self: &Rc<Self>) {
+        {
+            let mut s = self.state.borrow_mut();
+            s.remembered.start_on_dashboard = !s.remembered.start_on_dashboard;
+        }
+        self.mark_settings();
+        self.push();
+    }
+
+    fn ask_reset(self: &Rc<Self>) {
+        if self.state.borrow().solve_running {
+            return;
+        }
+        self.state.borrow_mut().dialog = TargetDialog::Confirm {
+            title: RESET_TITLE.into(),
+            message: RESET_MESSAGE.into(),
+            label: RESET_CONFIRM.into(),
+            overwrite: None,
+            delete: None,
+            reset: true,
+        };
+        self.push_target();
+    }
+
+    /// C# `ResetSettingsToDefaults`. Target Pals, their paths, presets, the editor, the
+    /// loaded save, and recent saves stay.
+    fn apply_reset(self: &Rc<Self>) {
+        {
+            let mut s = self.state.borrow_mut();
+            if s.solve_running {
+                return;
+            }
+            reset_all_settings(self.db, &mut s.remembered);
+            let world = s.world.clone();
+            s.tree = fresh_tree(
+                world.as_ref().map(|w| &w.contents),
+                s.remembered.world_folder.as_deref(),
+                &s.remembered.filters,
+            );
+            s.pal_queries = [String::new(), String::new()];
+            s.surgery_query.clear();
+        }
+        self.push_game_texts();
+        self.push_filters();
+        self.push_target();
+        self.mark_settings();
+        self.push();
+    }
+
+    /// Clearing the Pal or Reset Target. A search for another card keeps going.
+    fn clear_because_target_cleared(&self) {
+        let another = {
+            let s = self.state.borrow();
+            s.solve_running && s.target_pals.search_is_for_another_target()
+        };
+        if another {
+            let mut s = self.state.borrow_mut();
+            s.solve_rows.clear();
+            s.solve_selected = -1;
+            s.solve_outcome.clear();
+            s.solve_outcome_error = false;
+            s.solve_solution = None;
+            return;
+        }
+        self.abandon_solve();
     }
 
     fn save_presets(&self) {
@@ -1466,6 +1800,7 @@ impl Inner {
         let summary = filters_summary(world, sources.len());
         f.set_summary(summary.included.into());
         f.set_player_help(summary.player_help.into());
+        f.set_can_edit(!s.solve_running);
 
         let mut tree = Vec::new();
         for (g, guild) in s.tree.iter().enumerate() {
@@ -1707,6 +2042,27 @@ impl Inner {
         s.solve_overall = 0.0;
         s.solve_step = 0.0;
         s.solve_elapsed.clear();
+        s.solve_solution = None;
+        s.target_pals.running_id = None;
+        drop(s);
+        self.solve_timer.stop();
+    }
+
+    /// Stops a running search without dropping the session now on screen.
+    fn stop_running_search(&self) {
+        let mut s = self.state.borrow_mut();
+        s.solve_run += 1;
+        if let Some(control) = &s.solve_control {
+            control.store(2, Ordering::Relaxed);
+        }
+        s.solve_running = false;
+        s.solve_paused = false;
+        s.solve_control = None;
+        s.solve_started = None;
+        s.solve_captured = None;
+        s.solve_show_step = false;
+        s.solve_step_detail.clear();
+        s.target_pals.running_id = None;
         drop(s);
         self.solve_timer.stop();
     }
@@ -1774,6 +2130,15 @@ impl Inner {
         let grids = grids(&s.remembered.game);
         // Captured before the running flag flips, so the note compares with what Run used.
         let captured = Self::solve_stamp(self.db, &self.catalogs, &s);
+        // Run uses the live editor. Make sure that Pal has a card for the paths to land on.
+        {
+            let State {
+                target_pals,
+                target,
+                ..
+            } = &mut *s;
+            target_pals.search_started(self.db, target, &self.catalogs);
+        }
         s.solve_run += 1;
         let run_id = s.solve_run;
         let control = Arc::new(AtomicI32::new(0));
@@ -1792,6 +2157,9 @@ impl Inner {
         s.solve_overall = 0.0;
         s.solve_step = 0.0;
         s.solve_elapsed = format_elapsed(0);
+        s.solve_solution = None;
+        drop(s);
+        self.mark_targets();
         Some(StartedSearch {
             solver,
             prepared,
@@ -1813,6 +2181,8 @@ impl Inner {
         s.solve_status = "Stopped because of an error.".into();
         s.solve_step_detail.clear();
         s.solve_show_step = false;
+        s.solve_solution = None;
+        s.target_pals.running_id = None;
         drop(s);
         self.push();
     }
@@ -1938,13 +2308,14 @@ impl Inner {
             s.solve_captured = None;
             s.solve_show_step = false;
             s.solve_step_detail.clear();
-            match result {
+            let scroll = match result {
                 Ok(solution) if solution.is_canceled => {
                     s.solve_rows.clear();
                     s.solve_selected = -1;
                     s.solve_outcome = CANCELED_OUTCOME.into();
                     s.solve_outcome_error = false;
                     s.solve_status = "Canceled.".into();
+                    s.solve_solution = None;
                     false
                 }
                 Ok(solution) if solution.paths.is_empty() => {
@@ -1953,6 +2324,7 @@ impl Inner {
                     s.solve_outcome = EMPTY_OUTCOME.into();
                     s.solve_outcome_error = false;
                     s.solve_status = "Finished with no path.".into();
+                    s.solve_solution = None;
                     false
                 }
                 Ok(solution) => {
@@ -1971,6 +2343,7 @@ impl Inner {
                     s.solve_selected = 0;
                     s.solve_status = "Finished.".into();
                     s.solve_overall = 100.0;
+                    s.solve_solution = Some(solution);
                     s.scroll_steps += 1;
                     // Asked again after push, once the path list is on the page.
                     s.scroll_run += 1;
@@ -1982,9 +2355,21 @@ impl Inner {
                     s.solve_outcome = error_outcome(&error);
                     s.solve_outcome_error = true;
                     s.solve_status = "Stopped because of an error.".into();
+                    s.solve_solution = None;
                     false
                 }
+            };
+            // Paths land on the card that started the search, even if New or another
+            // card is on screen now.
+            let finished = s.target_pals.search_finished();
+            if let Some(owner) = finished.owner {
+                let session = Self::visible_session(&s);
+                s.sessions.insert(owner, session);
             }
+            if finished.restore_selected {
+                Self::restore_selected_session(&mut s);
+            }
+            scroll
         };
         self.solve_timer.stop();
         self.push();
@@ -2013,8 +2398,10 @@ impl Inner {
         {
             s.solve_selected = index;
         }
+        Self::remember_visible_session(&mut s);
         drop(s);
         self.push_solve();
+        self.push();
     }
 
     /// The Solve tab. Doesn't call [`Self::push`]: `push` calls this.
@@ -2162,10 +2549,73 @@ impl Inner {
         nav.set_next_ready(buttons.next_ready);
         nav.set_next_label(buttons.next_label.into());
         nav.set_show_reset(buttons.show_reset);
+        nav.set_reset_enabled(!s.solve_running);
+        ui.global::<Filters>().set_can_edit(!s.solve_running);
 
         ui.global::<Crash>().set_visible(s.crash_showing);
         drop(s);
         self.push_solve();
+        self.push_dashboard();
+    }
+
+    /// The Breeding Dashboard & Tree workspace. Doesn't call [`Self::push`].
+    fn push_dashboard(&self) {
+        let ui = self.ui();
+        let s = self.state.borrow();
+        let d = ui.global::<Dashboard>();
+        d.set_save_label(s.summary.save_panel_label.as_str().into());
+        d.set_start_here(s.remembered.start_on_dashboard);
+        d.set_can_reset(!s.solve_running);
+        d.set_results_header(format_results_header(s.solve_rows.len()).into());
+        let has_path = s
+            .solve_selected
+            .try_into()
+            .ok()
+            .is_some_and(|i: usize| i < s.solve_rows.len());
+        d.set_has_path(has_path);
+        let path_text = s
+            .solve_selected
+            .try_into()
+            .ok()
+            .and_then(|i: usize| s.solve_rows.get(i))
+            .map(|row| row.path_text.as_str())
+            .unwrap_or("");
+        d.set_path_text(path_text.into());
+        let cards: Vec<TargetCardItem> = s
+            .target_pals
+            .cards
+            .iter()
+            .enumerate()
+            .map(|(i, card)| {
+                let view = card_view(self.db, card, s.target_pals.selected == Some(i));
+                let image = portrait(&card.species_internal);
+                TargetCardItem {
+                    index: i as i32,
+                    species: view.species_name.into(),
+                    passives: view.passives_summary.into(),
+                    initials: view.initials.into(),
+                    has_portrait: card.pal.is_some(),
+                    portrait: image,
+                    selected: view.selected,
+                }
+            })
+            .collect();
+        let results: Vec<ResultTableItem> = s
+            .solve_rows
+            .iter()
+            .enumerate()
+            .map(|(i, row)| ResultTableItem {
+                index: i as i32,
+                effort: row.effort_clock.as_str().into(),
+                steps: row.steps_count.as_str().into(),
+                cakes: row.cakes_count.as_str().into(),
+                passives: row.passives_label.as_str().into(),
+                locations: row.input_locations.as_str().into(),
+            })
+            .collect();
+        drop(s);
+        update_model(&self.card_model, cards);
+        update_model(&self.result_model, results);
     }
 }
 
