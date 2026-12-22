@@ -12,6 +12,9 @@
 //! (comments, trailing commas, odd dates and numbers, wrong types, nulls), random files
 //! built from real game data, and damaged copies of them.
 //! `PALCALC_TEST_DATA=<folder>` adds a real `data/` folder.
+//!
+//! The Threads box is checked against this computer's core count, so the saved
+//! search answer uses one fixed count. A separate live check still uses the real count.
 
 mod common;
 
@@ -547,8 +550,13 @@ fn random_cases(db: &GameData, count: usize) -> Vec<Case> {
     out
 }
 
-/// What Rust does with a case, in the same shape as the C# dump.
-fn rust_side(db: &GameData, case: &Case, folder: &Path) -> Value {
+/// Cores used in the saved answer. 12 is the count on the computer that first
+/// wrote the fixture; a later rewrite has to keep this number.
+const FIXTURE_CORES: i32 = 12;
+
+/// What Rust does with a case, in the same shape as the C# dump. Also returns the
+/// restored boxes so the live search check can use this computer's core count.
+fn rust_side(db: &GameData, case: &Case, folder: &Path, cores: i32) -> (Value, Remembered) {
     let data = folder.join("data");
     std::fs::create_dir_all(&data).unwrap();
     for (name, text) in [
@@ -597,7 +605,7 @@ fn rust_side(db: &GameData, case: &Case, folder: &Path) -> Value {
     restored.save_targets(&remembered.capture_targets(db));
     restored.save_presets(&remembered.capture_presets(db));
 
-    json!({
+    let answer = json!({
         "notice": store.notice(),
         "badFiles": bad_files,
         "loadedSettings": read("loaded", SETTINGS_FILE),
@@ -607,14 +615,14 @@ fn rust_side(db: &GameData, case: &Case, folder: &Path) -> Value {
         "restoredSettings": read("restored", SETTINGS_FILE),
         "restoredTargets": read("restored", TARGETS_FILE),
         "restoredPresets": read("restored", PRESETS_FILE),
-        "search": search_json(db, &remembered),
-    })
+        "search": search_json(db, &remembered, cores),
+    });
+    (answer, remembered)
 }
 
 /// What pressing Run checks and uses, in the C# dump's shape. The solver keeps the
-/// thread count within the cores, as C#'s `BreedingSolverSettings` does on creation.
-fn search_json(db: &GameData, r: &Remembered) -> Value {
-    let cores = processor_count();
+/// thread count within `cores`, as C#'s `BreedingSolverSettings` does on creation.
+fn search_json(db: &GameData, r: &Remembered, cores: i32) -> Value {
     let limits = match check_settings(r, cores) {
         Ok(l) => l,
         Err(message) => return json!({ "processorCount": cores, "error": message }),
@@ -659,13 +667,35 @@ fn search_json(db: &GameData, r: &Remembered) -> Value {
     })
 }
 
-/// The thread count depends on this computer, so the saved answer leaves it out.
+/// The saved answer uses [`FIXTURE_CORES`], and still leaves out the thread count
+/// fields that the original fixture dropped.
 fn without_machine(mut answer: Value) -> Value {
     if let Some(search) = answer.get_mut("search").and_then(Value::as_object_mut) {
         search.remove("processorCount");
         search.remove("maxThreads");
     }
     answer
+}
+
+/// The live search uses this computer's cores. A Threads error has to name that
+/// count, and a successful thread count has to stay inside it.
+fn check_live_search(i: usize, db: &GameData, remembered: &Remembered, cores: i32) {
+    let search = search_json(db, remembered, cores);
+    if let Some(error) = search.get("error").and_then(Value::as_str) {
+        if error.starts_with("Threads needs") {
+            assert_eq!(
+                error,
+                format!("Threads needs a whole number from 0 to {cores}."),
+                "case {i}: Threads error used the wrong core count"
+            );
+        }
+        return;
+    }
+    let threads = search["maxThreads"].as_i64().unwrap();
+    assert!(
+        (1..=i64::from(cores)).contains(&threads),
+        "case {i}: thread count {threads} is outside 1..={cores}"
+    );
 }
 
 /// Runs the cases and compares them with the saved answers. Returns how many were refused.
@@ -676,7 +706,7 @@ fn check(db: &GameData, cases: &[Case], name: &str) -> usize {
     let mut answers = Vec::new();
     let mut refused = 0;
     for (i, case) in cases.iter().enumerate() {
-        let rust = rust_side(db, case, &root.join(i.to_string()));
+        let (rust, remembered) = rust_side(db, case, &root.join(i.to_string()), FIXTURE_CORES);
         if !rust["notice"].as_str().unwrap_or_default().is_empty() {
             refused += 1;
             assert!(
@@ -686,13 +716,7 @@ fn check(db: &GameData, cases: &[Case], name: &str) -> usize {
                 "case {i}: a refused file left no bad copy"
             );
         }
-        if rust["search"].get("error").is_none() {
-            let threads = rust["search"]["maxThreads"].as_i64().unwrap();
-            assert!(
-                (1..=i64::from(cores)).contains(&threads),
-                "case {i}: thread count {threads} is outside 1..={cores}"
-            );
-        }
+        check_live_search(i, db, &remembered, cores);
         answers.push(without_machine(rust));
     }
     common::lock_fixture(&format!("{name}-settings.json"), &json!(answers));
@@ -736,7 +760,7 @@ fn real_data_folder_holds() {
     // reading, restoring, and saving finish and that a refused file leaves a copy.
     let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("real-settings-rust");
     let _ = std::fs::remove_dir_all(&root);
-    let rust = rust_side(db, &case, &root);
+    let (rust, _) = rust_side(db, &case, &root, processor_count());
     if !rust["notice"].as_str().unwrap_or_default().is_empty() {
         assert!(
             rust["badFiles"]
