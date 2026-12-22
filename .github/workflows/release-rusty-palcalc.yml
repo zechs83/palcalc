@@ -1,0 +1,179 @@
+# Builds the Rusty PalCalc downloads (see rust/README.md, "Releases"):
+#   rusty-palcalc-<version>-linux-x86_64.tar.gz
+#   rusty-palcalc-<version>-windows-x86_64.zip
+#   SHA256SUMS.txt
+# Each archive holds one rusty-palcalc-<version>/ folder: the program, README.txt, and the
+# license files. Linux is built on Ubuntu 22.04 (runs on glibc 2.35 and newer); Windows is
+# cross-built with MinGW-w64, as in rust.yml. Both pass the program's --self-check first.
+#
+# Publishing a GitHub release tagged v<version> (for example v0.1.0-beta, the version in
+# rust/crates/rusty-palcalc/Cargo.toml) attaches the files to it. Run it by hand from the
+# Actions tab to try a build, or push a change to this file or packaging/rusty-palcalc/
+# (GitHub only offers the by-hand run once the file is on main): the files are then kept
+# only as workflow artifacts.
+name: Rusty PalCalc downloads
+
+on:
+  release:
+    types: [published]
+  push:
+    paths: ['.github/workflows/release-rusty-palcalc.yml', 'packaging/rusty-palcalc/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # A release must be tagged v<version>, so a download's name always matches the
+      # version shown in About.
+      - name: Read the version and check the tag
+        id: read
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' rust/crates/rusty-palcalc/Cargo.toml | head -n 1)
+          if [ -z "$version" ]; then
+            echo "::error::No version in rust/crates/rusty-palcalc/Cargo.toml"
+            exit 1
+          fi
+          if [ "$EVENT" = release ] && [ "$TAG" != "v$version" ]; then
+            echo "::error::The release tag is '$TAG', but the program's version is $version. Tag the release v$version."
+            exit 1
+          fi
+          echo "Version $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux
+            image: ubuntu:22.04
+            packages: gcc
+            triple: x86_64-unknown-linux-gnu
+            exe: ""
+          - target: windows
+            image: ubuntu:24.04
+            packages: gcc gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 zip
+            triple: x86_64-pc-windows-gnu
+            exe: .exe
+    name: build (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      TARGET: ${{ matrix.target }}
+      TRIPLE: ${{ matrix.triple }}
+      EXE: ${{ matrix.exe }}
+    steps:
+      - name: Install build tools
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ${{ matrix.packages }} curl ca-certificates
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Build
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          rustup target add "$TRIPLE"
+          cargo build --release --locked -p rusty-palcalc --target "$TRIPLE"
+
+      # The Windows .exe is checked on Windows, in the next job.
+      - name: Self-check
+        if: matrix.target == 'linux'
+        run: rust/target/"$TRIPLE"/release/rusty-palcalc --self-check
+
+      - name: Package
+        run: |
+          name="rusty-palcalc-$VERSION"
+          mkdir -p "out/$name"
+          install -m 755 "rust/target/$TRIPLE/release/rusty-palcalc$EXE" "out/$name/"
+          licenses=rust/crates/rusty-palcalc/Licenses
+          cp packaging/rusty-palcalc/README.txt "out/$name/"
+          cp "$licenses/RUSTY-PALCALC.txt" "$licenses/THIRD-PARTY-NOTICES.txt" "out/$name/"
+          cp rust/crates/palcalc-ooz/COPYING "out/$name/GPL-3.0.txt"
+          cp LICENSE.txt "out/$name/PalCalc-LICENSE.txt"
+          cd out
+          if [ "$TARGET" = windows ]; then
+            # Windows line endings for the text files, so Notepad on older Windows shows them.
+            for f in "$name"/*.txt; do sed -i 's/\r*$/\r/' "$f"; done
+            zip -q -r -9 "$name-windows-x86_64.zip" "$name"
+          else
+            tar -czf "$name-linux-x86_64.tar.gz" --owner=0 --group=0 "$name"
+          fi
+          rm -r "$name"
+          ls -l
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: download-${{ matrix.target }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 14
+
+  # The cross-built .exe, unpacked and checked on a real Windows machine.
+  check-windows:
+    needs: [version, build]
+    runs-on: windows-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: download-windows
+
+      # Unpacked the way a Windows user would (Git Bash on the runner has no unzip).
+      - name: Unpack
+        shell: pwsh
+        run: Expand-Archive -Path "rusty-palcalc-$env:VERSION-windows-x86_64.zip" -DestinationPath .
+
+      # bash waits for the program even though it's a windowed one (PowerShell wouldn't),
+      # and the output reaches the log through the pipe.
+      - name: Self-check
+        shell: bash
+        run: |
+          "rusty-palcalc-$VERSION/rusty-palcalc.exe" --self-check | tee check.txt
+          grep -q "^OK   solver" check.txt
+
+  publish:
+    if: github.event_name == 'release'
+    needs: [version, build, check-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      TAG: ${{ github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: download-*
+          merge-multiple: true
+
+      - name: Attach to the release
+        run: |
+          sha256sum rusty-palcalc-*.tar.gz rusty-palcalc-*.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+            "rusty-palcalc-$VERSION-linux-x86_64.tar.gz" \
+            "rusty-palcalc-$VERSION-windows-x86_64.zip" \
+            SHA256SUMS.txt

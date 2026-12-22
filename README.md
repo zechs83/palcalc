@@ -14,7 +14,16 @@ The program runs on your computer and reads save files directly. It never change
 
 ## Getting it
 
-There is no download yet. For now you build it from source. You need [Rust](https://rustup.rs/), and the right Rust version is picked automatically from `rust/rust-toolchain.toml`.
+Download it from the [Releases page](https://github.com/zechs83/palcalc/releases). The first download comes with 0.1.0 beta; until then, build it from source (below).
+
+- **Linux** (x86-64, most distros from 2022 on): `rusty-palcalc-<version>-linux-x86_64.tar.gz`. Unpack it, then double-click `rusty-palcalc` in the folder, or run `./rusty-palcalc` in a terminal.
+- **Windows** (64-bit): `rusty-palcalc-<version>-windows-x86_64.zip`. Unpack it (Extract All), then double-click `rusty-palcalc.exe`. The program isn't signed, so Windows may warn about it: click **More info**, then **Run anyway**.
+
+Keep the folder somewhere you can write to: the program keeps everything in a `data` folder beside itself. `SHA256SUMS.txt` on the release lets you check a download (`sha256sum -c SHA256SUMS.txt --ignore-missing`).
+
+### Building from source
+
+You need [Rust](https://rustup.rs/), and the right Rust version is picked automatically from `rust/rust-toolchain.toml`.
 
 ```fish
 git clone https://github.com/zechs83/palcalc.git

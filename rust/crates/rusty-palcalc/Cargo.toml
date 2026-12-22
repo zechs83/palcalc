@@ -38,6 +38,10 @@ rfd = "0.18"
 
 [build-dependencies]
 slint-build = "1.19.1"
+# The Windows .exe's Explorer icon: assets/icon.png turned into an .ico, then embedded
+# with the version (build.rs).
+embed-resource = "3"
+image = { version = "0.25", default-features = false, features = ["png", "ico"] }
 
 [dev-dependencies]
 flate2 = "1"
