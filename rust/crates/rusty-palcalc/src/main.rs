@@ -48,8 +48,6 @@ fn main() -> ExitCode {
     let _ = std::fs::create_dir_all(&options.data_folder);
     log_file::start_logging(&options.data_folder);
     log::info!("{} starting", name_and_version());
-    // Wayland title bars read the icon from the desktop file, not from the window.
-    rusty_palcalc::app::install_desktop_icon(&options.home);
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         log::error!("Error: {info}");
