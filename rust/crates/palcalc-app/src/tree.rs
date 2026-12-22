@@ -121,18 +121,15 @@ impl TreeNode {
     }
 }
 
-/// A connector from a parent's output to a child's input. The cubic controls
-/// bow horizontally so the line reads left to right.
+/// A connector from a parent's output to a child's input, as straight segments
+/// through `points` (tree pixels). It is one straight line whenever that line misses
+/// every card, which is always so between neighbouring columns. When a straight line
+/// would run through a card in a skipped column, it bends round through a free lane
+/// between that column's cards, with as few bends as it can. The arrowhead sits on
+/// the child's left edge and points along the last segment, the direction of breeding.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TreeEdge {
-    pub start_x: f64,
-    pub start_y: f64,
-    pub end_x: f64,
-    pub end_y: f64,
-    pub control1_x: f64,
-    pub control1_y: f64,
-    pub control2_x: f64,
-    pub control2_y: f64,
+    pub points: Vec<(f64, f64)>,
     /// The parent card this connector leaves.
     pub parent: i32,
     /// The child card this connector enters.
@@ -142,9 +139,19 @@ pub struct TreeEdge {
 /// The completion circle is 16px, inset from the card's top-right corner.
 pub const CHECK_SIZE: f64 = 16.0;
 pub const CHECK_INSET: f64 = 8.0;
-/// Passive pills are drawn in two columns, 20px tall, 24px apart.
+/// Passive pills are drawn in two equal columns 8px apart, 20px tall, rows 24px apart.
 pub const PILL_HEIGHT: f64 = 20.0;
 pub const PILL_ROW: f64 = 24.0;
+pub const PILL_GAP: f64 = 8.0;
+/// Connector arrowheads.
+pub const ARROW_LENGTH: f64 = 14.0;
+pub const ARROW_HALF_WIDTH: f64 = 6.0;
+/// Where parents enter one child: this far apart, around the middle of its left edge.
+pub const ENTRY_SPACING: f64 = 16.0;
+/// A lane past a skipped column keeps this far from the cards above and below it.
+pub const LANE_CLEARANCE: f64 = 6.0;
+/// How far into a column gap a lane starts and ends.
+pub const LANE_INSET: f64 = 12.0;
 pub const CARD_PAD_X: f64 = 10.0;
 pub const CARD_PAD_TOP: f64 = 8.0;
 
@@ -221,43 +228,42 @@ pub fn pad(
     (host.2, host.3)
 }
 
-/// Cubic connectors, in unzoomed tree pixels, for a Slint `Path`.
+/// Connector lines (straight segments), in unzoomed tree pixels, for a Slint `Path`.
 pub fn edge_commands(edges: &[TreeEdge]) -> String {
     let mut out = String::new();
     for edge in edges {
-        if !out.is_empty() {
-            out.push(' ');
+        for (i, (x, y)) in edge.points.iter().enumerate() {
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            let verb = if i == 0 { 'M' } else { 'L' };
+            out.push_str(&format!("{verb} {x} {y}"));
         }
-        out.push_str(&format!(
-            "M {} {} C {} {}, {} {}, {} {}",
-            edge.start_x,
-            edge.start_y,
-            edge.control1_x,
-            edge.control1_y,
-            edge.control2_x,
-            edge.control2_y,
-            edge.end_x,
-            edge.end_y
-        ));
     }
     out
 }
 
-/// The 8×4 arrow that points into each child card.
+/// The filled arrowhead (`ARROW_LENGTH` long) where each connector enters its child card.
 pub fn arrow_commands(edges: &[TreeEdge]) -> String {
     let mut out = String::new();
     for edge in edges {
+        let [.., (from_x, from_y), (x, y)] = edge.points[..] else {
+            continue;
+        };
+        // Along the last segment, which always heads right into the child.
+        let length = (x - from_x).hypot(y - from_y).max(0.001);
+        let (dx, dy) = ((x - from_x) / length, (y - from_y) / length);
+        let (back_x, back_y) = (x - dx * ARROW_LENGTH, y - dy * ARROW_LENGTH);
+        let (side_x, side_y) = (-dy * ARROW_HALF_WIDTH, dx * ARROW_HALF_WIDTH);
         if !out.is_empty() {
             out.push(' ');
         }
         out.push_str(&format!(
-            "M {} {} L {} {} L {} {} Z",
-            edge.end_x,
-            edge.end_y,
-            edge.end_x - 8.0,
-            edge.end_y - 4.0,
-            edge.end_x - 8.0,
-            edge.end_y + 4.0
+            "M {x} {y} L {} {} L {} {} Z",
+            back_x + side_x,
+            back_y + side_y,
+            back_x - side_x,
+            back_y - side_y
         ));
     }
     out
@@ -785,14 +791,25 @@ fn emit(drafts: HashMap<Key, Draft>, walk_order: &[Key]) -> TreeLayout {
     for key in walk_order {
         let draft = &drafts[key];
         let child = &by_key[&draft.key];
-        for input in &draft.inputs {
-            edges.push(connect(&by_key[input], child));
+        for (slot, input) in draft.inputs.iter().enumerate() {
+            edges.push(connect(
+                &by_key[input],
+                child,
+                slot,
+                draft.inputs.len(),
+                &nodes,
+            ));
         }
     }
     let width = nodes.iter().map(|n| n.x + n.width).fold(0.0, f64::max)
         + if nodes.is_empty() { 0.0 } else { MARGIN };
-    let height = nodes.iter().map(|n| n.y + n.height).fold(0.0, f64::max)
-        + if nodes.is_empty() { 0.0 } else { MARGIN };
+    // A lane under every card of a skipped column can sit below the lowest card.
+    let lowest = edges
+        .iter()
+        .flat_map(|e| e.points.iter().map(|p| p.1))
+        .chain(nodes.iter().map(|n| n.y + n.height))
+        .fold(0.0, f64::max);
+    let height = lowest + if nodes.is_empty() { 0.0 } else { MARGIN };
     TreeLayout {
         nodes,
         edges,
@@ -801,24 +818,124 @@ fn emit(drafts: HashMap<Key, Draft>, walk_order: &[Key]) -> TreeLayout {
     }
 }
 
-fn connect(parent: &TreeNode, child: &TreeNode) -> TreeEdge {
-    let start_x = parent.output_x();
-    let start_y = parent.output_y();
-    let end_x = child.input_x();
-    let end_y = child.input_y();
-    let mid_x = (start_x + end_x) / 2.0;
+fn connect(
+    parent: &TreeNode,
+    child: &TreeNode,
+    slot: usize,
+    slots: usize,
+    nodes: &[TreeNode],
+) -> TreeEdge {
+    let start = (parent.output_x(), parent.output_y());
+    // Parents enter a child side by side, so each arrowhead stays visible.
+    let spread = (slot as f64 - (slots.max(1) - 1) as f64 / 2.0) * ENTRY_SPACING;
+    let limit = (child.height / 2.0 - 8.0).max(0.0);
+    let end = (
+        child.input_x(),
+        child.input_y() + spread.clamp(-limit, limit),
+    );
+    let clear = |a: (f64, f64), b: (f64, f64)| !nodes.iter().any(|n| segment_crosses(a, b, n));
+    let mut points = vec![start];
+    if !clear(start, end) {
+        // Only a skipped column can be in the way: the gap between neighbouring
+        // columns is empty. Go round its cards through a free lane.
+        let between: Vec<&TreeNode> = nodes
+            .iter()
+            .filter(|n| n.x >= parent.output_x() && n.x + n.width <= child.input_x())
+            .collect();
+        let first_x = between.iter().map(|n| n.x).fold(f64::INFINITY, f64::min);
+        let last_x = between
+            .iter()
+            .map(|n| n.x + n.width)
+            .fold(f64::NEG_INFINITY, f64::max);
+        let blocked: Vec<(f64, f64)> = between
+            .iter()
+            .map(|n| (n.y - LANE_CLEARANCE, n.y + n.height + LANE_CLEARANCE))
+            .collect();
+        let lane = free_lane(&blocked, (start.1 + end.1) / 2.0);
+        let mut bends = vec![(first_x - LANE_INSET, lane), (last_x + LANE_INSET, lane)];
+        // Drop a bend when the points on either side of it see each other.
+        let mut i = 0;
+        while i < bends.len() {
+            let before = if i == 0 { start } else { bends[i - 1] };
+            let after = bends.get(i + 1).copied().unwrap_or(end);
+            if clear(before, after) {
+                bends.remove(i);
+            } else {
+                i += 1;
+            }
+        }
+        points.extend(bends);
+    }
+    points.push(end);
     TreeEdge {
-        start_x,
-        start_y,
-        end_x,
-        end_y,
-        control1_x: mid_x,
-        control1_y: start_y,
-        control2_x: mid_x,
-        control2_y: end_y,
+        points,
         parent: parent.id,
         child: child.id,
     }
+}
+
+/// Whether a straight segment passes through the inside of a card. Touching its edge,
+/// where a connector leaves or enters, doesn't count.
+pub fn segment_crosses(a: (f64, f64), b: (f64, f64), node: &TreeNode) -> bool {
+    let (left, right) = (node.x + 0.5, node.x + node.width - 0.5);
+    let (top, bottom) = (node.y + 0.5, node.y + node.height - 0.5);
+    let (mut t0, mut t1) = (0.0_f64, 1.0_f64);
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    for (p, q) in [
+        (-dx, a.0 - left),
+        (dx, right - a.0),
+        (-dy, a.1 - top),
+        (dy, bottom - a.1),
+    ] {
+        if p == 0.0 {
+            if q < 0.0 {
+                return false;
+            }
+        } else {
+            let r = q / p;
+            if p < 0.0 {
+                t0 = t0.max(r);
+            } else {
+                t1 = t1.min(r);
+            }
+        }
+    }
+    t0 < t1
+}
+
+/// A free Y for a lane past skipped columns. Bands are card spans with their clearance.
+/// If `ideal` is already clear it is used; otherwise the lane runs down the middle of
+/// the nearest gap between cards, or just above the top card or below the bottom one.
+fn free_lane(blocked: &[(f64, f64)], ideal: f64) -> f64 {
+    let mut bands = blocked.to_vec();
+    bands.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    let mut merged: Vec<(f64, f64)> = Vec::new();
+    for (top, bottom) in bands {
+        match merged.last_mut() {
+            Some(last) if top <= last.1 => last.1 = last.1.max(bottom),
+            _ => merged.push((top, bottom)),
+        }
+    }
+    let (Some(first), Some(last)) = (merged.first(), merged.last()) else {
+        return ideal;
+    };
+    if merged
+        .iter()
+        .all(|&(top, bottom)| ideal <= top || ideal >= bottom)
+    {
+        return ideal;
+    }
+    let mut choices = vec![first.0, last.1];
+    choices.extend(merged.windows(2).map(|w| (w[0].1 + w[1].0) / 2.0));
+    choices
+        .into_iter()
+        .min_by(|a, b| {
+            (a - ideal)
+                .abs()
+                .partial_cmp(&(b - ideal).abs())
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+        .unwrap_or(ideal)
 }
 
 /// Cards marked done: each checked card, and every parent behind it.
@@ -854,13 +971,14 @@ pub fn check_rect(node: &TreeNode) -> Option<(f64, f64, f64, f64)> {
     ))
 }
 
-/// Where one passive pill sits, in tree pixels.
+/// Where one passive pill sits, in tree pixels. The card draws its pills at exactly
+/// these spots (two to a row, `pills_top` down), so hover text lands on the right pill.
 pub fn pill_rect(node: &TreeNode, index: usize) -> (f64, f64, f64, f64) {
     let inner = node.width - CARD_PAD_X * 2.0;
     let col = index % 2;
     let row = index / 2;
-    let width = inner / 2.0 - 4.0;
-    let x = node.x + CARD_PAD_X + if col == 0 { 0.0 } else { inner / 2.0 };
+    let width = (inner - PILL_GAP) / 2.0;
+    let x = node.x + CARD_PAD_X + if col == 0 { 0.0 } else { width + PILL_GAP };
     let y = node.y + node.pills_top + row as f64 * PILL_ROW;
     (x, y, width, PILL_HEIGHT)
 }
@@ -898,8 +1016,9 @@ pub fn hit_pill(layout: &TreeLayout, x: f64, y: f64) -> Option<&str> {
     })
 }
 
-/// Unzoomed Y of the passive pills. Matches the card drawing: padding, header,
-/// IVs, then the pills. Text lines follow the same wrap counts as the card height.
+/// Unzoomed Y of the passive pills, from the card's top. The card places its pills
+/// here rather than letting its layout flow them, so drawing and hover checks agree:
+/// padding, header, the IVs, then the pills. Text lines follow the card-height wraps.
 pub fn pills_top(owner: &str, location: &str, detail: &str) -> f64 {
     let mut text_lines = 1;
     if !owner.is_empty() {
@@ -1286,7 +1405,7 @@ fn passives_of(
         .iter()
         .map(|&i| input.ctx.db.passive(i).internal_name.to_ascii_lowercase())
         .collect();
-    skills
+    let mut pills: Vec<TreePassive> = skills
         .iter()
         .map(|skill| match skill {
             PassiveRef::Random => TreePassive {
@@ -1333,7 +1452,20 @@ fn passives_of(
                 }
             }
         })
-        .collect()
+        .collect();
+    order_pills(&mut pills);
+    pills
+}
+
+/// Puts a card's pills in reading order: required, optional, the rest, then random.
+/// The sort is stable, so each group keeps the Pal's own order.
+fn order_pills(pills: &mut [TreePassive]) {
+    pills.sort_by_key(|pill| match pill.role {
+        PassiveRole::Required => 0,
+        PassiveRole::Optional => 1,
+        PassiveRole::Normal => 2,
+        PassiveRole::Random => 3,
+    });
 }
 
 fn classify(rank: i32) -> PassiveTier {
@@ -1693,26 +1825,12 @@ mod tests {
             ],
             edges: vec![
                 TreeEdge {
-                    start_x: 0.0,
-                    start_y: 0.0,
-                    end_x: 0.0,
-                    end_y: 0.0,
-                    control1_x: 0.0,
-                    control1_y: 0.0,
-                    control2_x: 0.0,
-                    control2_y: 0.0,
+                    points: Vec::new(),
                     parent: 0,
                     child: 2,
                 },
                 TreeEdge {
-                    start_x: 0.0,
-                    start_y: 0.0,
-                    end_x: 0.0,
-                    end_y: 0.0,
-                    control1_x: 0.0,
-                    control1_y: 0.0,
-                    control2_x: 0.0,
-                    control2_y: 0.0,
+                    points: Vec::new(),
                     parent: 1,
                     child: 2,
                 },
@@ -1752,6 +1870,215 @@ mod tests {
         assert_eq!(
             hit_pill(&layout, pill.0 + 4.0, pill.1 + 4.0),
             Some("This skill is random.")
+        );
+    }
+
+    fn pill(name: &str, role: PassiveRole) -> TreePassive {
+        TreePassive {
+            name: name.into(),
+            role,
+            rank: 1,
+            tier: PassiveTier::Silver,
+            chevron_count: 1,
+            points_down: false,
+            description: format!("{name} text"),
+        }
+    }
+
+    #[test]
+    fn wanted_pills_come_first_and_random_last() {
+        let mut pills = vec![
+            pill("(Random)", PassiveRole::Random),
+            pill("Plain A", PassiveRole::Normal),
+            pill("Optional", PassiveRole::Optional),
+            pill("Plain B", PassiveRole::Normal),
+            pill("Required", PassiveRole::Required),
+        ];
+        order_pills(&mut pills);
+        let names: Vec<&str> = pills.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["Required", "Optional", "Plain A", "Plain B", "(Random)"]
+        );
+    }
+
+    #[test]
+    fn pills_sit_two_to_a_row_in_equal_columns() {
+        let mut node = card(0, TreeSource::Bred);
+        for name in ["One", "Two", "Three", "Four"] {
+            node.passives.push(pill(name, PassiveRole::Normal));
+        }
+        let rects: Vec<_> = (0..4).map(|i| pill_rect(&node, i)).collect();
+        // Same row, same height; same column, same x.
+        assert_eq!(rects[0].1, rects[1].1);
+        assert_eq!(rects[2].1, rects[3].1);
+        assert_eq!(rects[2].1 - rects[0].1, PILL_ROW);
+        assert_eq!(rects[0].0, rects[2].0);
+        assert_eq!(rects[1].0, rects[3].0);
+        // Equal widths, one gap between the columns, and the card padding on both sides.
+        assert_eq!(rects[0].2, rects[1].2);
+        assert_eq!(rects[1].0 - (rects[0].0 + rects[0].2), PILL_GAP);
+        assert_eq!(rects[0].0 - node.x, CARD_PAD_X);
+        assert_eq!(node.x + node.width - (rects[1].0 + rects[1].2), CARD_PAD_X);
+        let layout = TreeLayout {
+            nodes: vec![node],
+            edges: Vec::new(),
+            width: 400.0,
+            height: 200.0,
+        };
+        for (i, name) in ["One", "Two", "Three", "Four"].iter().enumerate() {
+            let r = rects[i];
+            let text = format!("{name} text");
+            assert_eq!(hit_pill(&layout, r.0 + 2.0, r.1 + 2.0), Some(text.as_str()));
+        }
+        // The gap between the columns is no pill.
+        let gap_x = rects[0].0 + rects[0].2 + PILL_GAP / 2.0;
+        assert_eq!(hit_pill(&layout, gap_x, rects[0].1 + 2.0), None);
+    }
+
+    fn placed(id: i32, column: i32, y: f64, height: f64) -> TreeNode {
+        let mut node = empty_node();
+        node.id = id;
+        node.x = MARGIN + f64::from(column) * (NODE_WIDTH + COLUMN_GAP);
+        node.y = y;
+        node.width = NODE_WIDTH;
+        node.height = height;
+        node
+    }
+
+    #[test]
+    fn a_lane_uses_the_clear_line_or_the_middle_of_the_nearest_gap() {
+        // Clear already: keep the straight line's height.
+        assert_eq!(free_lane(&[(0.0, 100.0), (130.0, 200.0)], 115.0), 115.0);
+        // Inside a card: the middle of the gap below it is nearer than the top.
+        assert_eq!(free_lane(&[(0.0, 100.0), (130.0, 200.0)], 90.0), 115.0);
+        // Overlapping cards merge; the nearest way round is above or below them.
+        assert_eq!(free_lane(&[(50.0, 120.0), (100.0, 300.0)], 60.0), 50.0);
+        assert_eq!(free_lane(&[(50.0, 120.0), (100.0, 300.0)], 290.0), 300.0);
+    }
+
+    #[test]
+    fn connectors_are_straight_unless_a_card_is_in_the_way() {
+        let parent = placed(0, 0, 100.0, 120.0);
+        let child = placed(2, 2, 100.0, 120.0);
+        let start = (parent.x + parent.width, parent.y + parent.height / 2.0);
+        // A tall card in the skipped column stands where a straight line would go.
+        let middle = placed(1, 1, 40.0, 260.0);
+        let nodes = vec![parent.clone(), middle.clone(), child.clone()];
+        let edge = connect(&parent, &child, 0, 1, &nodes);
+        assert!(edge.points.len() > 2, "it has to bend: {:?}", edge.points);
+        for pair in edge.points.windows(2) {
+            assert!(
+                !segment_crosses(pair[0], pair[1], &middle),
+                "{:?}",
+                edge.points
+            );
+        }
+        // Neighbouring columns: one straight line across the gap.
+        let near = connect(&parent, &middle, 0, 1, &nodes);
+        assert_eq!(
+            near.points,
+            vec![start, (middle.x, middle.y + middle.height / 2.0)]
+        );
+        // The skipped column's card is out of the way: still one straight line.
+        let low = placed(1, 1, 600.0, 120.0);
+        let open = connect(&parent, &child, 0, 1, &[parent.clone(), low, child.clone()]);
+        assert_eq!(
+            open.points,
+            vec![start, (child.x, child.y + child.height / 2.0)]
+        );
+    }
+
+    #[test]
+    fn two_parents_enter_a_child_at_different_heights() {
+        let a = placed(0, 0, 28.0, 150.0);
+        let b = placed(1, 0, 200.0, 150.0);
+        let child = placed(2, 1, 100.0, 150.0);
+        let nodes = vec![a.clone(), b.clone(), child.clone()];
+        let first = connect(&a, &child, 0, 2, &nodes);
+        let second = connect(&b, &child, 1, 2, &nodes);
+        let (y1, y2) = (first.points[1].1, second.points[1].1);
+        assert_eq!(y2 - y1, ENTRY_SPACING);
+        // The head's tip is on the card's edge, and its back corners sit to the left.
+        let arrows = arrow_commands(&[first]);
+        assert!(
+            arrows.starts_with(&format!("M {} {y1} L ", child.x)),
+            "{arrows}"
+        );
+        let numbers: Vec<f64> = arrows
+            .split(' ')
+            .filter_map(|word| word.parse().ok())
+            .collect();
+        assert!(numbers[2] < child.x && numbers[4] < child.x, "{arrows}");
+    }
+
+    #[test]
+    fn random_trees_never_draw_a_line_through_a_card() {
+        // A small fixed-seed generator: columns of stacked cards, then connectors from
+        // random cards to random cards further right, sometimes many columns away.
+        let mut seed = 0x5EED_u64;
+        let mut next = move |n: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % n
+        };
+        let (mut bent, mut straight) = (0, 0);
+        for _ in 0..300 {
+            let columns = 2 + next(5) as i32;
+            let mut nodes = Vec::new();
+            for column in 0..columns {
+                let mut y = MARGIN + next(120) as f64;
+                for _ in 0..1 + next(5) {
+                    let height = 90.0 + next(140) as f64;
+                    nodes.push(placed(nodes.len() as i32, column, y, height));
+                    y += height + ROW_GAP + next(60) as f64;
+                }
+            }
+            let column_of = |n: &TreeNode| ((n.x - MARGIN) / (NODE_WIDTH + COLUMN_GAP)).round();
+            for _ in 0..12 {
+                let parent = &nodes[next(nodes.len() as u64) as usize];
+                let child = &nodes[next(nodes.len() as u64) as usize];
+                if column_of(child) <= column_of(parent) {
+                    continue;
+                }
+                let slots = 1 + next(3) as usize;
+                let edge = connect(parent, child, next(slots as u64) as usize, slots, &nodes);
+                for pair in edge.points.windows(2) {
+                    for node in &nodes {
+                        assert!(
+                            !segment_crosses(pair[0], pair[1], node),
+                            "line {:?} runs through card {} at ({}, {})",
+                            edge.points,
+                            node.id,
+                            node.x,
+                            node.y
+                        );
+                    }
+                }
+                let first = edge.points[0];
+                let [.., before, end] = edge.points[..] else {
+                    unreachable!()
+                };
+                assert_eq!(end.0, child.x, "the arrow ends on the child's left edge");
+                assert!(end.1 > child.y && end.1 < child.y + child.height);
+                assert!(before.0 < end.0, "the last segment heads right");
+                let direct = !nodes.iter().any(|n| segment_crosses(first, end, n));
+                assert_eq!(
+                    direct,
+                    edge.points.len() == 2,
+                    "straight when nothing is in the way"
+                );
+                if direct {
+                    straight += 1;
+                } else {
+                    bent += 1;
+                }
+            }
+        }
+        assert!(
+            bent > 50 && straight > 50,
+            "both kinds tried: {bent} bent, {straight} straight"
         );
     }
 }

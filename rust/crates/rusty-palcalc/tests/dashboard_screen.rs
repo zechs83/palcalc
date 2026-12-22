@@ -208,5 +208,53 @@ fn dashboard_tab() {
         "option boxes unlock after the search finishes"
     );
 
+    // Each card keeps its own last search while the program runs. Switching cards
+    // shows that card's paths and tree; only running a card again replaces them.
+    let tree_of = || -> Vec<(String, String, String)> {
+        dashboard
+            .get_tree_cards()
+            .iter()
+            .map(|c| {
+                (
+                    c.title.to_string(),
+                    c.detail.to_string(),
+                    c.gender_label.to_string(),
+                )
+            })
+            .collect()
+    };
+    let tree_a = tree_of();
+    dashboard.invoke_new_target();
+    target.invoke_species_picked(species as i32);
+    target.invoke_gender_picked(2);
+    assert_eq!(dashboard.get_cards().row_count(), 2);
+    assert!(
+        !dashboard.get_has_path(),
+        "a new card has no paths before its own run"
+    );
+    dashboard.invoke_select_card(0);
+    assert!(
+        dashboard.get_has_path(),
+        "the first card still has its paths"
+    );
+    assert_eq!(tree_of(), tree_a, "and still draws its own tree");
+    dashboard.invoke_select_card(1);
+    assert!(!dashboard.get_has_path());
+    solve.invoke_run();
+    assert!(
+        dashboard.get_has_path(),
+        "the second card's own run fills it"
+    );
+    let tree_b = tree_of();
+    assert_ne!(tree_b, tree_a, "a different target draws a different tree");
+    dashboard.invoke_select_card(0);
+    assert_eq!(
+        tree_of(),
+        tree_a,
+        "switching back shows the first card's tree"
+    );
+    dashboard.invoke_select_card(1);
+    assert_eq!(tree_of(), tree_b, "and the second card's tree is kept too");
+
     wait_save(&screen);
 }

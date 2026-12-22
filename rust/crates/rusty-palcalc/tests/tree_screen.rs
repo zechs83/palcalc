@@ -119,6 +119,20 @@ fn tree_tab() {
     });
     let card = checkable.expect("a bred, wild, or surgery card has a completion circle");
     assert!(!card.checked && !card.complete);
+    // Hover uses real pointer moves through the window, because the canvas only hears
+    // a plain move (no button held) in its pointer-event handler. One move into the
+    // canvas tells where the canvas sits: Rust keeps the canvas point it was given. This comes
+    // first, because the first real event can lay the canvas out again and move the tree.
+    let probe = (700.0, 600.0);
+    screen.hover(probe.0, probe.1);
+    let origin = (
+        probe.0 - dashboard.get_tree_tip_x(),
+        probe.1 - dashboard.get_tree_tip_y(),
+    );
+    assert!(
+        dashboard.get_tree_tip_x() > 0.0 && dashboard.get_tree_tip_y() > 0.0,
+        "a plain pointer move over the tree reaches Rust"
+    );
     // The circle sits in the card's top-right corner, in tree pixels. The canvas
     // callback takes canvas pixels, so the test asks Rust through the same callback
     // the pointer uses after converting with the view the window already shows.
@@ -127,6 +141,55 @@ fn tree_tab() {
         + (card.x + card.width - 16.0) * zoom;
     let circle_y =
         dashboard.get_tree_pad_y() - dashboard.get_tree_scroll_y() + (card.y + 16.0) * zoom;
+    let hover = |cx: f32, cy: f32| screen.hover(origin.0 + cx, origin.1 + cy);
+
+    // Over the circle the pointer is the regular one; beside it, the drag hand.
+    hover(circle_x, circle_y);
+    assert!(
+        dashboard.get_tree_over_check(),
+        "the circle shows the regular pointer"
+    );
+    hover(circle_x - 40.0 * zoom, circle_y + 40.0 * zoom);
+    assert!(
+        !dashboard.get_tree_over_check(),
+        "off the circle the tree drags"
+    );
+
+    // Each pill shows its own description, at the spot the card draws it: two pills
+    // to a row, from `pills-top`, in equal columns (tree::pill_rect).
+    let to_canvas = |tx: f32, ty: f32| {
+        (
+            dashboard.get_tree_pad_x() - dashboard.get_tree_scroll_x() + tx * zoom,
+            dashboard.get_tree_pad_y() - dashboard.get_tree_scroll_y() + ty * zoom,
+        )
+    };
+    let mut pills_seen = 0;
+    for row in dashboard.get_tree_cards().iter() {
+        let inner = row.width - 20.0;
+        let pill_width = (inner - 8.0) / 2.0;
+        for (i, pill) in row.passives.iter().enumerate() {
+            let left = row.x + 10.0 + if i % 2 == 0 { 0.0 } else { pill_width + 8.0 };
+            let top = row.y + row.pills_top + (i / 2) as f32 * 24.0;
+            let (cx, cy) = to_canvas(left + 4.0, top + 10.0);
+            hover(cx, cy);
+            assert_eq!(
+                dashboard.get_tree_tip(),
+                pill.description,
+                "pill {i} ({}) on {}",
+                pill.name,
+                row.title
+            );
+            pills_seen += 1;
+        }
+    }
+    assert!(pills_seen > 0, "the path has passive pills to hover");
+    dashboard.invoke_tree_leave();
+    assert_eq!(dashboard.get_tree_tip(), "");
+    assert!(
+        !dashboard.get_tree_over_check(),
+        "leaving the tree clears it"
+    );
+
     assert!(dashboard.invoke_tree_press(circle_x, circle_y));
     dashboard.invoke_tree_release(circle_x, circle_y);
     let marked = dashboard
