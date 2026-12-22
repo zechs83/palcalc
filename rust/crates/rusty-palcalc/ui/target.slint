@@ -1,5 +1,5 @@
 // The Target tab: pick a Pal, passives, attacks, gender, and minimum IVs. The same editor
-// sits on the Breeding Dashboard & Tree. Rust fills Target (src/app.rs) from
+// sits on the Breeding Dashboard. Rust fills Target (src/app.rs) from
 // palcalc-app's target module. The Target tab's form is never saved; presets are.
 import { Button, ComboBox, LineEdit, ScrollView, Palette } from "std-widgets.slint";
 import { Theme, MutedText, InvalidText, Card, ErrorBox, SearchDropDown, DropItem } from "widgets.slint";
@@ -40,6 +40,8 @@ export global Target {
     in property <string> summary;
     in property <string> validation;
     in property <string> details;
+    // False while a search is running. The solver has to stop before these boxes change.
+    in property <bool> can-edit: true;
 
     // Which picker is open: 0 Pal, 1–4 Required, 5–8 Optional, 9–14 Attack Skills.
     callback picker-opened(which: int);
@@ -81,6 +83,7 @@ export global Dialog {
 component SkillTab inherits Rectangle {
     in property <string> text;
     in property <bool> selected;
+    in property <bool> enabled: true;
     callback clicked;
     height: 32px;
     accessible-role: tab;
@@ -101,7 +104,10 @@ component SkillTab inherits Rectangle {
         height: 2px;
         background: root.selected ? Palette.accent-background : transparent;
     }
-    TouchArea { clicked => { root.clicked(); } }
+    TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
 }
 
 component SlotPair inherits HorizontalLayout {
@@ -115,6 +121,7 @@ component SlotPair inherits HorizontalLayout {
     spacing: 6px;
     SearchDropDown {
         horizontal-stretch: 1;
+        enabled: Target.can-edit;
         text: root.left-text;
         placeholder: root.placeholder;
         items: Target.picker-items;
@@ -128,6 +135,7 @@ component SlotPair inherits HorizontalLayout {
     }
     SearchDropDown {
         horizontal-stretch: 1;
+        enabled: Target.can-edit;
         text: root.right-text;
         placeholder: root.placeholder;
         items: Target.picker-items;
@@ -143,6 +151,7 @@ component SlotPair inherits HorizontalLayout {
 
 // The shared Target editor: Pal, gender, skills, and minimum IVs. The Target tab
 // and the Breeding Dashboard both show this, bound to the same Target global.
+// While a search runs, `can-edit` is false and every box stays locked.
 export component TargetEditorForm inherits VerticalLayout {
     // The dashboard pane is too narrow for all three IV boxes on one line.
     in property <bool> narrow: false;
@@ -156,6 +165,7 @@ export component TargetEditorForm inherits VerticalLayout {
             spacing: 4px;
             Text { text: "Pal"; font-weight: 600; }
             SearchDropDown {
+                enabled: Target.can-edit;
                 text: Target.species-query;
                 placeholder: "Search species";
                 items: Target.picker-items;
@@ -173,6 +183,7 @@ export component TargetEditorForm inherits VerticalLayout {
             spacing: 4px;
             Text { text: "Gender"; font-weight: 600; }
             ComboBox {
+                enabled: Target.can-edit;
                 model: ["Any", "Male", "Female"];
                 current-index: Target.gender-index;
                 accessible-label: "Gender";
@@ -196,6 +207,7 @@ export component TargetEditorForm inherits VerticalLayout {
                             }
                             Button {
                                 text: "Presets";
+                                enabled: Target.can-edit;
                                 accessible-label: "Passive Skill Presets";
                                 clicked => { Target.presets-toggled(); }
                             }
@@ -209,6 +221,7 @@ export component TargetEditorForm inherits VerticalLayout {
                                     spacing: 2px;
                                     Button {
                                         horizontal-stretch: 1;
+                                        enabled: Target.can-edit;
                                         text: preset.name;
                                         accessible-label: preset.name;
                                         clicked => { Target.preset-apply(i); }
@@ -216,22 +229,26 @@ export component TargetEditorForm inherits VerticalLayout {
                                     }
                                     Button {
                                         text: "✎";
+                                        enabled: Target.can-edit;
                                         accessible-label: "Rename Preset";
                                         clicked => { Target.preset-rename(i); }
                                     }
                                     Button {
                                         text: "⟳";
+                                        enabled: Target.can-edit;
                                         accessible-label: "Overwrite Preset";
                                         clicked => { Target.preset-overwrite(i); }
                                     }
                                     Button {
                                         text: "✕";
+                                        enabled: Target.can-edit;
                                         accessible-label: "Delete Preset";
                                         clicked => { Target.preset-delete(i); }
                                     }
                                 }
                                 Button {
                                     text: "Save passives as new preset...";
+                                    enabled: Target.can-edit;
                                     clicked => { Target.preset-save-new(); }
                                 }
                             }
@@ -242,16 +259,19 @@ export component TargetEditorForm inherits VerticalLayout {
                             SkillTab {
                                 text: "Required";
                                 selected: Target.skills-tab == 0;
+                                enabled: Target.can-edit;
                                 clicked => { Target.skills-tab-picked(0); }
                             }
                             SkillTab {
                                 text: "Optional";
                                 selected: Target.skills-tab == 1;
+                                enabled: Target.can-edit;
                                 clicked => { Target.skills-tab-picked(1); }
                             }
                             SkillTab {
                                 text: "Attack Skills";
                                 selected: Target.skills-tab == 2;
+                                enabled: Target.can-edit;
                                 clicked => { Target.skills-tab-picked(2); }
                             }
                             Rectangle { horizontal-stretch: 1; }
@@ -338,56 +358,85 @@ export component TargetEditorForm inherits VerticalLayout {
                         MutedText {
                             text: "Enter the lowest IV you want for each stat, from 0 to 100. Leave a box blank (or 0) to accept any value.";
                         }
-                        // The dashboard pane is too narrow for all three boxes, so Min DEF
-                        // drops to the next line, like the C# editor's wrapping row.
-                        VerticalLayout {
+                        // The dashboard pane stacks the three IVs. Equal label widths
+                        // keep the number boxes in one column.
+                        if root.narrow: VerticalLayout {
                             spacing: 6px;
                             HorizontalLayout {
-                                spacing: 12px;
-                                alignment: start;
-                                HorizontalLayout {
-                                    spacing: 6px;
-                                    Text { text: "Min HP"; vertical-alignment: center; }
-                                    LineEdit {
-                                        width: 64px;
-                                        text: Target.min-hp;
-                                        placeholder-text: "Any";
-                                        accessible-label: "Minimum HP IV";
-                                        edited(text) => { Target.iv-edited(0, text); }
-                                        Tooltip { text: @markdown("The lowest HP IV the bred pal should have, from 0 to 100."); }
-                                    }
-                                }
-                                HorizontalLayout {
-                                    spacing: 6px;
-                                    Text { text: "Min ATK"; vertical-alignment: center; }
-                                    LineEdit {
-                                        width: 64px;
-                                        text: Target.min-attack;
-                                        placeholder-text: "Any";
-                                        accessible-label: "Minimum Attack IV";
-                                        edited(text) => { Target.iv-edited(1, text); }
-                                        Tooltip { text: @markdown("The lowest Attack IV the bred pal should have, from 0 to 100."); }
-                                    }
-                                }
-                                if !root.narrow: HorizontalLayout {
-                                    spacing: 6px;
-                                    Text { text: "Min DEF"; vertical-alignment: center; }
-                                    LineEdit {
-                                        width: 64px;
-                                        text: Target.min-defense;
-                                        placeholder-text: "Any";
-                                        accessible-label: "Minimum Defense IV";
-                                        edited(text) => { Target.iv-edited(2, text); }
-                                        Tooltip { text: @markdown("The lowest Defense IV the bred pal should have, from 0 to 100."); }
-                                    }
+                                spacing: 8px;
+                                Text { text: "Min HP"; width: 64px; vertical-alignment: center; }
+                                LineEdit {
+                                    width: 64px;
+                                    enabled: Target.can-edit;
+                                    text: Target.min-hp;
+                                    placeholder-text: "Any";
+                                    accessible-label: "Minimum HP IV";
+                                    edited(text) => { Target.iv-edited(0, text); }
+                                    Tooltip { text: @markdown("The lowest HP IV the bred pal should have, from 0 to 100."); }
                                 }
                             }
-                            if root.narrow: HorizontalLayout {
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text { text: "Min ATK"; width: 64px; vertical-alignment: center; }
+                                LineEdit {
+                                    width: 64px;
+                                    enabled: Target.can-edit;
+                                    text: Target.min-attack;
+                                    placeholder-text: "Any";
+                                    accessible-label: "Minimum Attack IV";
+                                    edited(text) => { Target.iv-edited(1, text); }
+                                    Tooltip { text: @markdown("The lowest Attack IV the bred pal should have, from 0 to 100."); }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text { text: "Min DEF"; width: 64px; vertical-alignment: center; }
+                                LineEdit {
+                                    width: 64px;
+                                    enabled: Target.can-edit;
+                                    text: Target.min-defense;
+                                    placeholder-text: "Any";
+                                    accessible-label: "Minimum Defense IV";
+                                    edited(text) => { Target.iv-edited(2, text); }
+                                    Tooltip { text: @markdown("The lowest Defense IV the bred pal should have, from 0 to 100."); }
+                                }
+                            }
+                        }
+                        if !root.narrow: HorizontalLayout {
+                            spacing: 12px;
+                            alignment: start;
+                            HorizontalLayout {
                                 spacing: 6px;
-                                alignment: start;
+                                Text { text: "Min HP"; vertical-alignment: center; }
+                                LineEdit {
+                                    width: 64px;
+                                    enabled: Target.can-edit;
+                                    text: Target.min-hp;
+                                    placeholder-text: "Any";
+                                    accessible-label: "Minimum HP IV";
+                                    edited(text) => { Target.iv-edited(0, text); }
+                                    Tooltip { text: @markdown("The lowest HP IV the bred pal should have, from 0 to 100."); }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text { text: "Min ATK"; vertical-alignment: center; }
+                                LineEdit {
+                                    width: 64px;
+                                    enabled: Target.can-edit;
+                                    text: Target.min-attack;
+                                    placeholder-text: "Any";
+                                    accessible-label: "Minimum Attack IV";
+                                    edited(text) => { Target.iv-edited(1, text); }
+                                    Tooltip { text: @markdown("The lowest Attack IV the bred pal should have, from 0 to 100."); }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 6px;
                                 Text { text: "Min DEF"; vertical-alignment: center; }
                                 LineEdit {
                                     width: 64px;
+                                    enabled: Target.can-edit;
                                     text: Target.min-defense;
                                     placeholder-text: "Any";
                                     accessible-label: "Minimum Defense IV";
@@ -441,6 +490,7 @@ export component TargetPage inherits Rectangle {
                     }
                     Button {
                         text: "Reset";
+                        enabled: Target.can-edit;
                         min-width: 72px;
                         clicked => { Target.reset(); }
                     }

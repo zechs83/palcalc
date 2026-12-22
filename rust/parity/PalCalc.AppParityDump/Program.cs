@@ -11,6 +11,7 @@
 //   PalCalc.AppParityDump target <cases.json> <out.json>
 //   PalCalc.AppParityDump solve <cases.json> <out.json>
 //   PalCalc.AppParityDump dashboard <cases.json> <out.json>
+//   PalCalc.AppParityDump tree <cases.json> <out.json>
 //
 // settings: the files in data/ (settings.json, targets.json, presets.json) read, the
 //   settings they hold restored into the app's view models and saved again, and the search
@@ -24,6 +25,7 @@
 // target: what the Target screen shows as its pickers and presets change (see TargetDump.cs).
 // solve: what the Solve screen shows before a search (see SolveDump.cs).
 // dashboard: Target Pals cards, Reset, and Start here next time (see DashboardDump.cs).
+// tree: breeding-tree cards, connectors, and zoom math (see TreeDump.cs).
 using System.Text.Json;
 
 switch (args)
@@ -108,7 +110,15 @@ switch (args)
             return 0;
         }
 
+    case ["tree", var cases, var outPath]:
+        {
+            using var file = File.Create(outPath);
+            using var w = new Utf8JsonWriter(file);
+            TreeDump.Write(w, cases);
+            return 0;
+        }
+
     default:
-        Console.Error.WriteLine("usage: PalCalc.AppParityDump settings|saves|sources|log|self-check|load-save|filters|target|solve|dashboard <cases.json> <out.json>");
+        Console.Error.WriteLine("usage: PalCalc.AppParityDump settings|saves|sources|log|self-check|load-save|filters|target|solve|dashboard|tree <cases.json> <out.json>");
         return 2;
 }

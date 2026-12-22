@@ -10,9 +10,11 @@
 //!   the sentences. The search itself runs here, on a background thread, with Pause and
 //!   Cancel. Paths are not saved. Clearing the Pal on Target stops a running search and
 //!   drops its paths, unless that search belongs to another Target Pal card.
-//! - The Breeding Dashboard & Tree (C# `TargetPalListViewModel`) uses the same Target
-//!   editor, Filters, and Solve objects. Cards go to `data/targets.json` half a second
-//!   after a change. Which card is selected, and each card's last search, stay in memory.
+//! - The Breeding Dashboard (C# `TargetPalListViewModel` and
+//!   `BreedingTreeViewModel`) uses the same Target editor, Filters, and Solve objects.
+//!   Cards go to `data/targets.json` half a second after a change. Which card is
+//!   selected, and each card's last search, stay in memory. After a search the center
+//!   pane draws the selected path as a left-to-right tree.
 //! - Saves are read on a background thread, so the window stays responsive; the result
 //!   comes back to the window's thread.
 //! - Settings are written to `data/settings.json` half a second after the last change, and
@@ -30,6 +32,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::{Duration, Instant};
 
+use palcalc_app::Grids;
 use palcalc_app::dashboard::{
     EMPTY_MESSAGE, EMPTY_TITLE, RESET_CONFIRM, RESET_MESSAGE, RESET_TITLE, SEARCH_STOPPED_DELETED,
     TargetPals, card_view, reset_all_settings,
@@ -64,7 +67,10 @@ use palcalc_app::target::{
     TargetEditor, add_preset, attack_warning, available_attacks, available_passives,
     passive_warning, preset_summary, rename_preset, validate_preset_name, view as target_view,
 };
-use palcalc_data::{GameData, Gender};
+use palcalc_app::tree::{
+    self, PassiveRole, PassiveTier, TreeInput, TreeLayout, TreeSource, ViewState,
+};
+use palcalc_data::{AttackIdx, GameData, Gender, PassiveIdx};
 use palcalc_savegame::LoadedWorld;
 use palcalc_solver::native::{Prepared, SolverData};
 use palcalc_solver::solve::{Control, Host, Status};
@@ -74,7 +80,7 @@ use crate::portraits::portrait;
 use crate::{
     ContainerItem, Crash, Dashboard, Dialog, DropItem, Filters, LoadSave, MainWindow, Nav,
     PalCheckItem, PalRowItem, PathItem, PresetItem, ResultTableItem, SaveChoiceItem, Solve,
-    SurgeryItem, Target, TargetCardItem, TreeRowItem,
+    SurgeryItem, Target, TargetCardItem, TreeCardItem, TreePassiveItem, TreeRowItem,
 };
 
 /// Where problems are reported.
@@ -168,13 +174,13 @@ struct State {
     dialog: TargetDialog,
     show_other_tabs: bool,
     tab: usize,
-    /// "Start here next time": open the dashboard once the first load works.
+    /// The start-here checkbox: open the dashboard once the first load works.
     open_dashboard_after_load: bool,
     settings_dirty: bool,
     crash_showing: bool,
     /// The surgery list's search box. Not saved.
     surgery_query: String,
-    /// A search is running or paused. The number boxes stay locked until it ends.
+    /// A search is running or paused. Option boxes stay locked until it ends.
     solve_running: bool,
     solve_paused: bool,
     /// Bumped when a search starts and when the Pal is cleared, so a late result is dropped.
@@ -201,8 +207,30 @@ struct State {
     /// Last finished search for each card, this session only.
     sessions: HashMap<String, CardSession>,
     targets_dirty: bool,
-    /// Kept so a later tree (Phase 5e-2) can draw the selected path.
+    /// Kept so the dashboard can draw the selected path.
     solve_solution: Option<palcalc_solver::native::Solution>,
+    /// The Pals that search used, so owned cards can show nickname, place, and IVs.
+    solve_pals: Vec<palcalc_savegame::PalInstance>,
+    /// Container sizes from the Game Settings at the moment of that search.
+    solve_grids: Grids,
+    /// Last laid-out tree, rebuilt when the selected path or the highlight inputs change.
+    tree_layout: TreeLayout,
+    tree_stamp: Option<TreeStamp>,
+    tree_view: ViewState,
+    tree_user_adjusted: bool,
+    tree_needs_fit: bool,
+    tree_viewport_w: f64,
+    tree_viewport_h: f64,
+}
+
+/// What the tree last drew, so a later push can skip the layout.
+#[derive(Clone, PartialEq)]
+struct TreeStamp {
+    root: usize,
+    required: Vec<PassiveIdx>,
+    optional: Vec<PassiveIdx>,
+    attacks: Vec<AttackIdx>,
+    grids: Grids,
 }
 
 /// One card's last solve, held in memory until the app closes.
@@ -215,6 +243,8 @@ struct CardSession {
     status: String,
     elapsed: String,
     solution: Option<palcalc_solver::native::Solution>,
+    pals: Vec<palcalc_savegame::PalInstance>,
+    grids: Grids,
 }
 
 /// What Run captured, so a later edit can say the search is still using the old ones.
@@ -249,6 +279,7 @@ struct Inner {
     path_model: Rc<VecModel<PathItem>>,
     card_model: Rc<VecModel<TargetCardItem>>,
     result_model: Rc<VecModel<ResultTableItem>>,
+    tree_card_model: Rc<VecModel<TreeCardItem>>,
     /// Ticks the run clock while a search is going.
     solve_timer: Timer,
 }
@@ -346,6 +377,15 @@ impl App {
                 sessions: HashMap::new(),
                 targets_dirty: false,
                 solve_solution: None,
+                solve_pals: Vec::new(),
+                solve_grids: Grids::default(),
+                tree_layout: TreeLayout::default(),
+                tree_stamp: None,
+                tree_view: ViewState::IDENTITY,
+                tree_user_adjusted: false,
+                tree_needs_fit: true,
+                tree_viewport_w: 0.0,
+                tree_viewport_h: 0.0,
             }),
             save_timer: Timer::default(),
             tree_model: Rc::new(VecModel::default()),
@@ -364,6 +404,7 @@ impl App {
             path_model: Rc::new(VecModel::default()),
             card_model: Rc::new(VecModel::default()),
             result_model: Rc::new(VecModel::default()),
+            tree_card_model: Rc::new(VecModel::default()),
             solve_timer: Timer::default(),
         });
         APP.with(|slot| *slot.borrow_mut() = Some(Rc::downgrade(&inner)));
@@ -380,6 +421,7 @@ impl App {
         let dashboard = ui.global::<Dashboard>();
         dashboard.set_cards(ModelRc::from(inner.card_model.clone()));
         dashboard.set_results(ModelRc::from(inner.result_model.clone()));
+        dashboard.set_tree_cards(ModelRc::from(inner.tree_card_model.clone()));
         dashboard.set_empty_title(EMPTY_TITLE.into());
         dashboard.set_empty_message(EMPTY_MESSAGE.into());
         connect(&ui, &inner);
@@ -427,10 +469,9 @@ impl App {
     }
 }
 
-/// The window icon (the C# app's egg-and-tree icon).
+/// The window icon: the rusty calculator the user chose for Rusty PalCalc.
 fn app_icon() -> slint::Image {
-    // When the C# app is removed, the icon moves into this crate.
-    let bytes = include_bytes!("../../../../PalCalc.UI.Avalonia/Assets/icon.png");
+    let bytes = include_bytes!("../assets/icon.png");
     image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
         .map(|decoded| {
             let rgba = decoded.into_rgba8();
@@ -522,6 +563,14 @@ fn connect(ui: &MainWindow, inner: &Rc<Inner>) {
     on!(dashboard, on_delete_card, |me, index| me.delete_card(index));
     on!(dashboard, on_start_here_toggled, |me| me
         .start_here_toggled());
+    on!(dashboard, on_tree_viewport, |me, width, height| me
+        .tree_viewport(width, height));
+    on!(dashboard, on_tree_wheel, |me, delta, x, y| me
+        .tree_wheel(delta, x, y));
+    on!(dashboard, on_tree_pan, |me, dx, dy| me.tree_pan(dx, dy));
+    on!(dashboard, on_tree_fit, |me| me.tree_fit());
+    on!(dashboard, on_tree_zoom_in, |me| me.tree_zoom_in());
+    on!(dashboard, on_tree_zoom_out, |me| me.tree_zoom_out());
     let solve = ui.global::<Solve>();
     on!(solve, on_box_edited, |me, which, text| me
         .box_edited(which, &text));
@@ -739,7 +788,7 @@ impl Inner {
 
     // --- Loading ---
 
-    /// "Start here next time": load the last save, then open the dashboard.
+    /// The start-here checkbox: load the last save, then open the dashboard.
     fn start(self: &Rc<Self>) {
         let wanted = {
             let s = self.state.borrow();
@@ -772,7 +821,7 @@ impl Inner {
     fn start_load(self: &Rc<Self>) {
         let path = {
             let mut s = self.state.borrow_mut();
-            if s.loading || is_blank(&s.remembered.save_path) {
+            if s.loading || s.solve_running || is_blank(&s.remembered.save_path) {
                 return;
             }
             s.loading = true;
@@ -783,7 +832,7 @@ impl Inner {
             s.summary = Summary::default();
             // Paths belong to the save that was on screen. Cards stay.
             s.sessions.clear();
-            s.solve_solution = None;
+            Self::drop_tree_inputs(&mut s);
             s.remembered.world_folder = None;
             s.show_other_tabs = navigation::show_other_tabs(s.show_other_tabs, false, true);
             s.tab = navigation::allowed_tab(s.tab, s.show_other_tabs);
@@ -859,6 +908,9 @@ impl Inner {
 
     /// A save picked from the dropdown loads at once (unless it's the one on screen).
     fn choose(self: &Rc<Self>, index: i32) {
+        if self.state.borrow().solve_running {
+            return;
+        }
         {
             let mut s = self.state.borrow_mut();
             let (choices, _) = save_choices(
@@ -880,7 +932,7 @@ impl Inner {
 
     /// Browse: the file dialog, then a load of the folder holding the picked file.
     fn browse(self: &Rc<Self>) {
-        if self.state.borrow().loading {
+        if self.state.borrow().loading || self.state.borrow().solve_running {
             return;
         }
         let pick = self.options.pick.clone();
@@ -904,6 +956,9 @@ impl Inner {
     // --- Edits ---
 
     fn game_text_edited(self: &Rc<Self>, which: i32, text: &str) {
+        if self.state.borrow().solve_running {
+            return;
+        }
         let Some(&which) = usize::try_from(which).ok().and_then(|i| GAME_BOXES.get(i)) else {
             return;
         };
@@ -928,6 +983,9 @@ impl Inner {
     }
 
     fn farms_toggled(self: &Rc<Self>, checked: bool) {
+        if self.state.borrow().solve_running {
+            return;
+        }
         self.state
             .borrow_mut()
             .remembered
@@ -1081,6 +1139,9 @@ impl Inner {
     // --- Target ---
 
     fn picker_opened(self: &Rc<Self>, which: i32) {
+        if self.state.borrow().solve_running {
+            return;
+        }
         {
             let mut s = self.state.borrow_mut();
             s.open_picker = which;
@@ -1110,6 +1171,9 @@ impl Inner {
     }
 
     fn species_picked(self: &Rc<Self>, index: i32) {
+        if self.state.borrow().solve_running {
+            return;
+        }
         if let Ok(i) = usize::try_from(index) {
             self.state
                 .borrow_mut()
@@ -1124,6 +1188,9 @@ impl Inner {
     }
 
     fn slot_picked(self: &Rc<Self>, which: i32, index: i32) {
+        if self.state.borrow().solve_running {
+            return;
+        }
         let Ok(i) = usize::try_from(index) else {
             return;
         };
@@ -1148,6 +1215,9 @@ impl Inner {
     }
 
     fn species_cleared(self: &Rc<Self>) {
+        if self.state.borrow().solve_running {
+            return;
+        }
         self.state.borrow_mut().target.blank_species();
         self.clear_because_target_cleared();
         self.cards_from_editor();
@@ -1156,6 +1226,9 @@ impl Inner {
     }
 
     fn slot_cleared(self: &Rc<Self>, which: i32) {
+        if self.state.borrow().solve_running {
+            return;
+        }
         {
             let mut s = self.state.borrow_mut();
             match which {
@@ -1171,6 +1244,9 @@ impl Inner {
     }
 
     fn gender_picked(self: &Rc<Self>, index: i32) {
+        if self.state.borrow().solve_running {
+            return;
+        }
         let gender = match index {
             1 => Gender::Male,
             2 => Gender::Female,
@@ -1181,6 +1257,9 @@ impl Inner {
     }
 
     fn iv_edited(self: &Rc<Self>, which: i32, text: &str) {
+        if self.state.borrow().solve_running {
+            return;
+        }
         if let Ok(i) = usize::try_from(which) {
             self.state.borrow_mut().target.set_iv(i, text);
         }
@@ -1188,6 +1267,9 @@ impl Inner {
     }
 
     fn target_reset(self: &Rc<Self>) {
+        if self.state.borrow().solve_running {
+            return;
+        }
         {
             let mut s = self.state.borrow_mut();
             s.target.reset();
@@ -1208,6 +1290,9 @@ impl Inner {
     }
 
     fn presets_toggled(self: &Rc<Self>) {
+        if self.state.borrow().solve_running {
+            return;
+        }
         let mut s = self.state.borrow_mut();
         s.presets_open = !s.presets_open;
         drop(s);
@@ -1215,6 +1300,9 @@ impl Inner {
     }
 
     fn preset_apply(self: &Rc<Self>, index: i32) {
+        if self.state.borrow().solve_running {
+            return;
+        }
         {
             let mut s = self.state.borrow_mut();
             let Some(preset) = usize::try_from(index)
@@ -1230,6 +1318,9 @@ impl Inner {
     }
 
     fn preset_rename(self: &Rc<Self>, index: i32) {
+        if self.state.borrow().solve_running {
+            return;
+        }
         let Ok(i) = usize::try_from(index) else {
             return;
         };
@@ -1248,6 +1339,9 @@ impl Inner {
     }
 
     fn preset_overwrite(self: &Rc<Self>, index: i32) {
+        if self.state.borrow().solve_running {
+            return;
+        }
         let Ok(i) = usize::try_from(index) else {
             return;
         };
@@ -1272,6 +1366,9 @@ impl Inner {
     }
 
     fn preset_delete(self: &Rc<Self>, index: i32) {
+        if self.state.borrow().solve_running {
+            return;
+        }
         let Ok(i) = usize::try_from(index) else {
             return;
         };
@@ -1293,6 +1390,9 @@ impl Inner {
     }
 
     fn preset_save_new(self: &Rc<Self>) {
+        if self.state.borrow().solve_running {
+            return;
+        }
         let mut s = self.state.borrow_mut();
         s.dialog = TargetDialog::Name {
             title: "New Preset Name".into(),
@@ -1408,6 +1508,8 @@ impl Inner {
             status: s.solve_status.clone(),
             elapsed: s.solve_elapsed.clone(),
             solution: s.solve_solution.clone(),
+            pals: s.solve_pals.clone(),
+            grids: s.solve_grids.clone(),
         }
     }
 
@@ -1419,8 +1521,25 @@ impl Inner {
         s.solve_status = session.status;
         s.solve_elapsed = session.elapsed;
         s.solve_solution = session.solution;
+        s.solve_pals = session.pals;
+        s.solve_grids = session.grids;
         s.solve_show_step = false;
         s.solve_step_detail.clear();
+        s.tree_stamp = None;
+        s.tree_needs_fit = true;
+        s.tree_user_adjusted = false;
+    }
+
+    /// Drops the last search's answer and the Pals the tree would need to draw it.
+    fn drop_tree_inputs(s: &mut State) {
+        s.solve_solution = None;
+        s.solve_pals.clear();
+        s.solve_grids = Grids::default();
+        s.tree_layout = TreeLayout::default();
+        s.tree_stamp = None;
+        s.tree_view = ViewState::IDENTITY;
+        s.tree_user_adjusted = false;
+        s.tree_needs_fit = true;
     }
 
     fn remember_visible_session(s: &mut State) {
@@ -1447,6 +1566,9 @@ impl Inner {
 
     /// C# `New`: keep the open card, clear the editor, leave a running search alone.
     fn new_target(self: &Rc<Self>) {
+        if self.state.borrow().solve_running {
+            return;
+        }
         let keep_search = {
             let mut s = self.state.borrow_mut();
             Self::remember_visible_session(&mut s);
@@ -1505,6 +1627,9 @@ impl Inner {
     }
 
     fn delete_card(self: &Rc<Self>, index: i32) {
+        if self.state.borrow().solve_running {
+            return;
+        }
         let Ok(index) = usize::try_from(index) else {
             return;
         };
@@ -1547,6 +1672,9 @@ impl Inner {
     }
 
     fn start_here_toggled(self: &Rc<Self>) {
+        if self.state.borrow().solve_running {
+            return;
+        }
         {
             let mut s = self.state.borrow_mut();
             s.remembered.start_on_dashboard = !s.remembered.start_on_dashboard;
@@ -1607,7 +1735,7 @@ impl Inner {
             s.solve_selected = -1;
             s.solve_outcome.clear();
             s.solve_outcome_error = false;
-            s.solve_solution = None;
+            Self::drop_tree_inputs(&mut s);
             return;
         }
         self.abandon_solve();
@@ -1692,6 +1820,7 @@ impl Inner {
         t.set_summary(v.summary.into());
         t.set_validation(v.validation.into());
         t.set_details(v.details.into());
+        t.set_can_edit(!s.solve_running);
 
         let d = ui.global::<Dialog>();
         match &s.dialog {
@@ -2042,7 +2171,7 @@ impl Inner {
         s.solve_overall = 0.0;
         s.solve_step = 0.0;
         s.solve_elapsed.clear();
-        s.solve_solution = None;
+        Self::drop_tree_inputs(&mut s);
         s.target_pals.running_id = None;
         drop(s);
         self.solve_timer.stop();
@@ -2157,7 +2286,7 @@ impl Inner {
         s.solve_overall = 0.0;
         s.solve_step = 0.0;
         s.solve_elapsed = format_elapsed(0);
-        s.solve_solution = None;
+        Self::drop_tree_inputs(&mut s);
         drop(s);
         self.mark_targets();
         Some(StartedSearch {
@@ -2181,7 +2310,7 @@ impl Inner {
         s.solve_status = "Stopped because of an error.".into();
         s.solve_step_detail.clear();
         s.solve_show_step = false;
-        s.solve_solution = None;
+        Self::drop_tree_inputs(&mut s);
         s.target_pals.running_id = None;
         drop(s);
         self.push();
@@ -2315,7 +2444,7 @@ impl Inner {
                     s.solve_outcome = CANCELED_OUTCOME.into();
                     s.solve_outcome_error = false;
                     s.solve_status = "Canceled.".into();
-                    s.solve_solution = None;
+                    Self::drop_tree_inputs(&mut s);
                     false
                 }
                 Ok(solution) if solution.paths.is_empty() => {
@@ -2324,7 +2453,7 @@ impl Inner {
                     s.solve_outcome = EMPTY_OUTCOME.into();
                     s.solve_outcome_error = false;
                     s.solve_status = "Finished with no path.".into();
-                    s.solve_solution = None;
+                    Self::drop_tree_inputs(&mut s);
                     false
                 }
                 Ok(solution) => {
@@ -2344,6 +2473,11 @@ impl Inner {
                     s.solve_status = "Finished.".into();
                     s.solve_overall = 100.0;
                     s.solve_solution = Some(solution);
+                    s.solve_pals = pals;
+                    s.solve_grids = grids;
+                    s.tree_stamp = None;
+                    s.tree_needs_fit = true;
+                    s.tree_user_adjusted = false;
                     s.scroll_steps += 1;
                     // Asked again after push, once the path list is on the page.
                     s.scroll_run += 1;
@@ -2355,7 +2489,7 @@ impl Inner {
                     s.solve_outcome = error_outcome(&error);
                     s.solve_outcome_error = true;
                     s.solve_status = "Stopped because of an error.".into();
-                    s.solve_solution = None;
+                    Self::drop_tree_inputs(&mut s);
                     false
                 }
             };
@@ -2398,6 +2532,10 @@ impl Inner {
         {
             s.solve_selected = index;
         }
+        // A different path is a new diagram, so Fit runs again.
+        s.tree_stamp = None;
+        s.tree_needs_fit = true;
+        s.tree_user_adjusted = false;
         Self::remember_visible_session(&mut s);
         drop(s);
         self.push_solve();
@@ -2512,9 +2650,10 @@ impl Inner {
             ls.set_choices(ModelRc::new(VecModel::from(items)));
         }
         ls.set_selected_choice(selected.map_or(-1, |i| i as i32));
-        ls.set_can_edit_path(!s.loading);
-        ls.set_can_browse(!s.loading);
-        ls.set_can_load(!s.loading && !is_blank(&r.save_path));
+        ls.set_can_edit_path(!s.loading && !s.solve_running);
+        ls.set_can_browse(!s.loading && !s.solve_running);
+        ls.set_can_load(!s.loading && !s.solve_running && !is_blank(&r.save_path));
+        ls.set_can_edit_settings(!s.solve_running);
         let has_save = s.world.is_some();
         let showing = is_showing_selected_save(
             has_save,
@@ -2558,7 +2697,7 @@ impl Inner {
         self.push_dashboard();
     }
 
-    /// The Breeding Dashboard & Tree workspace. Doesn't call [`Self::push`].
+    /// The Breeding Dashboard workspace. Doesn't call [`Self::push`].
     fn push_dashboard(&self) {
         let ui = self.ui();
         let s = self.state.borrow();
@@ -2567,20 +2706,14 @@ impl Inner {
         d.set_start_here(s.remembered.start_on_dashboard);
         d.set_can_reset(!s.solve_running);
         d.set_results_header(format_results_header(s.solve_rows.len()).into());
-        let has_path = s
-            .solve_selected
-            .try_into()
-            .ok()
-            .is_some_and(|i: usize| i < s.solve_rows.len());
+        drop(s);
+        self.refresh_tree();
+        if self.state.borrow().tree_needs_fit && !self.state.borrow().tree_layout.nodes.is_empty() {
+            self.fit_tree_after_layout();
+        }
+        let s = self.state.borrow();
+        let has_path = !s.tree_layout.nodes.is_empty();
         d.set_has_path(has_path);
-        let path_text = s
-            .solve_selected
-            .try_into()
-            .ok()
-            .and_then(|i: usize| s.solve_rows.get(i))
-            .map(|row| row.path_text.as_str())
-            .unwrap_or("");
-        d.set_path_text(path_text.into());
         let cards: Vec<TargetCardItem> = s
             .target_pals
             .cards
@@ -2616,6 +2749,259 @@ impl Inner {
         drop(s);
         update_model(&self.card_model, cards);
         update_model(&self.result_model, results);
+    }
+
+    /// Lays out the selected path when the path or the highlight inputs changed, then
+    /// fits or clamps the view and copies it onto the canvas.
+    fn refresh_tree(&self) {
+        {
+            let mut s = self.state.borrow_mut();
+            let stamp = Self::tree_stamp(&self.catalogs, &s);
+            if stamp != s.tree_stamp {
+                s.tree_layout = Self::build_tree(self.db, &self.catalogs, &s);
+                s.tree_stamp = stamp;
+                s.tree_needs_fit = true;
+                s.tree_user_adjusted = false;
+            }
+            Self::apply_tree_view(&mut s);
+        }
+        self.push_tree();
+    }
+
+    fn tree_stamp(catalogs: &Catalogs, s: &State) -> Option<TreeStamp> {
+        let row = usize::try_from(s.solve_selected)
+            .ok()
+            .and_then(|i| s.solve_rows.get(i))?;
+        s.solve_solution.as_ref()?;
+        Some(TreeStamp {
+            root: row.root,
+            required: s.target.required_passives(catalogs),
+            optional: s.target.optional_passives(catalogs),
+            attacks: s.target.selected_attacks(catalogs),
+            grids: grids(&s.remembered.game),
+        })
+    }
+
+    fn build_tree(db: &'static GameData, catalogs: &Catalogs, s: &State) -> TreeLayout {
+        let Some(solution) = s.solve_solution.as_ref() else {
+            return TreeLayout::default();
+        };
+        let Some(row) = usize::try_from(s.solve_selected)
+            .ok()
+            .and_then(|i| s.solve_rows.get(i))
+        else {
+            return TreeLayout::default();
+        };
+        if row.root >= solution.steps.len() {
+            return TreeLayout::default();
+        }
+        let live_grids = grids(&s.remembered.game);
+        let ctx = palcalc_app::Context {
+            db,
+            pals: &s.solve_pals,
+            grids: &live_grids,
+        };
+        let required = s.target.required_passives(catalogs);
+        let optional = s.target.optional_passives(catalogs);
+        let attacks = s.target.selected_attacks(catalogs);
+        let owners = owner_names(s.world.as_deref());
+        tree::layout(&TreeInput {
+            solution,
+            root: row.root,
+            ctx: &ctx,
+            required_passives: &required,
+            optional_passives: &optional,
+            required_attacks: &attacks,
+            owner_names: &owners,
+        })
+    }
+
+    /// Fit waits for a real pane. After the user pans or zooms, a resize only clamps.
+    fn apply_tree_view(s: &mut State) {
+        if s.tree_layout.nodes.is_empty() {
+            s.tree_view = ViewState::IDENTITY;
+            s.tree_needs_fit = true;
+            s.tree_user_adjusted = false;
+            return;
+        }
+        if s.tree_viewport_w <= 1.0 || s.tree_viewport_h <= 1.0 {
+            s.tree_needs_fit = true;
+            return;
+        }
+        if s.tree_needs_fit || !s.tree_user_adjusted {
+            s.tree_view = ViewState::fit(
+                s.tree_layout.width,
+                s.tree_layout.height,
+                s.tree_viewport_w,
+                s.tree_viewport_h,
+            );
+            s.tree_needs_fit = false;
+        } else {
+            s.tree_view = s.tree_view.clamp_to(
+                s.tree_layout.width,
+                s.tree_layout.height,
+                s.tree_viewport_w,
+                s.tree_viewport_h,
+            );
+        }
+    }
+
+    fn push_tree(&self) {
+        let ui = self.ui();
+        let s = self.state.borrow();
+        let d = ui.global::<Dashboard>();
+        let (pad_x, pad_y) = tree::pad(
+            s.tree_layout.width,
+            s.tree_layout.height,
+            s.tree_viewport_w,
+            s.tree_viewport_h,
+            s.tree_view.zoom,
+        );
+        d.set_tree_width(s.tree_layout.width as f32);
+        d.set_tree_height(s.tree_layout.height as f32);
+        d.set_tree_zoom(s.tree_view.zoom as f32);
+        d.set_tree_scroll_x(s.tree_view.scroll_x as f32);
+        d.set_tree_scroll_y(s.tree_view.scroll_y as f32);
+        d.set_tree_pad_x(pad_x as f32);
+        d.set_tree_pad_y(pad_y as f32);
+        d.set_tree_zoom_label(tree::zoom_label(s.tree_view.zoom).into());
+        let edges = tree::edge_commands(&s.tree_layout.edges);
+        let arrows = tree::arrow_commands(&s.tree_layout.edges);
+        d.set_tree_edges(
+            if edges.is_empty() {
+                "M 0 0"
+            } else {
+                edges.as_str()
+            }
+            .into(),
+        );
+        d.set_tree_arrows(
+            if arrows.is_empty() {
+                "M 0 0"
+            } else {
+                arrows.as_str()
+            }
+            .into(),
+        );
+        let cards: Vec<TreeCardItem> = s.tree_layout.nodes.iter().map(tree_card_item).collect();
+        drop(s);
+        update_model(&self.tree_card_model, cards);
+    }
+
+    /// The canvas reports its size from `changed width`. A newly shown tree can
+    /// still be 0×0 on the first push, so Fit is asked again after layout.
+    fn fit_tree_after_layout(&self) {
+        let ui = self.ui.clone();
+        Timer::single_shot(Duration::from_millis(32), move || {
+            if ui.upgrade().is_some()
+                && let Some(inner) = APP
+                    .with(|slot| slot.borrow().clone())
+                    .and_then(|w| w.upgrade())
+            {
+                inner.ui().invoke_measure_tree();
+            }
+        });
+    }
+
+    fn tree_viewport(&self, width: f32, height: f32) {
+        let width = f64::from(width);
+        let height = f64::from(height);
+        if width <= 1.0 || height <= 1.0 {
+            return;
+        }
+        {
+            let mut s = self.state.borrow_mut();
+            let changed =
+                (width - s.tree_viewport_w).abs() > 0.5 || (height - s.tree_viewport_h).abs() > 0.5;
+            s.tree_viewport_w = width;
+            s.tree_viewport_h = height;
+            if !changed && !s.tree_needs_fit {
+                return;
+            }
+            Self::apply_tree_view(&mut s);
+        }
+        self.push_tree();
+    }
+
+    fn tree_wheel(&self, delta: f32, x: f32, y: f32) {
+        self.zoom_tree(
+            tree::wheel_factor(f64::from(delta)),
+            f64::from(x),
+            f64::from(y),
+        );
+    }
+
+    fn tree_pan(&self, dx: f32, dy: f32) {
+        {
+            let mut s = self.state.borrow_mut();
+            if s.tree_layout.nodes.is_empty()
+                || s.tree_viewport_w <= 1.0
+                || s.tree_viewport_h <= 1.0
+            {
+                return;
+            }
+            s.tree_view = s.tree_view.pan(
+                f64::from(dx),
+                f64::from(dy),
+                s.tree_layout.width,
+                s.tree_layout.height,
+                s.tree_viewport_w,
+                s.tree_viewport_h,
+            );
+            s.tree_user_adjusted = true;
+            s.tree_needs_fit = false;
+        }
+        self.push_tree();
+    }
+
+    fn tree_fit(&self) {
+        {
+            let mut s = self.state.borrow_mut();
+            s.tree_user_adjusted = false;
+            s.tree_needs_fit = true;
+            Self::apply_tree_view(&mut s);
+        }
+        self.push_tree();
+    }
+
+    fn tree_zoom_in(&self) {
+        let (x, y) = {
+            let s = self.state.borrow();
+            (s.tree_viewport_w / 2.0, s.tree_viewport_h / 2.0)
+        };
+        self.zoom_tree(1.15, x, y);
+    }
+
+    fn tree_zoom_out(&self) {
+        let (x, y) = {
+            let s = self.state.borrow();
+            (s.tree_viewport_w / 2.0, s.tree_viewport_h / 2.0)
+        };
+        self.zoom_tree(1.0 / 1.15, x, y);
+    }
+
+    fn zoom_tree(&self, factor: f64, x: f64, y: f64) {
+        {
+            let mut s = self.state.borrow_mut();
+            if s.tree_layout.nodes.is_empty()
+                || s.tree_viewport_w <= 1.0
+                || s.tree_viewport_h <= 1.0
+            {
+                return;
+            }
+            s.tree_view = s.tree_view.zoom_at(
+                factor,
+                x,
+                y,
+                s.tree_layout.width,
+                s.tree_layout.height,
+                s.tree_viewport_w,
+                s.tree_viewport_h,
+            );
+            s.tree_user_adjusted = true;
+            s.tree_needs_fit = false;
+        }
+        self.push_tree();
     }
 }
 
@@ -2740,6 +3126,87 @@ fn picker_rows(s: &State, catalogs: &Catalogs, db: &GameData) -> Vec<DropItem> {
             .collect();
     }
     Vec::new()
+}
+
+/// Player id → name, ignoring blanks, first name wins, like C# `LoadSaveViewModel.OwnerNames`.
+fn owner_names(world: Option<&LoadedWorld>) -> Vec<(String, String)> {
+    let Some(world) = world else {
+        return Vec::new();
+    };
+    let mut names = Vec::new();
+    for player in &world.contents.players {
+        if player.player_id.trim().is_empty() || player.name.trim().is_empty() {
+            continue;
+        }
+        if names
+            .iter()
+            .any(|(id, _): &(String, String)| id.eq_ignore_ascii_case(&player.player_id))
+        {
+            continue;
+        }
+        names.push((player.player_id.clone(), player.name.clone()));
+    }
+    names
+}
+
+fn tree_card_item(node: &tree::TreeNode) -> TreeCardItem {
+    let image = portrait(&node.internal_name);
+    TreeCardItem {
+        x: node.x as f32,
+        y: node.y as f32,
+        width: node.width as f32,
+        height: node.height as f32,
+        source: match node.source {
+            TreeSource::Owned => 0,
+            TreeSource::Wild => 1,
+            TreeSource::Bred => 2,
+            TreeSource::Surgery => 3,
+            TreeSource::Composite => 4,
+            TreeSource::Other => 5,
+        },
+        title: node.title_text.as_str().into(),
+        gender_symbol: node.gender_symbol.as_str().into(),
+        gender_label: node.gender_label.as_str().into(),
+        reverser: node.reverser_symbol.as_str().into(),
+        owner: node.owner_text.as_str().into(),
+        location: node.location_text.as_str().into(),
+        detail: node.detail_text.as_str().into(),
+        iv_hp: node.iv_hp.as_str().into(),
+        iv_attack: node.iv_attack.as_str().into(),
+        iv_defense: node.iv_defense.as_str().into(),
+        passives: ModelRc::new(VecModel::from(
+            node.passives
+                .iter()
+                .map(|pill| TreePassiveItem {
+                    name: pill.name.as_str().into(),
+                    role: match pill.role {
+                        PassiveRole::Normal => 0,
+                        PassiveRole::Required => 1,
+                        PassiveRole::Optional => 2,
+                        PassiveRole::Random => 3,
+                    },
+                    tier: match pill.tier {
+                        PassiveTier::Silver => 0,
+                        PassiveTier::Gold => 1,
+                        PassiveTier::Rainbow => 2,
+                        PassiveTier::Negative => 3,
+                        PassiveTier::Random => 4,
+                    },
+                    chevrons: tree::chevron_commands(
+                        pill.chevron_count,
+                        pill.points_down,
+                        pill.tier == PassiveTier::Rainbow,
+                    )
+                    .into(),
+                })
+                .collect::<Vec<_>>(),
+        )),
+        attacks: node.attacks_text.as_str().into(),
+        initials: node.initials.as_str().into(),
+        has_portrait: image.size().width > 0,
+        portrait: image,
+        target: node.is_target,
+    }
 }
 
 /// Shows `items` in a list: rows that changed are replaced in place when the length is

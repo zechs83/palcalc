@@ -1,6 +1,6 @@
 // The Solve tab: number boxes, surgery, Run / Pause / Resume / Cancel, then the paths
 // and the breeding steps. Rust (src/app.rs) fills Solve from palcalc-app's solve module.
-// The Breeding Dashboard & Tree shows the same boxes through this global.
+// The Breeding Dashboard shows the same boxes through this global.
 import { Button, LineEdit, ScrollView, ProgressIndicator, Palette } from "std-widgets.slint";
 import { Theme, MutedText, InvalidText, Card, ErrorBox, ColorButton, ExpanderHeader, Check } from "widgets.slint";
 
@@ -359,7 +359,7 @@ export component SolvePage inherits Rectangle {
                         // The column is wide. Without this the button stretches
                         // across it; the label stays its own width, at the left.
                         cross-axis-self-alignment: start;
-                        text: "View in Breeding Dashboard & Tree";
+                        text: "View in Breeding Dashboard";
                         enabled: Solve.selected >= 0;
                         fill: Theme.ready;
                         hover-color: Theme.ready-hover;

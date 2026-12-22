@@ -33,6 +33,8 @@ pub struct ResultRow {
     pub cakes_count: String,
     /// Where the source Pals are: "1 in Palbox, 2 in Dim. Storage, 1 Wild".
     pub input_locations: String,
+    /// Place in [`Solution::steps`] of the path's last Pal, so the tree can draw it.
+    pub root: usize,
 }
 
 impl ResultRow {
@@ -100,6 +102,7 @@ pub fn row(solution: &Solution, root: usize, rank: usize, ctx: &Context) -> Resu
         steps_count: step.total_steps.max(0).to_string(),
         cakes_count: step.total_eggs.max(0).to_string(),
         input_locations: format_input_locations(solution, root, ctx),
+        root,
     }
 }
 
