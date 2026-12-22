@@ -1,8 +1,8 @@
-// Breeding Dashboard & Tree: the three-pane workspace. Left is the save, Game Settings,
-// and Target Pals. Center is the solver bar and, until the tree lands, the empty card
-// or the selected path's breeding steps. Right is the shared Target editor, Source Pals,
-// and the results table. Every box binds the same globals the stepped tabs use.
-import { Button, LineEdit, ListView, ScrollView, Palette } from "std-widgets.slint";
+// Breeding Dashboard: the three-pane workspace. Left is the save, Game Settings,
+// and Target Pals. Center is the solver bar and the breeding tree (or the empty card).
+// Right is the shared Target editor, Source Pals, and the results table. Every box binds
+// the same globals the stepped tabs use.
+import { Button, LineEdit, ListView, ScrollView, ProgressIndicator, Palette } from "std-widgets.slint";
 import { Theme, MutedText, InvalidText, Card, ErrorBox, ColorButton, ExpanderHeader, Check } from "widgets.slint";
 import { LoadSave, GameSettingsForm } from "load_save.slint";
 import { Filters, SourcePalsPanel, PalChecklist } from "filters.slint";
@@ -28,6 +28,39 @@ export struct ResultTableItem {
     locations: string,
 }
 
+// One passive pill on a tree card. Chevron commands are drawn in a 22×16 box.
+export struct TreePassiveItem {
+    name: string,
+    role: int,
+    tier: int,
+    chevrons: string,
+}
+
+// One card in the breeding tree. x and y are unzoomed pixels; the canvas scales them.
+export struct TreeCardItem {
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+    source: int,
+    title: string,
+    gender-symbol: string,
+    gender-label: string,
+    reverser: string,
+    owner: string,
+    location: string,
+    detail: string,
+    iv-hp: string,
+    iv-attack: string,
+    iv-defense: string,
+    passives: [TreePassiveItem],
+    attacks: string,
+    initials: string,
+    portrait: image,
+    has-portrait: bool,
+    target: bool,
+}
+
 export global Dashboard {
     in property <string> save-label;
     in property <[TargetCardItem]> cards;
@@ -42,12 +75,28 @@ export global Dashboard {
     in property <bool> has-path;
     in property <string> empty-title;
     in property <string> empty-message;
-    in property <string> path-text;
+    in property <[TreeCardItem]> tree-cards;
+    in property <string> tree-edges;
+    in property <string> tree-arrows;
+    in property <float> tree-width;
+    in property <float> tree-height;
+    in property <float> tree-zoom: 1;
+    in property <float> tree-scroll-x;
+    in property <float> tree-scroll-y;
+    in property <float> tree-pad-x;
+    in property <float> tree-pad-y;
+    in property <string> tree-zoom-label: "Zoom: 100%";
 
     callback new-target();
     callback select-card(index: int);
     callback delete-card(index: int);
     callback start-here-toggled();
+    callback tree-viewport(width: float, height: float);
+    callback tree-wheel(delta: float, x: float, y: float);
+    callback tree-pan(dx: float, dy: float);
+    callback tree-fit();
+    callback tree-zoom-in();
+    callback tree-zoom-out();
 }
 
 component Pane inherits Rectangle {
@@ -88,7 +137,306 @@ component SolverLabel inherits Text {
     wrap: no-wrap;
 }
 
+component TreeCardView inherits Rectangle {
+    in property <TreeCardItem> card;
+    in property <float> zoom: 1;
+
+    x: card.x * 1px * root.zoom;
+    y: card.y * 1px * root.zoom;
+    width: card.width * 1px * root.zoom;
+    height: card.height * 1px * root.zoom;
+    border-radius: 12px * root.zoom;
+    clip: true;
+    background: #13141B;
+    border-width: 2px * root.zoom;
+    border-color: card.source == 3 ? #C9A227 : card.source == 1 ? #6FBF8A : #9EA3B0;
+
+    VerticalLayout {
+        padding-left: 10px * root.zoom;
+        padding-right: 10px * root.zoom;
+        padding-top: 8px * root.zoom;
+        padding-bottom: 8px * root.zoom;
+        spacing: 6px * root.zoom;
+        alignment: start;
+
+        HorizontalLayout {
+            spacing: 8px * root.zoom;
+            Rectangle {
+                width: 50px * root.zoom;
+                height: 50px * root.zoom;
+                border-radius: 25px * root.zoom;
+                border-width: 1px * root.zoom;
+                border-color: #9EA3B0;
+                background: #2A2D3A;
+                clip: true;
+                Text {
+                    text: card.initials;
+                    font-size: 14px * root.zoom;
+                    font-weight: 600;
+                    color: #F4F4F0;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                if card.has-portrait: Image {
+                    width: 50px * root.zoom;
+                    height: 50px * root.zoom;
+                    source: card.portrait;
+                    image-fit: cover;
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 1px * root.zoom;
+                alignment: start;
+                HorizontalLayout {
+                    spacing: 4px * root.zoom;
+                    alignment: start;
+                    Text {
+                        text: card.title;
+                        font-size: 14px * root.zoom;
+                        font-weight: 700;
+                        color: #F4F4F0;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    Text {
+                        text: card.gender-symbol;
+                        font-size: 14px * root.zoom;
+                        font-weight: 700;
+                        color: card.gender-label == "Male" ? #38BDF8 : card.gender-label == "Female" ? #F472B6 : #C084FC;
+                        vertical-alignment: center;
+                    }
+                    if card.reverser != "": Text {
+                        text: card.reverser;
+                        font-size: 14px * root.zoom;
+                        color: #C084FC;
+                        vertical-alignment: center;
+                    }
+                }
+                if card.owner != "": Text {
+                    text: card.owner;
+                    font-size: 11px * root.zoom;
+                    color: #C5C9D4;
+                    overflow: elide;
+                }
+                if card.location != "": Text {
+                    text: card.location;
+                    font-size: 11px * root.zoom;
+                    color: #C5C9D4;
+                    wrap: word-wrap;
+                }
+                if card.detail != "": Text {
+                    text: card.detail;
+                    font-size: 11px * root.zoom;
+                    color: #F4F4F0;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 8px * root.zoom;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Text { text: "HP"; font-size: 10px * root.zoom; color: #9EA3B0; }
+                Text { text: card.iv-hp; font-size: 12px * root.zoom; color: #F4F4F0; }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Text { text: "ATK"; font-size: 10px * root.zoom; color: #9EA3B0; }
+                Text { text: card.iv-attack; font-size: 12px * root.zoom; color: #F4F4F0; }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Text { text: "DEF"; font-size: 10px * root.zoom; color: #9EA3B0; }
+                Text { text: card.iv-defense; font-size: 12px * root.zoom; color: #F4F4F0; }
+            }
+        }
+
+        if card.passives.length > 0: Rectangle {
+            height: ((card.passives.length + 1) / 2) * 24px * root.zoom;
+            for pill[i] in card.passives: Rectangle {
+                x: Math.mod(i, 2) == 0 ? 0px : parent.width / 2;
+                y: (i / 2) * 24px * root.zoom;
+                width: parent.width / 2 - 4px * root.zoom;
+                height: 20px * root.zoom;
+                border-radius: 4px * root.zoom;
+                border-width: 1px * root.zoom;
+                background: pill.tier == 2 ? @linear-gradient(90deg, #3D1B3A32 0%, #7A2A2458 100%)
+                    : pill.tier == 1 ? #3A3010
+                    : pill.tier == 3 ? #3A1518
+                    : pill.tier == 4 ? #1A1B22
+                    : #111217;
+                border-color: pill.tier == 2 ? #68FFD8
+                    : pill.tier == 1 ? #FFDD00
+                    : pill.tier == 3 ? #F73F3F
+                    : pill.tier == 4 ? #5C6170
+                    : #E6E7DF;
+                HorizontalLayout {
+                    padding-left: 6px * root.zoom;
+                    padding-right: 4px * root.zoom;
+                    spacing: 4px * root.zoom;
+                    Text {
+                        text: pill.name;
+                        font-size: 11px * root.zoom;
+                        font-weight: pill.role == 1 ? 700 : 400;
+                        color: pill.tier == 2 ? #68FFD8
+                            : pill.tier == 1 ? #FFD83F
+                            : pill.tier == 3 ? #FFB4B4
+                            : pill.tier == 4 ? #9EA3B0
+                            : #F0F0F0;
+                        overflow: elide;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    Path {
+                        width: 22px * root.zoom;
+                        height: 16px * root.zoom;
+                        viewbox-width: 22;
+                        viewbox-height: 16;
+                        commands: pill.chevrons;
+                        stroke: pill.tier == 2 ? #68FFD8
+                            : pill.tier == 1 ? #FFD83F
+                            : pill.tier == 3 ? #F73F3F
+                            : pill.tier == 4 ? #9EA3B0
+                            : #E6E7DF;
+                        stroke-width: 1.4px * root.zoom;
+                    }
+                }
+            }
+        }
+
+        if card.attacks != "": Text {
+            text: card.attacks;
+            font-size: 11px * root.zoom;
+            color: #8FD3FF;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// The breeding tree canvas. Rust owns zoom and scroll, like the C# view model.
+// Drag pans, the wheel zooms around the cursor, and Fit fills the pane.
+component TreeCanvas inherits Rectangle {
+    property <length> drag-x;
+    property <length> drag-y;
+    property <bool> dragging;
+
+    background: #1E1F29;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.card-border;
+    clip: true;
+
+    init => {
+        Dashboard.tree-viewport(root.width / 1px, root.height / 1px);
+    }
+    changed width => {
+        Dashboard.tree-viewport(root.width / 1px, root.height / 1px);
+    }
+    changed height => {
+        Dashboard.tree-viewport(root.width / 1px, root.height / 1px);
+    }
+
+    Rectangle {
+        x: (Dashboard.tree-pad-x - Dashboard.tree-scroll-x) * 1px;
+        y: (Dashboard.tree-pad-y - Dashboard.tree-scroll-y) * 1px;
+        width: Dashboard.tree-width * 1px * Dashboard.tree-zoom;
+        height: Dashboard.tree-height * 1px * Dashboard.tree-zoom;
+
+        Path {
+            width: parent.width;
+            height: parent.height;
+            viewbox-width: Dashboard.tree-width;
+            viewbox-height: Dashboard.tree-height;
+            commands: Dashboard.tree-edges;
+            stroke: #A9A9C0;
+            stroke-width: 2px;
+        }
+        Path {
+            width: parent.width;
+            height: parent.height;
+            viewbox-width: Dashboard.tree-width;
+            viewbox-height: Dashboard.tree-height;
+            commands: Dashboard.tree-arrows;
+            fill: #A9A9C0;
+        }
+        for card in Dashboard.tree-cards: TreeCardView {
+            card: card;
+            zoom: Dashboard.tree-zoom;
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.grab;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                root.dragging = true;
+                root.drag-x = self.mouse-x;
+                root.drag-y = self.mouse-y;
+            }
+            if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                root.dragging = false;
+            }
+        }
+        moved => {
+            if root.dragging {
+                Dashboard.tree-pan((self.mouse-x - root.drag-x) / 1px, (self.mouse-y - root.drag-y) / 1px);
+                root.drag-x = self.mouse-x;
+                root.drag-y = self.mouse-y;
+            }
+        }
+        scroll-event(event) => {
+            if event.delta-y == 0 {
+                return reject;
+            }
+            Dashboard.tree-wheel(event.delta-y / 1px, self.mouse-x / 1px, self.mouse-y / 1px);
+            return accept;
+        }
+    }
+
+    Rectangle {
+        x: parent.width - self.width - 12px;
+        y: parent.height - self.height - 12px;
+        width: pill.preferred-width;
+        height: pill.preferred-height;
+        border-radius: 8px;
+        background: #CC13141B;
+        border-width: 1px;
+        border-color: #3A3D4A;
+        pill := HorizontalLayout {
+            padding: 6px;
+            spacing: 6px;
+            Button {
+                text: "Fit";
+                clicked => { Dashboard.tree-fit(); }
+                Tooltip { text: @markdown("Fit the whole tree in the window."); }
+            }
+            Button {
+                text: "−";
+                clicked => { Dashboard.tree-zoom-out(); }
+                Tooltip { text: @markdown("Zoom out"); }
+            }
+            Button {
+                text: "+";
+                clicked => { Dashboard.tree-zoom-in(); }
+                Tooltip { text: @markdown("Zoom in"); }
+            }
+            Text {
+                text: Dashboard.tree-zoom-label;
+                min-width: 84px;
+                font-weight: 600;
+                color: #F4F4F0;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
 export component DashboardPage inherits Rectangle {
+    out property <float> canvas-width: tree-canvas.width / 1px;
+    out property <float> canvas-height: tree-canvas.height / 1px;
+
     HorizontalLayout {
         padding: 4px;
         spacing: 6px;
@@ -121,6 +469,7 @@ export component DashboardPage inherits Rectangle {
                     }
                     ColorButton {
                         text: "New";
+                        enabled: Solve.can-edit;
                         fill: Theme.ready;
                         hover-color: Theme.ready-hover;
                         pressed-color: Theme.ready-pressed;
@@ -176,6 +525,7 @@ export component DashboardPage inherits Rectangle {
                             }
                             Button {
                                 text: "×";
+                                enabled: Solve.can-edit;
                                 min-width: 28px;
                                 accessible-label: "Delete Target Pal";
                                 clicked => { Dashboard.delete-card(card.index); }
@@ -195,18 +545,18 @@ export component DashboardPage inherits Rectangle {
 
                 Card {
                     VerticalLayout {
-                        padding: 8px;
-                        spacing: 6px;
+                        padding: 6px;
+                        spacing: 4px;
                         alignment: start;
-                        // Groups keep their own width. Stretching them equally made the
-                        // long labels wrap in the middle of a word.
+                        // One row of groups. The Run card sits beside the passives card,
+                        // so the old second row is gone and the tree gets that height.
                         HorizontalLayout {
-                            spacing: 8px;
+                            spacing: 6px;
                             alignment: start;
                             Card {
                                 VerticalLayout {
-                                    padding: 8px;
-                                    spacing: 5px;
+                                    padding: 6px;
+                                    spacing: 4px;
                                     HorizontalLayout {
                                         spacing: 8px;
                                         SolverLabel { text: "Use Gender Reversers"; }
@@ -246,12 +596,20 @@ export component DashboardPage inherits Rectangle {
                                         enabled: Solve.can-edit;
                                         clicked => { Dashboard.surgery-list-open = !Dashboard.surgery-list-open; }
                                     }
+                                    Check {
+                                        enabled: Solve.can-edit;
+                                        wrap-text: true;
+                                        text: "Automatically load this save and start on Breeding Dashboard next time";
+                                        state: Dashboard.start-here ? 1 : 0;
+                                        clicked => { Dashboard.start-here-toggled(); }
+                                        Tooltip { text: @markdown("When this is checked, PalCalc loads your last save and opens on this tab the next time it starts."); }
+                                    }
                                 }
                             }
                             Card {
                                 VerticalLayout {
-                                    padding: 8px;
-                                    spacing: 5px;
+                                    padding: 6px;
+                                    spacing: 4px;
                                     CompactBox { label: "Max Breeding Steps"; help: SolveHelp.steps; value: Solve.breeding; which: 0; }
                                     Button {
                                         text: "Allowed Bred Pals";
@@ -262,8 +620,8 @@ export component DashboardPage inherits Rectangle {
                             }
                             Card {
                                 VerticalLayout {
-                                    padding: 8px;
-                                    spacing: 5px;
+                                    padding: 6px;
+                                    spacing: 4px;
                                     CompactBox { label: "Max Wild Pals"; help: SolveHelp.wild; value: Solve.wild; which: 1; }
                                     Button {
                                         text: "Allowed Wild Pals";
@@ -274,8 +632,8 @@ export component DashboardPage inherits Rectangle {
                             }
                             Card {
                                 VerticalLayout {
-                                    padding: 8px;
-                                    spacing: 5px;
+                                    padding: 6px;
+                                    spacing: 4px;
                                     CompactBox { label: "Max Input Irrelevant Passives"; help: SolveHelp.input-passives; value: Solve.input-passives; which: 5; }
                                     CompactBox { label: "Max Bred Irrelevant Passives"; help: SolveHelp.bred-passives; value: Solve.bred-passives; which: 6; }
                                     HorizontalLayout {
@@ -291,20 +649,10 @@ export component DashboardPage inherits Rectangle {
                                     }
                                 }
                             }
-                        }
-                        HorizontalLayout {
-                            spacing: 8px;
-                            Check {
-                                text: "Start here next time";
-                                state: Dashboard.start-here ? 1 : 0;
-                                clicked => { Dashboard.start-here-toggled(); }
-                                Tooltip { text: @markdown("When this is checked, PalCalc loads your last save and opens on this tab the next time it starts."); }
-                            }
-                            Rectangle { horizontal-stretch: 1; }
                             Card {
                                 VerticalLayout {
-                                    padding: 8px;
-                                    spacing: 5px;
+                                    padding: 6px;
+                                    spacing: 4px;
                                     CompactBox { label: "Max Solver Steps"; help: SolveHelp.solver-steps; value: Solve.solver-steps; which: 2; }
                                     CompactBox { label: "Max CPUs"; help: SolveHelp.cpus; value: Solve.threads; which: 3; }
                                     CompactBox { label: "Max Days"; help: "Drop any path slower than this many days."; value: Solve.days; which: 4; }
@@ -328,8 +676,11 @@ export component DashboardPage inherits Rectangle {
                                         spacing: 2px;
                                         Text { text: Solve.status; font-size: 11px; wrap: word-wrap; }
                                         MutedText { text: "Elapsed \{Solve.elapsed}"; font-size: 11px; }
+                                        // The bar is only useful while the search is still going.
+                                        // After it finishes, Finished and the elapsed time stay.
+                                        if Solve.show-cancel: ProgressIndicator { progress: Solve.overall / 100; }
                                     }
-                                    if !Solve.show-progress: MutedText { text: Solve.readiness; font-size: 11px; }
+                                    if !Solve.show-progress: MutedText { text: Solve.readiness; font-size: 11px; wrap: word-wrap; }
                                 }
                             }
                         }
@@ -387,6 +738,15 @@ export component DashboardPage inherits Rectangle {
 
                 Rectangle {
                     vertical-stretch: 1;
+                    // A layout gives the canvas its size, so `changed width` runs.
+                    // Always laid out so Fit can wait for a real pane.
+                    VerticalLayout {
+                        tree-canvas := TreeCanvas {
+                            vertical-stretch: 1;
+                            horizontal-stretch: 1;
+                            visible: Dashboard.has-path;
+                        }
+                    }
                     if !Dashboard.has-path: Card {
                         width: min(420px, parent.width - 24px);
                         x: (parent.width - self.width) / 2;
@@ -403,25 +763,6 @@ export component DashboardPage inherits Rectangle {
                             MutedText { text: Dashboard.empty-message; }
                         }
                     }
-                    if Dashboard.has-path: Card {
-                        width: 100%;
-                        height: 100%;
-                        VerticalLayout {
-                            padding: 12px;
-                            spacing: 8px;
-                            Text { text: "Breeding steps"; font-weight: 600; }
-                            ScrollView {
-                                vertical-stretch: 1;
-                                Text {
-                                    x: 0px;
-                                    y: 0px;
-                                    text: Dashboard.path-text;
-                                    font-family: "DejaVu Sans Mono";
-                                    wrap: no-wrap;
-                                }
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -432,9 +773,9 @@ export component DashboardPage inherits Rectangle {
                 padding: 8px;
                 spacing: 8px;
                 ScrollView {
-                    // Tall enough for the wrapped Min DEF row. A shorter box clips it
-                    // and the pane shows Source Pals immediately underneath.
-                    min-height: 520px;
+                    // Tall enough for the stacked Minimum IV rows. A shorter box clips
+                    // them and the pane shows Source Pals immediately underneath.
+                    min-height: 560px;
                     VerticalLayout {
                         // Without this the editor keeps its full-tab width and the
                         // Reset and Presets buttons slide off the pane.
@@ -451,6 +792,7 @@ export component DashboardPage inherits Rectangle {
                             }
                             Button {
                                 text: "Reset";
+                                enabled: Target.can-edit;
                                 min-width: 72px;
                                 clicked => { Target.reset(); }
                             }
