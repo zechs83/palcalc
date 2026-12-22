@@ -9,6 +9,7 @@ use crate::Context;
 use crate::path_text::{
     format_ivs, format_passives, format_path, format_steps, format_total_effort, format_wild_pals,
 };
+use crate::remembered::ordinal_ignore_case;
 
 /// What the results list and table show for one path.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,14 +50,29 @@ impl ResultRow {
     }
 }
 
-/// A row for each path, best first, ranked from 1.
+/// A row for each path, fastest first, ranked from 1 (C# `SolverResultsViewModel.Publish`:
+/// time, then breeding steps, wild pals, gold, and the Pal's name ignoring case).
 pub fn rows(solution: &Solution, ctx: &Context) -> Vec<ResultRow> {
-    solution
-        .paths
-        .iter()
+    let mut order = solution.paths.clone();
+    // Stable, like C# OrderBy: paths that tie keep the order the solver returned.
+    order.sort_by(|&a, &b| path_order(solution, a, b, ctx));
+    order
+        .into_iter()
         .enumerate()
-        .map(|(i, &root)| row(solution, root, i + 1, ctx))
+        .map(|(i, root)| row(solution, root, i + 1, ctx))
         .collect()
+}
+
+/// The results list's order. The name is the Pal's own name, as C# sorts it, not the
+/// "Unknown pal" fallback the row title uses when that name is blank.
+fn path_order(solution: &Solution, a: usize, b: usize, ctx: &Context) -> std::cmp::Ordering {
+    let (a, b) = (&solution.steps[a], &solution.steps[b]);
+    a.effort
+        .cmp(&b.effort)
+        .then(a.total_steps.cmp(&b.total_steps))
+        .then(a.total_wild.cmp(&b.total_wild))
+        .then(a.gold.cmp(&b.gold))
+        .then_with(|| ordinal_ignore_case(&ctx.db.pal(a.pal).name, &ctx.db.pal(b.pal).name))
 }
 
 /// The row for the path ending at `solution.steps[root]`, ranked `rank`.
@@ -158,6 +174,86 @@ const ORDER: [(LocationType, &str); 7] = [
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn wild(
+        pal: palcalc_data::PalIdx,
+        effort: i64,
+        steps: i32,
+        wild: i32,
+        gold: i32,
+    ) -> palcalc_solver::native::Step {
+        palcalc_solver::native::Step {
+            pal,
+            gender: palcalc_data::Gender::Wildcard,
+            kind: StepKind::Wild {
+                random_passives: 0,
+                captures: 1,
+                attacks: None,
+                training: None,
+            },
+            passives: Vec::new(),
+            actual_passives: Vec::new(),
+            ivs: [palcalc_solver::native::IvRange {
+                relevant: false,
+                min: 0,
+                max: 0,
+            }; 3],
+            effort: Ticks(effort),
+            self_effort: Ticks(effort),
+            total_steps: steps,
+            total_wild: wild,
+            total_eggs: 0,
+            gold,
+            expected_cakes: 0,
+        }
+    }
+
+    #[test]
+    fn rows_put_the_shortest_path_first() {
+        let db = palcalc_data::GameData::embedded();
+        let lamball = db.pal_by_internal_name("SheepBall").expect("Lamball");
+        let anubis = db.pal_by_internal_name("Anubis").expect("Anubis");
+        // Solver order is not fastest first. The list has to sort it.
+        let solution = Solution {
+            steps: vec![
+                wild(lamball, 9 * 3600 * 10_000_000, 4, 0, 0),
+                wild(anubis, 6 * 3600 * 10_000_000, 3, 0, 0),
+                wild(lamball, 6 * 3600 * 10_000_000, 2, 0, 0),
+                wild(anubis, 6 * 3600 * 10_000_000, 2, 1, 0),
+                wild(lamball, 6 * 3600 * 10_000_000, 2, 1, 5),
+                wild(anubis, 6 * 3600 * 10_000_000, 2, 1, 5),
+            ],
+            paths: vec![0, 1, 4, 3, 5, 2],
+            is_canceled: false,
+        };
+        let pals = [];
+        let grids = crate::Grids::default();
+        let ctx = Context {
+            db,
+            pals: &pals,
+            grids: &grids,
+        };
+        let shown = rows(&solution, &ctx);
+        let titles: Vec<&str> = shown.iter().map(|r| r.title_line.as_str()).collect();
+        // 6 hours before 9. Among the 6-hour paths: fewer steps, then fewer wild
+        // pals, then less gold, then the name. Anubis sorts before Lamball.
+        assert_eq!(
+            titles,
+            [
+                "1. Lamball",
+                "2. Anubis",
+                "3. Anubis",
+                "4. Lamball",
+                "5. Anubis",
+                "6. Lamball",
+            ]
+        );
+        assert_eq!(shown[0].effort.0, 6 * 3600 * 10_000_000);
+        assert_eq!(shown[0].steps_count, "2");
+        assert_eq!(shown[0].wild_label, "No wild pals");
+        assert_eq!(shown[4].steps_count, "3");
+        assert_eq!(shown[5].effort.0, 9 * 3600 * 10_000_000);
+    }
 
     #[test]
     fn clock() {

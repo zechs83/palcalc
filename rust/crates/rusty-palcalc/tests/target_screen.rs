@@ -1,5 +1,6 @@
 //! Drives the window without a screen and checks what the Target tab shows: an empty form
-//! at first (and after a restart), picking a Pal, a bad IV, Reset, and a preset saved to
+//! at first (and after a restart), picking a Pal and a passive with the mouse (type to
+//! search, then a click or Enter), a bad IV, Reset, and a preset saved to
 //! `data/presets.json` and still there after a restart.
 //!
 //! The words and rules are checked against the C# app by palcalc-app's
@@ -98,6 +99,119 @@ fn target_tab() {
     assert!(!nav.get_next_ready());
 
     let catalogs = Catalogs::new(GameData::embedded());
+    // A real click, not invoke_*: the old list closed itself before the click could land,
+    // and the headless test never noticed because it only called the callback.
+    let pal_y = open_picker(&screen, &t, 0, 160, 280, 180.0);
+    let full = t.get_picker_items().row_count();
+    assert!(
+        full > 200,
+        "opening the Pal list shows the catalog ({full})"
+    );
+    screen.type_text("Lamball");
+    assert!(
+        narrowed(&t, "Lamball"),
+        "typing Lamball filters the list ({})",
+        t.get_picker_items().row_count()
+    );
+    screen.press_enter();
+    assert!(
+        t.get_species_query().contains("Lamball"),
+        "Enter fills the box with '{}'",
+        t.get_species_query()
+    );
+    assert_eq!(t.get_open_picker(), -1, "Enter closes the list");
+    // Focus stays on this box, so Backspace clears it. If focus had jumped to Gender,
+    // the Pal would still be Lamball.
+    screen.press_backspace();
+    assert_eq!(t.get_species_query(), "", "Backspace clears the Pal");
+    assert_eq!(nav.get_next_label(), "Choose a Target Pal");
+
+    // Opening again starts from the full list. The chosen name stays in the box.
+    screen.click(180.0, pal_y);
+    assert_eq!(t.get_open_picker(), 0, "clicking the box opens it again");
+    assert_eq!(
+        t.get_picker_items().row_count(),
+        full,
+        "the search field starts empty"
+    );
+    let click_name = sole_name(
+        &catalogs
+            .species
+            .iter()
+            .map(|s| s.name.clone())
+            .collect::<Vec<_>>(),
+        &catalogs
+            .species
+            .iter()
+            .map(|s| s.display.clone())
+            .collect::<Vec<_>>(),
+        &catalogs.species[0].display,
+    );
+    screen.type_text(&click_name);
+    assert!(
+        narrowed(&t, &click_name),
+        "typing {click_name} filters the list ({})",
+        t.get_picker_items().row_count()
+    );
+    let row_y = click_first_row(&screen, &t, pal_y, 180.0, |target| {
+        target.get_species_query().contains(&click_name)
+    });
+    assert!(
+        t.get_species_query().contains(&click_name),
+        "clicking the row at {row_y} fills the box with '{}'",
+        t.get_species_query()
+    );
+    assert_eq!(t.get_open_picker(), -1, "the click closes the list");
+
+    // Far enough left to land in the first Required slot. x=180 sits on the other tabs.
+    t.invoke_skills_tab_picked(0);
+    let skill_y = open_picker(
+        &screen,
+        &t,
+        1,
+        (pal_y as i32) + 40,
+        (pal_y as i32) + 420,
+        70.0,
+    );
+    let passive = sole_name(
+        &catalogs
+            .passives
+            .iter()
+            .map(|p| p.name.clone())
+            .collect::<Vec<_>>(),
+        &catalogs
+            .passives
+            .iter()
+            .map(|p| p.name.clone())
+            .collect::<Vec<_>>(),
+        &catalogs.passives[0].name,
+    );
+    screen.type_text(&passive);
+    assert!(
+        narrowed(&t, &passive),
+        "typing {passive} filters the skills ({})",
+        t.get_picker_items().row_count()
+    );
+    click_first_row(&screen, &t, skill_y, 70.0, |target| {
+        target
+            .get_required_queries()
+            .row_data(0)
+            .is_some_and(|name| name == passive)
+    });
+    assert_eq!(
+        t.get_required_queries().row_data(0).unwrap().as_str(),
+        passive,
+        "clicking a skill fills the slot"
+    );
+    assert_eq!(t.get_open_picker(), -1);
+    let species_before_clear = t.get_species_query();
+    screen.press_backspace();
+    assert_eq!(
+        t.get_required_queries().row_data(0).unwrap().as_str(),
+        "",
+        "Backspace clears the skill, not the Pal"
+    );
+    assert_eq!(t.get_species_query(), species_before_clear);
     let lamball = catalogs
         .species
         .iter()
@@ -154,4 +268,82 @@ fn target_tab() {
     assert_eq!(t.get_required_queries().row_data(0).unwrap(), "");
     assert_eq!(t.get_presets().row_count(), 1);
     assert_eq!(t.get_presets().row_data(0).unwrap().name, "Workers");
+}
+
+/// Clicks down the column until picker `which` is the one that's open. Fonts move the
+/// rows a little, so this tries a strip instead of one point.
+fn open_picker(screen: &Screen, target: &Target, which: i32, y0: i32, y1: i32, x: f32) -> f32 {
+    for y in (y0..=y1).step_by(4) {
+        screen.click(x, y as f32);
+        if target.get_open_picker() == which && target.get_picker_items().row_count() > 0 {
+            return y as f32;
+        }
+        // A click on the wrong box opens that list and swallows the next click, so close
+        // it from the corner before trying the next point.
+        if target.get_open_picker() >= 0 {
+            screen.click(8.0, 8.0);
+        }
+        // The tab strip sits just above the slots. Put Required back if a click landed there.
+        if which == 1 && target.get_skills_tab() != 0 {
+            target.invoke_skills_tab_picked(0);
+        }
+    }
+    panic!("no click opened picker {which} between y {y0} and {y1} at x {x}");
+}
+
+/// A name that matches only one row, and is not already the first row of the full list.
+/// Typing it then clicking the first row fails if the search box doesn't filter.
+fn sole_name(names: &[String], haystacks: &[String], skip_if_in: &str) -> String {
+    names
+        .iter()
+        .find(|name| {
+            let needle = name.to_lowercase();
+            !needle.is_empty()
+                && !skip_if_in.to_lowercase().contains(&needle)
+                && haystacks
+                    .iter()
+                    .filter(|hay| hay.to_lowercase().contains(&needle))
+                    .count()
+                    == 1
+        })
+        .cloned()
+        .expect("a name that matches only one row")
+}
+
+fn narrowed(target: &Target, query: &str) -> bool {
+    let items = target.get_picker_items();
+    let n = items.row_count();
+    let needle = query.to_lowercase();
+    (1..8).contains(&n)
+        && (0..n).all(|i| {
+            items
+                .row_data(i)
+                .unwrap()
+                .label
+                .to_lowercase()
+                .contains(&needle)
+        })
+}
+
+/// Clicks the first row of the list that was opened at `box_y` (the click was on the
+/// middle of the box). Tries a few points because the search field's height follows the font.
+fn click_first_row(
+    screen: &Screen,
+    target: &Target,
+    box_y: f32,
+    x: f32,
+    chosen: impl Fn(&Target) -> bool,
+) -> f32 {
+    let top = box_y - 18.0;
+    let guess = top + 36.0 + 2.0 + 6.0 + 36.0 + 4.0 + 16.0;
+    for y in ((guess as i32) - 30..=(guess as i32) + 50).step_by(4) {
+        screen.click(x, y as f32);
+        if chosen(target) {
+            return y as f32;
+        }
+        if target.get_open_picker() == -1 {
+            panic!("click at {y} closed the list without choosing (box was at {box_y})");
+        }
+    }
+    panic!("no click hit the first row under y {box_y} (guess {guess})");
 }
