@@ -10,5 +10,5 @@ cross-compiled with MinGW-w64 GCC 13-posix:
 x86_64-w64-mingw32-g++ -std=c++17 -O2 -shared -static -static-libstdc++ -static-libgcc -DOOZ_DYNAMIC -DOOZ_BUILD_DLL
 The DLL exports Ooz_Decompress and links libstdc++, libgcc, and winpthread in, so it loads
 only DLLs that are part of Windows: no Visual C++ Redistributable needed.
-PalCalc Avalonia Edition's Windows download uses this file. The WPF app keeps using
+The C# save reader uses this file on Windows. The WPF app keeps using
 ../../../costura-win-x64/libooz.dll, the original PalCalc's own build.

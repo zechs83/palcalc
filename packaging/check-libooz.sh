@@ -4,7 +4,7 @@
 #              glibc 2.35 or older (it runs on any system with that glibc or newer).
 #   libooz.dll (win-x64):   exports Ooz_Decompress and loads only DLLs that are part of
 #              Windows itself, so users don't need the Visual C++ Redistributable.
-# packaging/build-libooz.sh runs this on what it builds; the release workflow runs it on
+# packaging/build-libooz.sh runs this on what it builds. A later release can run it on
 # the committed files.
 #
 # Needs binutils, and for a .dll the MinGW binutils (x86_64-w64-mingw32-objdump) or a

@@ -1,6 +1,6 @@
 //! A whole world: C#'s `LevelSaveFile.ReadCharacterData` (putting `Level.sav`, the player
 //! files, and the storage files together) and the parts of `StandardSaveGame` and the
-//! Avalonia app's `SaveLoadService` that find and open a world folder's files.
+//! save-loading rules that find and open a world folder's files.
 //!
 //! The C# steps are kept in order, with their quirks: unlisted containers are guessed from
 //! their size, players only seen as owners or guild members become "Unknown" players,
@@ -573,7 +573,7 @@ pub fn level_is_valid(world_folder: &Path) -> bool {
     is_valid_save(&parts(world_folder, "Level.sav"))
 }
 
-/// `LevelMeta.sav` alone, as the Avalonia app's save finder reads it for a world's label
+/// `LevelMeta.sav` alone, as the save finder reads it for a world's label
 /// (only a file with exactly that name): `None` when there isn't one or it doesn't start
 /// like a save.
 pub fn read_level_meta_alone(world_folder: &Path) -> Option<Result<WorldMeta, Error>> {
@@ -597,7 +597,7 @@ fn modified(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
-/// A world, loaded the way the Avalonia app's `SaveLoadService` does.
+/// A world, loaded with the same folder rules the save reader uses.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LoadedWorld {
     pub world_folder: PathBuf,
@@ -617,7 +617,7 @@ pub struct LoadedWorld {
 /// The party size C#'s `GameSettings.Defaults` gives, used to guess unlisted containers.
 pub const DEFAULT_PARTY_SIZE: i32 = 5;
 
-/// Loads the world in `world_folder` (the folder with `Level.sav`) as the Avalonia app does:
+/// Loads the world in `world_folder` (the folder with `Level.sav`):
 /// `Level.sav` must be valid; `LevelMeta.sav` is read if there (a broken one is only a
 /// warning); each valid `Players/*.sav` with its `_dps.sav`; `GlobalPalStorage.sav` from the
 /// folder above.

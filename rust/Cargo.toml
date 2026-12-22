@@ -1,5 +1,4 @@
-# Rusty PalCalc: PalCalc Avalonia Edition rewritten in Rust, one section at a time (see
-# README.md). Each section is a crate here, checked against the C# version.
+# Rusty PalCalc (see README.md). Each crate is checked against the C# engine it replaces.
 [workspace]
 resolver = "3"
 members = [
@@ -11,7 +10,6 @@ members = [
     "crates/palcalc-savegame",
     "crates/palcalc-solver",
     "crates/rusty-palcalc",
-    "prototypes/slint-trial",
 ]
 
 [workspace.package]

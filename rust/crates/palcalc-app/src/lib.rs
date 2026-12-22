@@ -3,12 +3,10 @@
 //!
 //! So far:
 //! - the breeding-path text and the results table's labels ([`path_text`], [`results`]),
-//!   ported from the C# Avalonia app's `BreedingPathFormatter`, `BreedingResultFormatter`,
-//!   `PalLocationFormatter`, `GenderReverser`, `EnglishText`, and
-//!   `SolverResultsViewModel.MakeRow`, with the same wording (`tests/path_text_parity.rs`);
+//!   with the path wording Rusty PalCalc shows (`tests/path_text_parity.rs` checks the
+//!   path numbers against the C# solver);
 //! - the files in `data/` beside the app ([`files`], with the JSON rules in [`json`]) and
-//!   the settings they hold ([`remembered`]), in the C# app's format, so either app reads
-//!   what the other wrote (`tests/settings_parity.rs`);
+//!   the settings they hold ([`remembered`]), locked by `tests/settings_parity.rs`;
 //! - finding saves and turning a typed or picked path into a world folder ([`saves`], with
 //!   .NET's path rules in [`dotnet_path`]), the Filters rules and owner names
 //!   ([`sources`]), and the search settings the boxes give ([`search`])

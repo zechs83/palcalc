@@ -1,10 +1,7 @@
-//! Checks the Breeding Dashboard workspace ([`palcalc_app::dashboard`]) against the C#
-//! Avalonia app's Target Pals list, Reset All Settings, and Start here next time
-//! (through `rust/parity/PalCalc.AppParityDump dashboard`). Cards, labels, New, select,
-//! delete, restore with nothing selected, Reset keep/drop, and Start here are compared
-//! after every step. The search itself is not run here.
-//!
-//! Needs the .NET SDK. `PALCALC_SKIP_CSHARP_PARITY=1` skips it (CI never does).
+//! Checks the Breeding Dashboard workspace ([`palcalc_app::dashboard`]). Cards, labels,
+//! New, select, delete, restore with nothing selected, Reset keep/drop, and Start here
+//! are compared with the saved answers after every step. The search itself is not run
+//! here.
 
 mod common;
 
@@ -13,7 +10,7 @@ mod savegame_common;
 
 use std::path::Path;
 
-use common::{Rng, app_dump, skip};
+use common::Rng;
 use palcalc_app::dashboard::{
     EMPTY_MESSAGE, EMPTY_TITLE, RESET_MESSAGE, RESET_TITLE, TargetPals, card_view,
     reset_all_settings,
@@ -221,10 +218,7 @@ fn cattiva(catalogs: &Catalogs) -> usize {
 }
 
 #[test]
-fn dashboard_matches_csharp() {
-    if skip() {
-        return;
-    }
+fn dashboard_holds() {
     let db = GameData::embedded();
     let catalogs = Catalogs::new(db);
     let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("dashboard-parity");
@@ -298,14 +292,8 @@ fn dashboard_matches_csharp() {
         cases.push(json!({ "steps": steps }));
     }
 
-    let dumped = app_dump("dashboard", "dashboard", &cases, &root);
-    assert_eq!(dumped.len(), cases.len());
-    for (case, dump) in cases.iter().zip(dumped) {
-        assert_eq!(dump["emptyTitle"], EMPTY_TITLE);
-        assert_eq!(dump["emptyMessage"], EMPTY_MESSAGE);
-        assert_eq!(dump["resetTitle"], RESET_TITLE);
-        assert_eq!(dump["resetMessage"], RESET_MESSAGE);
-
+    let mut answers = Vec::new();
+    for case in &cases {
         let mut screen = Screen {
             db,
             catalogs: Catalogs::new(db),
@@ -347,7 +335,6 @@ fn dashboard_matches_csharp() {
             screen.remembered.targets = screen.list.saved_targets();
         }
 
-        let states = dump["states"].as_array().unwrap();
         let mut ours = vec![screen.state()];
         if let Some(steps) = case["steps"].as_array() {
             for step in steps {
@@ -355,9 +342,13 @@ fn dashboard_matches_csharp() {
                 ours.push(screen.state());
             }
         }
-        assert_eq!(ours.len(), states.len(), "state count");
-        for (i, (got, want)) in ours.iter().zip(states).enumerate() {
-            assert_eq!(got, want, "case {case} state {i}");
-        }
+        answers.push(json!({
+            "emptyTitle": EMPTY_TITLE,
+            "emptyMessage": EMPTY_MESSAGE,
+            "resetTitle": RESET_TITLE,
+            "resetMessage": RESET_MESSAGE,
+            "states": ours,
+        }));
     }
+    common::lock_fixture("dashboard.json", &json!(answers));
 }

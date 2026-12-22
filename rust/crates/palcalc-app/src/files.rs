@@ -95,8 +95,8 @@ pub struct SolverSettingsState {
     pub max_input_irrelevant_passives: Option<String>,
     pub max_bred_irrelevant_passives: Option<String>,
     pub allow_special_cakes_for_passives: Option<bool>,
-    /// The C# app's solver choice, "Rust" or "CSharp". Rusty PalCalc always uses its own
-    /// solver and only keeps this so the C# app reads the same choice back.
+    /// An older settings file's solver choice, "Rust" or "CSharp". Rusty PalCalc always
+    /// uses its own solver and keeps this field so a saved file still loads.
     pub solver: Option<String>,
 }
 

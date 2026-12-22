@@ -1,17 +1,16 @@
-//! Checks what the Load save screen shows ([`palcalc_app::load_save`]) against the C#
-//! Avalonia app's `LoadSaveViewModel` (through `rust/parity/PalCalc.AppParityDump
-//! load-save`), with US English date settings on both sides:
+//! Checks what the Load save screen shows ([`palcalc_app::load_save`]):
 //! - loading a typed path: the message, or the summary lines, every Pal row, the search
 //!   box (the list line and the rows kept for many searches), the Load / Reload button,
 //!   the recent-saves entry, and the locations after a Palbox size is typed;
 //! - the save dropdown built from recent saves, Steam saves, and the save box.
 //!
 //! Worlds: the made-up ones from palcalc-savegame's tests, damaged copies, paths that
-//! aren't worlds, and with `PALCALC_TEST_SAVES=<folder>` the first few real worlds. When
-//! the save reader itself fails, only the start of the message is compared (the reason is
-//! worded differently in Rust).
-//!
-//! Needs the .NET SDK. `PALCALC_SKIP_CSHARP_PARITY=1` skips it (CI never does).
+//! aren't worlds, and with `PALCALC_TEST_SAVES=<folder>` the first few real worlds.
+//! The "Last written" line changes with the file time, so the saved answer keeps only
+//! that the line is present. A folder with several worlds lists them by folder name,
+//! and worlds that share a name stay in directory order, so the saved answer keeps the
+//! full set of names in a fixed order. The dropdown paths differ by more than letter
+//! case, because Windows treats those as the same folder.
 
 mod common;
 
@@ -21,7 +20,7 @@ mod savegame_common;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use common::{Rng, app_dump, skip};
+use common::Rng;
 use palcalc_app::files::{DateTime, PortableSettings, RecentSaveEntry};
 use palcalc_app::load_save::*;
 use palcalc_app::remembered::{GameBox, Remembered, is_blank};
@@ -214,66 +213,142 @@ fn rust_choices(c: &Value, db: &GameData) -> Value {
     })
 }
 
-fn compare(name: &str, cases: &[Value]) -> (usize, usize, usize) {
-    // The C# side runs with TZ=UTC (see `app_dump`); local times here must be UTC too.
-    // Every test in this file sets the same value.
+/// Worlds one folder down, or two when the typed folder has none of its own.
+/// Same reach as the "more than one world" message.
+fn worlds_under(folder: &Path) -> Vec<PathBuf> {
+    fn children(dir: &Path) -> Vec<PathBuf> {
+        let mut out: Vec<PathBuf> = std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_dir())
+            .collect();
+        out.sort();
+        out
+    }
+    fn is_world(dir: &Path) -> bool {
+        dir.join("Level.sav").is_file()
+    }
+    let mut worlds: Vec<PathBuf> = children(folder)
+        .into_iter()
+        .filter(|p| is_world(p))
+        .collect();
+    if worlds.is_empty() {
+        for child in children(folder) {
+            worlds.extend(children(&child).into_iter().filter(|p| is_world(p)));
+        }
+    }
+    worlds
+}
+
+fn world_label(folder: &Path) -> String {
+    let name = folder
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let parent = folder
+        .parent()
+        .and_then(|p| p.file_name())
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if parent.is_empty() {
+        name
+    } else {
+        format!("{parent}/{name}")
+    }
+}
+
+/// The live message lists at most eight worlds, and worlds that share a folder name
+/// stay in directory order. The saved answer keeps every name, sorted.
+fn stabilize_multi_world(answer: &mut Value, load: &str) {
+    let Some(error) = answer.get("error").and_then(Value::as_str) else {
+        return;
+    };
+    if !error.starts_with("That folder contains more than one world.") {
+        return;
+    }
+    let mut labels: Vec<String> = worlds_under(Path::new(load))
+        .iter()
+        .map(|p| world_label(p))
+        .collect();
+    labels.sort();
+    assert!(
+        labels.len() > 1,
+        "multi-world message for {load} but found {labels:?}"
+    );
+    let bullets: Vec<&str> = error.lines().filter(|l| l.starts_with('•')).collect();
+    let (shown, more) = match bullets.last() {
+        Some(last) if last.starts_with("• and ") && last.ends_with(" more") => {
+            (&bullets[..bullets.len() - 1], Some(*last))
+        }
+        _ => (&bullets[..], None),
+    };
+    assert_eq!(
+        shown.len(),
+        labels.len().min(8),
+        "multi-world list length for {load}"
+    );
+    for line in shown {
+        let name = line.trim_start_matches('•').trim().replace('\\', "/");
+        assert!(
+            labels.iter().any(|l| l == &name),
+            "unknown world {name} in {error}"
+        );
+    }
+    if labels.len() > 8 {
+        let want = format!("• and {} more", labels.len() - 8);
+        assert_eq!(
+            more,
+            Some(want.as_str()),
+            "multi-world remainder for {load}"
+        );
+    } else {
+        assert!(more.is_none(), "unexpected remainder in {error}");
+    }
+    answer["error"] = json!(format!(
+        "That folder contains more than one world.\n{}",
+        labels.join("\n")
+    ));
+}
+
+fn compare(name: &str, cases: &[Value], save: bool) -> (usize, usize, usize) {
+    // Local times here are UTC, so a saved date does not depend on the computer.
     unsafe { std::env::set_var("TZ", "UTC") };
     let db = GameData::embedded();
     let home = home_folder();
-    let csharp = app_dump(
-        "load-save",
-        name,
-        cases,
-        Path::new(env!("CARGO_MANIFEST_DIR")),
-    );
+    let mut answers = Vec::new();
     let mut counts = (0, 0, 0);
-    for (i, (c, cs)) in cases.iter().zip(&csharp).enumerate() {
-        let rust = if c.get("load").is_some() {
-            rust_load(c, db, &home)
+    for case in cases {
+        let mut rust = if case.get("load").is_some() {
+            rust_load(case, db, &home)
         } else {
-            rust_choices(c, db)
+            rust_choices(case, db)
         };
-        let failed_reading = cs["error"]
+        if let Some(line) = rust.get("modifiedLine").and_then(Value::as_str) {
+            assert!(line.starts_with("Last written "), "modified line {line:?}");
+            rust["modifiedLine"] = json!("Last written <time>");
+        }
+        if let Some(load) = case.get("load").and_then(Value::as_str) {
+            let folder = normalize_save_path(Some(load), &home);
+            stabilize_multi_world(&mut rust, &folder);
+        }
+        if rust["error"]
             .as_str()
-            .is_some_and(|e| e.starts_with(READER_FAILED));
-        if failed_reading {
-            let r = rust["error"].as_str().unwrap_or_default();
-            assert!(
-                r.starts_with(READER_FAILED),
-                "case {i} ({}): Rust says {r:?}, C# {:?}",
-                c,
-                cs["error"]
-            );
+            .is_some_and(|e| e.starts_with(READER_FAILED))
+        {
             counts.2 += 1;
-            continue;
-        }
-        let (r, cs) = (rust.as_object().unwrap(), cs.as_object().unwrap());
-        let mut keys: Vec<&String> = cs.keys().collect();
-        keys.sort();
-        let mut rkeys: Vec<&String> = r.keys().collect();
-        rkeys.sort();
-        assert_eq!(rkeys, keys, "case {i} ({c}): different parts");
-        for k in keys {
-            if k == "rows" {
-                for (n, (a, b)) in r[k]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .zip(cs[k].as_array().unwrap())
-                    .enumerate()
-                {
-                    assert_eq!(a, b, "case {i} ({}): row {n}", c["load"]);
-                }
-            }
-            assert_eq!(r[k], cs[k], "case {i} ({c}): {k}");
-        }
-        if c.get("load").is_none() {
+        } else if case.get("load").is_none() {
             counts.1 += 1;
-        } else if cs["hasSave"] == json!(true) {
+        } else if rust["hasSave"] == json!(true) {
             counts.0 += 1;
         } else {
             counts.1 += 1;
         }
+        answers.push(common::stable_value(&rust));
+    }
+    if save {
+        common::lock_fixture(&format!("{name}-load-save.json"), &json!(answers));
     }
     counts
 }
@@ -291,10 +366,7 @@ fn load_case(input: &str, rng: &mut Rng) -> Value {
 }
 
 #[test]
-fn load_save_matches_csharp() {
-    if skip() {
-        return;
-    }
+fn load_save_holds() {
     let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("load-save-worlds");
     let _ = std::fs::remove_dir_all(&root);
     let files = savegame_common::worlds::files()
@@ -325,10 +397,11 @@ fn load_save_matches_csharp() {
     }
 
     // The dropdown.
+    // These names stay distinct on Windows, where letter case does not count.
     let folders = [
         "/s/A",
         "/s/B",
-        "/s/b",
+        "/s/E",
         "/s/C/",
         "/s/Level.sav",
         "/t/D",
@@ -358,9 +431,9 @@ fn load_save_matches_csharp() {
         cases.push(json!({ "recent": recent, "detected": detected, "savePath": save_path }));
     }
 
-    let (loaded, other, failed) = compare("made-up", &cases);
+    let (loaded, other, failed) = compare("made-up", &cases, true);
     eprintln!(
-        "{} cases: {loaded} loads shown the same, {other} messages or dropdowns the same, {failed} failed while reading in both",
+        "{} cases: {loaded} loads, {other} messages or dropdowns, {failed} failed while reading",
         cases.len()
     );
     assert!(loaded > 20 && failed > 5);
@@ -368,14 +441,11 @@ fn load_save_matches_csharp() {
 }
 
 #[test]
-fn real_worlds_match_csharp() {
+fn real_worlds_hold() {
     let Some(folder) = std::env::var_os("PALCALC_TEST_SAVES") else {
         eprintln!("PALCALC_TEST_SAVES isn't set: no real worlds to check");
         return;
     };
-    if skip() {
-        return;
-    }
     let mut rng = Rng(0x5A12);
     let cases: Vec<Value> = world_folders(Path::new(&folder))
         .into_iter()
@@ -387,6 +457,6 @@ fn real_worlds_match_csharp() {
             c
         })
         .collect();
-    let (loaded, _, _) = compare("real", &cases);
-    eprintln!("{loaded} of {} real worlds shown the same", cases.len());
+    let (loaded, _, _) = compare("real", &cases, false);
+    eprintln!("{loaded} of {} real worlds shown", cases.len());
 }
