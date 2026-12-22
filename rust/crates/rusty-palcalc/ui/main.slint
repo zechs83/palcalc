@@ -1,5 +1,5 @@
 // Rusty PalCalc's window: the tab bar with its Next button, the tabs, and the "Something
-// went wrong" box. Filters, Target, Solve, and Breeding Dashboard & Tree only show once a
+// went wrong" box. Filters, Target, Solve, and Breeding Dashboard only show once a
 // save has loaded. Rust (src/app.rs) fills the globals and answers the callbacks.
 import { Button, LineEdit, Palette } from "std-widgets.slint";
 import { Theme, MutedText, InvalidText, ColorButton, Card } from "widgets.slint";
@@ -7,10 +7,10 @@ import { LoadSave, LoadSavePage, Help } from "load_save.slint";
 import { Filters, FiltersPage } from "filters.slint";
 import { Target, TargetPage, Dialog } from "target.slint";
 import { Solve, SolvePage, SurgeryItem, PathItem } from "solve.slint";
-import { Dashboard, DashboardPage, TargetCardItem, ResultTableItem } from "dashboard.slint";
+import { Dashboard, DashboardPage, TargetCardItem, ResultTableItem, TreeCardItem, TreePassiveItem } from "dashboard.slint";
 
 export { LoadSave, Help, Filters, Target, Dialog, Solve, Dashboard }
-export { SurgeryItem, PathItem, TargetCardItem, ResultTableItem }
+export { SurgeryItem, PathItem, TargetCardItem, ResultTableItem, TreeCardItem, TreePassiveItem }
 export { SaveChoiceItem, DropItem } from "widgets.slint";
 export { PalRowItem } from "load_save.slint";
 export { TreeRowItem, ContainerItem, PalCheckItem } from "filters.slint";
@@ -111,7 +111,7 @@ export component MainWindow inherits Window {
                 clicked => { Nav.select-tab(3); }
             }
             if Nav.show-other-tabs: TabHeader {
-                text: "Breeding Dashboard & Tree";
+                text: "Breeding Dashboard";
                 selected: Nav.current-tab == 4;
                 clicked => { Nav.select-tab(4); }
             }
@@ -156,8 +156,17 @@ export component MainWindow inherits Window {
                 width: 100%;
                 height: 100%;
             }
-            if Nav.current-tab == 4: DashboardPage { }
+            // Kept outside `if` so Fit can read the canvas size after layout.
+            dashboard-page := DashboardPage {
+                visible: Nav.current-tab == 4;
+                width: 100%;
+                height: 100%;
+            }
         }
+    }
+
+    public function measure-tree() {
+        Dashboard.tree-viewport(dashboard-page.canvas-width, dashboard-page.canvas-height);
     }
 
     // Next on Solve, and a finished search, both ask for the bottom of that page.

@@ -25,7 +25,8 @@
 //!   the surgery list, and the progress and outcome lines. The search itself runs in
 //!   the window;
 //! - the Breeding Dashboard & Tree workspace ([`dashboard`], `tests/dashboard_parity.rs`):
-//!   Target Pals cards, their labels, Reset All Settings, and Start here next time.
+//!   Target Pals cards, their labels, Reset All Settings, and Start here next time;
+//! - the breeding tree ([`tree`], `tests/tree_parity.rs`): cards, connectors, and zoom.
 
 pub mod dashboard;
 pub mod dotnet_path;
@@ -46,6 +47,7 @@ pub mod self_check;
 pub mod solve;
 pub mod sources;
 pub mod target;
+pub mod tree;
 
 use palcalc_data::GameData;
 use palcalc_savegame::{LocationType, PalInstance};
