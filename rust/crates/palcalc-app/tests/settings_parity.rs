@@ -15,6 +15,8 @@
 //!
 //! The Threads box is checked against this computer's core count, so the saved
 //! search answer uses one fixed count. A separate live check still uses the real count.
+//! Recent-save folders differ by more than letter case, because Windows treats
+//! case-only names as the same folder.
 
 mod common;
 
@@ -228,12 +230,12 @@ fn random_settings(rng: &mut Rng, db: &GameData) -> Value {
         .surgery_passives()
         .map(|p| db.passive(p).internal_name.clone())
         .collect();
-    // More folders than the recent-saves list keeps, and ones that differ only by case
-    // or by spaces around them.
+    // More folders than the recent-saves list keeps, and one with spaces around it.
+    // Names that differ only by case stay out: Windows treats those as one folder.
     let folders = [
         "/saves/a",
         "/saves/b",
-        "/saves/A",
+        "/saves/k",
         "/saves/c",
         "/saves/d",
         "/saves/e",
