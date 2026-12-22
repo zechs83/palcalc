@@ -67,6 +67,9 @@ export component PalChecklist inherits Card {
     in property <string> status;
     in property <[PalCheckItem]> pals;
     in-out property <string> query;
+    // The dashboard opens this list over the tree, so the rows use the pane's height.
+    // The Filters tab keeps the short 280px list.
+    in property <bool> fill-height: false;
 
     VerticalLayout {
         padding: 14px;
@@ -104,7 +107,8 @@ export component PalChecklist inherits Card {
         }
         MutedText { text: root.status; }
         ListView {
-            height: 280px;
+            height: root.fill-height ? 120px : 280px;
+            vertical-stretch: root.fill-height ? 1 : 0;
             for pal in root.pals: HorizontalLayout {
                 padding-top: 2px;
                 padding-bottom: 2px;
