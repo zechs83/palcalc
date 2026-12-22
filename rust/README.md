@@ -33,6 +33,17 @@ Settings go in `target/release/data/`. Other options:
 - `cargo run --release -p rusty-palcalc -- --screenshot <folder> [world folder]` draws the screens into PNG files without opening a window.
 - `cargo run --release -p rusty-palcalc -- --self-check [world folder]` checks the Oodle decoder, the solver, and optionally one save, then exits with 0 (all OK) or 1.
 
+## Releases
+
+`.github/workflows/release-rusty-palcalc.yml` builds the downloads: `rusty-palcalc-<version>-linux-x86_64.tar.gz`, `rusty-palcalc-<version>-windows-x86_64.zip`, and `SHA256SUMS.txt`. Each archive holds a `rusty-palcalc-<version>/` folder with the program, `packaging/rusty-palcalc/README.txt`, and the license files. Linux is built on Ubuntu 22.04 (glibc 2.35 and newer); Windows is cross-built with MinGW-w64 and then run on a Windows machine. Both must pass `--self-check`.
+
+- **To try a build,** run the workflow by hand from the Actions tab (Rusty PalCalc downloads → Run workflow), or push a change to the workflow or `packaging/rusty-palcalc/`. The files are kept as workflow artifacts for 14 days and nothing is published.
+- **To release,** set `version` in `crates/rusty-palcalc/Cargo.toml`, add the version to `CHANGELOG.md`, then publish a GitHub release tagged `v<version>` (for example `v0.1.0-beta`). The workflow refuses any other tag, then attaches the files to the release.
+
+The upstream WPF workflow (`publish-on-release.yml`) is turned off in this fork's Actions settings, so it doesn't attach the original PalCalc to these releases.
+
+On Windows the release build is a windowed program (no console window). `--self-check` and `--screenshot` still print to the terminal they're started from; in `cmd` the prompt may come back before the output. `build.rs` embeds the icon and version details Explorer shows for the `.exe`.
+
 ## Build and test (fish)
 
 You need Rust and the .NET SDK. The comparison tests run `parity/PalCalc.ParityDump`. To run the Rust tests without .NET, set `PALCALC_SKIP_CSHARP_PARITY=1` (CI never skips them).
