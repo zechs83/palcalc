@@ -20,7 +20,7 @@ use std::process::Command;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use palcalc_app::results::{ResultRow, rows};
+use palcalc_app::results::{ResultRow, row};
 use palcalc_app::{Context, Grids, source_pals};
 use palcalc_data::{AttackRef, GameData, Gender, PalIdx, PassiveRef};
 use palcalc_savegame::{LocationType, PalInstance, PalLocation};
@@ -624,7 +624,16 @@ fn check(db: &GameData, mut searched: Vec<Searched>, name: &str) -> (usize, usiz
             pals: &s.pals,
             grids: &grids,
         };
-        let rust_rows = rows(&s.solution, &ctx);
+        // The dump writes each path in the order the solver returned it, and ranks
+        // them 1, 2, 3 in that order. `rows` sorts fastest first for the screen, so
+        // this check builds the rows in solver order and compares the same path.
+        let rust_rows: Vec<_> = s
+            .solution
+            .paths
+            .iter()
+            .enumerate()
+            .map(|(i, &root)| row(&s.solution, root, i + 1, &ctx))
+            .collect();
         compare_rows(case, &rust_rows, c["rows"].as_array().unwrap());
         paths += rust_rows.len();
         lines += rust_rows

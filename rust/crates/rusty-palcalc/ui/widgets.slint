@@ -1,7 +1,7 @@
 // Rusty PalCalc's shared look: colors and the small pieces every screen uses. Colors
 // follow PalCalc Avalonia Edition's dark theme (App.axaml); the rest is Slint's dark
 // Fluent style.
-import { Palette, Button, LineEdit, ListView } from "std-widgets.slint";
+import { Palette, Button, LineEdit, ScrollView } from "std-widgets.slint";
 
 export global Theme {
     out property <brush> muted: Palette.foreground.transparentize(0.35);
@@ -251,60 +251,162 @@ export struct DropItem {
     warning-text: string,
 }
 
-// A ComboBox-shaped box you can type in. Typing filters the list (Rust fills `items`);
-// a click on a row picks it. The closed box keeps the typed text, like the C# picker.
+// A closed box like Gender's, with the search field inside the list. The closed box shows
+// the chosen name (`text`), never what was typed: a LineEdit bound to that text drops the
+// binding as soon as someone types, so a later pick couldn't change what the box showed.
+// The label's width is ignored (`preferred-width: 0`) so picking a long name doesn't
+// resize the box and shove its neighbors. Rows are ordinary touch areas, like Gender's
+// list. The popup is destroyed when it closes, so a row stores the choice and only then
+// closes — closing first dropped the click. Focus is taken here before the list opens,
+// so closing the list puts it back on this box instead of on Gender.
 export component SearchDropDown inherits Rectangle {
     in property <string> text;
     in property <string> placeholder;
     in property <[DropItem]> items;
     in property <string> accessible-name;
+    // False once another list opens, or the choice is cleared from outside. Closes this list.
+    in property <bool> active;
     callback opened;
-    callback typed(text: string);
+    // The search field changed. This is only a filter; it does not change the choice.
+    callback searched(text: string);
     callback picked(index: int);
+    callback cleared;
+    // The list closed, by a choice, Enter, Escape, or a click outside it.
+    callback dismissed;
 
-    min-height: 36px;
+    // True while the list is on screen. `is-open` itself can't be watched from inside
+    // the popup, because the popup only exists while it's open.
+    property <bool> popup-open: popup.is-open;
+    changed popup-open => {
+        if !root.popup-open {
+            root.dismissed();
+        }
+    }
+    changed active => {
+        if !root.active && root.popup-open {
+            popup.close();
+        }
+    }
+
+    // Stores the choice, then closes. Closing destroys the row, so this has to happen first.
+    function choose(index: int) {
+        root.picked(index);
+        popup.close();
+    }
+
+    // Focus this box first, so the list's close gives focus back here.
+    function open-list() {
+        keys.focus();
+        root.opened();
+        popup.show();
+    }
+
+    // The chosen name must not change how wide this box is. Neighbors split the row
+    // by stretch, and a long name only elides.
+    preferred-width: 0px;
+    min-width: 0px;
+    horizontal-stretch: 1;
+    height: 36px;
     border-radius: 6px;
     border-width: 1px;
-    border-color: input.has-focus || area.has-hover ? Palette.accent-background : Palette.border;
+    border-color: opener.has-hover || root.popup-open || keys.has-focus ? Palette.accent-background : Palette.border;
     background: Palette.control-background;
     accessible-role: combobox;
     accessible-label: root.accessible-name;
     accessible-value: root.text;
+    accessible-action-default => { root.open-list(); }
+    forward-focus: keys;
 
-    HorizontalLayout {
-        padding-left: 4px;
-        padding-right: 8px;
-        spacing: 4px;
-        input := LineEdit {
-            horizontal-stretch: 1;
-            text: root.text;
-            placeholder-text: root.placeholder;
-            accessible-label: root.accessible-name;
-            edited(value) => {
-                root.typed(value);
-                popup.show();
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.DownArrow || event.text == " " {
+                root.open-list();
+                return accept;
             }
+            if (event.text == Key.Backspace || event.text == Key.Delete) && root.text != "" {
+                root.cleared();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    // The words only. A touch area nested in this row never saw the headless click
+    // (the border stretched, the row didn't), so the click target is a sibling that
+    // fills the whole box, declared after this row so it sits on top of the text.
+    HorizontalLayout {
+        width: 100%;
+        height: 100%;
+        padding-left: 12px;
+        padding-right: 6px;
+        spacing: 2px;
+        // `alignment` is the horizontal axis. `center` keeps every item at its
+        // preferred width, and this label's preferred width is 0, so the name
+        // disappeared and the chevron sat in the middle. Stretch (the default)
+        // gives the leftover width to the label. The cross axis only centers
+        // the chevron and the clear slot in the 36px row.
+        cross-axis-alignment: center;
+        // A rectangle takes the leftover width. Text on its own kept its natural
+        // width (or collapsed to an ellipsis) and either shoved the neighbors or
+        // showed nothing of the chosen name.
+        Rectangle {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            preferred-width: 0px;
+            Text {
+                width: 100%;
+                overflow: elide;
+                vertical-alignment: center;
+                text: root.text == "" ? root.placeholder : root.text;
+                color: root.text == "" ? Theme.muted : Palette.foreground;
+            }
+        }
+        // Always reserved, so the × appearing doesn't change this box's width.
+        Rectangle {
+            width: 22px;
+            height: 22px;
         }
         Text {
             text: "▾";
+            width: 22px;
+            horizontal-alignment: center;
             vertical-alignment: center;
             color: Theme.muted;
         }
     }
-    area := TouchArea {
-        x: parent.width - 28px;
-        width: 28px;
+
+    opener := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.open-list(); }
+    }
+
+    // On top of the opener, over the reserved slot (padding 6 + chevron 22 + gap 2 + slot 22).
+    // Only while a choice is showing, so a click on the empty slot still opens the list.
+    if root.text != "": TouchArea {
+        x: parent.width - 52px;
+        y: (parent.height - 22px) / 2;
+        width: 22px;
+        height: 22px;
+        mouse-cursor: pointer;
+        accessible-role: button;
+        accessible-label: "Clear";
         clicked => {
-            root.opened();
-            popup.show();
+            keys.focus();
+            root.cleared();
+        }
+        Tooltip { text: @markdown("Clear"); }
+        Text {
+            text: "×";
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            color: Theme.muted;
         }
     }
 
     popup := PopupWindow {
         x: 0;
         y: root.height + 2px;
-        width: max(root.width, 220px);
-        height: min(root.items.length * 32px + 12px, 280px);
+        width: max(root.width, 280px);
         close-policy: PopupClosePolicy.close-on-click-outside;
 
         Rectangle {
@@ -315,42 +417,79 @@ export component SearchDropDown inherits Rectangle {
             drop-shadow-blur: 12px;
             drop-shadow-color: #0008;
 
-            ListView {
-                x: 6px;
-                y: 6px;
-                width: parent.width - 12px;
-                height: parent.height - 12px;
-                for item in root.items: Rectangle {
-                    height: 32px;
-                    border-radius: 4px;
-                    background: row.has-hover ? Palette.accent-background.transparentize(0.7) : transparent;
-                    HorizontalLayout {
-                        padding-left: 8px;
-                        padding-right: 8px;
-                        spacing: 6px;
-                        if item.warning: Text {
-                            text: "⚠";
-                            color: #e0a100;
-                            vertical-alignment: center;
-                            Tooltip { text: @markdown("\{item.warning-text}"); }
-                        }
-                        Text {
-                            text: item.label;
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
-                            overflow: elide;
-                        }
-                        if item.detail != "": Text {
-                            text: item.detail;
-                            color: Theme.muted;
-                            font-size: 11px;
-                            vertical-alignment: center;
+            VerticalLayout {
+                padding: 6px;
+                spacing: 4px;
+                alignment: start;
+                search := LineEdit {
+                    placeholder-text: "Type to search";
+                    accessible-label: root.accessible-name == "" ? "Type to search" : root.accessible-name + " search";
+                    // The popup is created each time it opens, so this focuses the new field.
+                    init => {
+                        self.focus();
+                    }
+                    edited(value) => {
+                        root.searched(value);
+                    }
+                    accepted => {
+                        if root.items.length > 0 {
+                            root.choose(root.items[0].index);
+                        } else {
+                            popup.close();
                         }
                     }
-                    row := TouchArea {
-                        clicked => {
+                    key-pressed(event) => {
+                        if event.text == Key.Escape {
                             popup.close();
-                            root.picked(item.index);
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+                if root.items.length == 0: Text {
+                    text: "No matches";
+                    color: Theme.muted;
+                    height: 32px;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                }
+                if root.items.length > 0: ScrollView {
+                    height: min(280px, root.items.length * 32px);
+                    VerticalLayout {
+                        alignment: start;
+                        for item in root.items: Rectangle {
+                            height: 32px;
+                            border-radius: 4px;
+                            background: row.has-hover ? Palette.accent-background.transparentize(0.7) : transparent;
+                            HorizontalLayout {
+                                padding-left: 8px;
+                                padding-right: 8px;
+                                spacing: 6px;
+                                if item.warning: Text {
+                                    text: "⚠";
+                                    color: #e0a100;
+                                    vertical-alignment: center;
+                                    Tooltip { text: @markdown("\{item.warning-text}"); }
+                                }
+                                Text {
+                                    text: item.label;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+                                if item.detail != "": Text {
+                                    text: item.detail;
+                                    color: Theme.muted;
+                                    font-size: 11px;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            row := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.choose(item.index);
+                                }
+                            }
                         }
                     }
                 }
@@ -371,6 +510,8 @@ export component Check inherits Rectangle {
     in property <image> icon;
     in property <bool> show-icon;
     in property <bool> enabled: true;
+    // Shown as a tooltip when it isn't empty (Solve's cakes and surgery boxes).
+    in property <string> help;
     callback clicked;
 
     min-height: max(24px, layout.min-height);
@@ -454,4 +595,5 @@ export component Check inherits Rectangle {
         border-radius: 4px;
         border-color: Palette.foreground.transparentize(0.4);
     }
+    if root.help != "": Tooltip { text: @markdown("\{root.help}"); }
 }

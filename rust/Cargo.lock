@@ -3837,6 +3837,7 @@ dependencies = [
  "palcalc-gvas",
  "palcalc-save",
  "palcalc-savegame",
+ "palcalc-solver",
  "rfd",
  "serde_json",
  "slint",

@@ -5,8 +5,8 @@
 //! - `rusty-palcalc --screenshot <folder> [save folder]` draws the Load save tab off
 //!   screen into PNG files (empty, and with that save loaded), then the Filters tab
 //!   (as loaded, with the first guild checked, and with a search), then the Target tab
-//!   (empty, with a Pal picked, and with Attack Skills), with its own settings
-//!   in `<folder>/data`.
+//!   (empty, with a Pal picked, and with Attack Skills), then Solve with that Pal
+//!   ready to search. Settings go in `<folder>/data`. The shots do not run a search.
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -105,6 +105,9 @@ fn screenshots(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         shot("9-target-lamball")?;
         app.ui.global::<Target>().invoke_skills_tab_picked(2);
         shot("10-target-attacks")?;
+        app.ui.global::<Nav>().invoke_select_tab(3);
+        // A ready Solve page, not a search: a real save can take a long time.
+        shot("11-solve")?;
     }
     Ok(())
 }

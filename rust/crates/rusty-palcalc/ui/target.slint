@@ -32,6 +32,8 @@ export global Target {
     in property <string> attack-help;
     in property <int> skills-tab;
     in property <[DropItem]> picker-items;
+    // Which picker is open: 0 Pal, 1–4 Required, 5–8 Optional, 9–14 Attack Skills, -1 none.
+    in property <int> open-picker: -1;
     in property <[PresetItem]> presets;
     in property <bool> presets-open;
     in property <string> readiness;
@@ -41,10 +43,13 @@ export global Target {
 
     // Which picker is open: 0 Pal, 1–4 Required, 5–8 Optional, 9–14 Attack Skills.
     callback picker-opened(which: int);
-    callback species-typed(text: string);
+    // Text in the open list's search field. It only filters; it does not change the choice.
+    callback picker-searched(text: string);
+    callback picker-dismissed();
     callback species-picked(index: int);
-    callback slot-typed(which: int, text: string);
+    callback species-cleared();
     callback slot-picked(which: int, index: int);
+    callback slot-cleared(which: int);
     callback gender-picked(index: int);
     callback iv-edited(which: int, text: string);
     callback reset();
@@ -114,12 +119,12 @@ component SlotPair inherits HorizontalLayout {
         placeholder: root.placeholder;
         items: Target.picker-items;
         accessible-name: root.left-name;
+        active: Target.open-picker == root.left-which;
         opened => { Target.picker-opened(root.left-which); }
-        typed(text) => {
-            Target.picker-opened(root.left-which);
-            Target.slot-typed(root.left-which, text);
-        }
+        searched(text) => { Target.picker-searched(text); }
         picked(index) => { Target.slot-picked(root.left-which, index); }
+        cleared => { Target.slot-cleared(root.left-which); }
+        dismissed => { Target.picker-dismissed(); }
     }
     SearchDropDown {
         horizontal-stretch: 1;
@@ -127,12 +132,12 @@ component SlotPair inherits HorizontalLayout {
         placeholder: root.placeholder;
         items: Target.picker-items;
         accessible-name: root.right-name;
+        active: Target.open-picker == root.right-which;
         opened => { Target.picker-opened(root.right-which); }
-        typed(text) => {
-            Target.picker-opened(root.right-which);
-            Target.slot-typed(root.right-which, text);
-        }
+        searched(text) => { Target.picker-searched(text); }
         picked(index) => { Target.slot-picked(root.right-which, index); }
+        cleared => { Target.slot-cleared(root.right-which); }
+        dismissed => { Target.picker-dismissed(); }
     }
 }
 
@@ -166,12 +171,12 @@ export component TargetPage inherits Rectangle {
                             placeholder: "Search species";
                             items: Target.picker-items;
                             accessible-name: "Target species";
+                            active: Target.open-picker == 0;
                             opened => { Target.picker-opened(0); }
-                            typed(text) => {
-                                Target.picker-opened(0);
-                                Target.species-typed(text);
-                            }
+                            searched(text) => { Target.picker-searched(text); }
                             picked(index) => { Target.species-picked(index); }
+                            cleared => { Target.species-cleared(); }
+                            dismissed => { Target.picker-dismissed(); }
                         }
                     }
                     VerticalLayout {

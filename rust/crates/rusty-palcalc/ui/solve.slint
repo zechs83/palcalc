@@ -1,0 +1,406 @@
+// The Solve tab: number boxes, surgery, Run / Pause / Resume / Cancel, then the paths
+// and the breeding steps. Rust (src/app.rs) fills Solve from palcalc-app's solve module.
+// The same boxes will sit on the Breeding Dashboard & Tree later, through this global.
+import { Button, LineEdit, ScrollView, ProgressIndicator, Palette } from "std-widgets.slint";
+import { Theme, MutedText, InvalidText, Card, ErrorBox, ColorButton, ExpanderHeader, Check } from "widgets.slint";
+
+export global SolveHelp {
+    out property <string> steps: "The maximum number of breeding steps to reach the target pal.\n\n(This value should typically be smaller than \"Max Solver Steps\".)\n\nHigher values cause PalCalc to consider more options, and linearly affects computation time.";
+    out property <string> wild: "The maximum number of wild pals to allow in a breeding path.\n\nHigher values linearly affect time required, depending on how many types of pals are owned.";
+    out property <string> solver-steps: "The maximum number of times the breeding solver will run. Larger values may allow PalCalc to find more options when searching for the optimal breeding path.\n\n(PalCalc will detect if additional breeding attempts are needed and may stop before reaching this limit.)\n\n(This value should typically be the same as, or bigger than, \"Max Breeding Steps\".)\n\nHigher values linearly affect computation time.";
+    out property <string> cpus: "The number of CPUs the solver is allowed to use. If zero, all CPUs will be used.";
+    out property <string> input-passives: "The maximum number of irrelevant passive skills allowed for any owned pal used as a parent.\n\nLower values can somewhat reduce processing at risk of missing some useful paths.\n\nHigher values linearly affect computation time.";
+    out property <string> bred-passives: "Limits the extra irrelevant-passive variants explored for ordinary breeding. Passives required by Special Cakes are included regardless of this limit.\n\nValues higher than '1' will typically add shorter breeding paths if there are unused passive skill slots in the final pal.\n\nHigher values *exponentially* affect time required.";
+    out property <string> cakes: "When disabled, Special Cakes are only used as needed for attack inheritance steps.\n\nIf enabled, Special Cakes will also be considered for passive inheritance, and ensures 4 passives will be added to the child. This can more-than-double the amount of breeding pairs checked by the solver.";
+    out property <string> reversers: "Whether to assume the use of Gender Reversers for breeding effort calculations. This prevents PalCalc from including gender probabilities, and allows PalCalc to force-breed pals with incompatible genders.\n\nEach Gender Reverser is named in the breeding steps.";
+    out property <string> gold: "The maximum total gold cost for breeding paths which use the Surgery Table to add or replace passives.\n\nSet this to 0 to prevent using the Surgery Table for passive skills.\n\nHigher values have minimal effect on time required.";
+    out property <string> simplify: "If enabled, passive skills from surgery will be skipped during normal searches and only apply at the end.\n\nThis improves performance by ignoring surgery passives until the solver is done.\n\nThis may give less efficient breeding paths if a surgery passive was already available on a nearby Pal.";
+}
+
+export struct SurgeryItem {
+    index: int,
+    name: string,
+    detail: string,
+    allowed: bool,
+}
+
+export struct PathItem {
+    index: int,
+    title: string,
+    effort: string,
+    meta: string,
+    passives: string,
+    ivs: string,
+}
+
+export global Solve {
+    in property <string> save-summary;
+    in property <string> target-summary;
+    in property <string> readiness;
+    in property <string> settings-help;
+    in property <bool> settings-valid;
+    in property <string> time-assumption;
+    in property <bool> has-running-note;
+    in property <string> running-note;
+    in property <bool> can-edit;
+    in property <bool> can-run;
+    in property <bool> show-run;
+    in property <bool> show-pause;
+    in property <bool> show-resume;
+    in property <bool> show-cancel;
+    in property <bool> show-progress;
+    in property <string> status;
+    in property <string> step-detail;
+    in property <bool> show-step;
+    in property <float> overall;
+    in property <float> step-progress;
+    in property <string> elapsed;
+    in property <bool> has-outcome;
+    in property <bool> outcome-is-error;
+    in property <string> outcome;
+    in property <bool> has-paths;
+    in property <int> selected;
+    in property <string> path-text;
+    in property <[PathItem]> paths;
+    in property <string> breeding;
+    in property <string> wild;
+    in property <string> solver-steps;
+    in property <string> threads;
+    in property <string> days;
+    in property <string> input-passives;
+    in property <string> bred-passives;
+    in property <bool> cakes;
+    in property <bool> reversers;
+    in property <bool> skip-surgery;
+    in property <string> gold;
+    in property <string> surgery-help;
+    in property <string> surgery-query;
+    in property <string> surgery-status;
+    in property <[SurgeryItem]> surgery;
+    in-out property <bool> surgery-open: true;
+    // Bumped so the page scrolls to the end: to Run, or down to the steps.
+    in property <int> scroll-run;
+    in property <int> scroll-steps;
+
+    callback box-edited(which: int, text: string);
+    callback cakes-toggled();
+    callback reversers-toggled();
+    callback skip-toggled();
+    callback gold-edited(text: string);
+    callback surgery-query-edited(text: string);
+    callback surgery-clicked(index: int);
+    callback surgery-bulk(what: int);
+    callback run();
+    callback pause();
+    callback resume();
+    callback cancel();
+    callback path-picked(index: int);
+    callback open-tree();
+}
+
+component NumberBox inherits VerticalLayout {
+    in property <string> label;
+    in property <string> hint;
+    in property <string> help;
+    in property <string> value;
+    in property <int> which;
+    spacing: 4px;
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    Text { text: root.label; }
+    LineEdit {
+        enabled: Solve.can-edit;
+        text: root.value;
+        accessible-label: root.label;
+        edited(text) => { Solve.box-edited(root.which, text); }
+        Tooltip { text: @markdown("\{root.help}"); }
+    }
+    MutedText { text: root.hint; }
+}
+
+export component SolvePage inherits Rectangle {
+    // `changed` does not run for a value that arrives through a binding, so Rust
+    // calls this after it bumps the scroll counter. The page has to be showing.
+    public function scroll-to-end() {
+        end-of-page.ensure-visible(ScrollBehavior.instant);
+    }
+
+    scroller := ScrollView {
+        page := VerticalLayout {
+            // A ScrollView's scroll range is the child's min-height, and a layout's
+            // min-height stays small while its preferred height is the real page.
+            // Without this, the page is clipped at the window and nothing scrolls.
+            min-height: self.preferred-height;
+            width: parent.visible-width;
+            padding-left: 8px;
+            padding-right: 8px;
+            padding-top: 12px;
+            padding-bottom: 16px;
+            spacing: 12px;
+            alignment: start;
+
+            VerticalLayout {
+                spacing: 2px;
+                alignment: start;
+                Text { text: "Find a breeding path"; font-size: 26px; font-weight: 600; }
+                MutedText {
+                    text: "Uses the save from Load save, the source pals from Filters, and the target from Target. The search runs in the background, so this window stays movable.";
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 12px;
+                Card {
+                    horizontal-stretch: 1;
+                    preferred-width: 0px;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 4px;
+                        alignment: start;
+                        Text { text: "Save"; font-weight: 600; }
+                        Text { text: Solve.save-summary; wrap: word-wrap; }
+                    }
+                }
+                Card {
+                    horizontal-stretch: 1;
+                    preferred-width: 0px;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 4px;
+                        alignment: start;
+                        Text { text: "Target"; font-weight: 600; }
+                        Text { text: Solve.target-summary; wrap: word-wrap; }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                spacing: 8px;
+                alignment: start;
+                Text { text: Solve.readiness; font-weight: 600; wrap: word-wrap; }
+                if Solve.has-running-note: MutedText { text: Solve.running-note; wrap: word-wrap; }
+
+                GridLayout {
+                    spacing-horizontal: 12px;
+                    spacing-vertical: 12px;
+                    Row {
+                        NumberBox { label: "Max Breeding Steps"; hint: "1 to 20. Default 6."; help: SolveHelp.steps; value: Solve.breeding; which: 0; }
+                        NumberBox { label: "Max Wild Pals"; hint: "0 to 15. Default 0."; help: SolveHelp.wild; value: Solve.wild; which: 1; }
+                        NumberBox { label: "Max Solver Steps"; hint: "1 to 99. Default 20."; help: SolveHelp.solver-steps; value: Solve.solver-steps; which: 2; }
+                        NumberBox { label: "Max CPUs"; hint: "0 = all CPU cores."; help: SolveHelp.cpus; value: Solve.threads; which: 3; }
+                    }
+                    Row {
+                        NumberBox { label: "Max Input Irrelevant Passives"; hint: "0 to 4. Default 2."; help: SolveHelp.input-passives; value: Solve.input-passives; which: 5; }
+                        NumberBox { label: "Max Bred Irrelevant Passives"; hint: "0 to 4. Default 1."; help: SolveHelp.bred-passives; value: Solve.bred-passives; which: 6; }
+                        NumberBox { label: "Max days"; hint: "1 to 60. Default 7."; help: "Drop any path slower than this many days."; value: Solve.days; which: 4; }
+                        VerticalLayout {
+                            spacing: 4px;
+                            alignment: start;
+                            Check {
+                                enabled: Solve.can-edit;
+                                text: "Allow Special Cakes for Passives";
+                                help: SolveHelp.cakes;
+                                state: Solve.cakes ? 1 : 0;
+                                clicked => { Solve.cakes-toggled(); }
+                            }
+                            MutedText { text: "Off by default."; }
+                        }
+                    }
+                }
+
+                ExpanderHeader {
+                    header: "Surgery & Gender Reversers";
+                    expanded <=> Solve.surgery-open;
+                }
+                if Solve.surgery-open: Card {
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 8px;
+                        alignment: start;
+                        MutedText { text: Solve.surgery-help; wrap: word-wrap; }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Check {
+                                enabled: Solve.can-edit;
+                                text: "Use Gender Reversers";
+                                help: SolveHelp.reversers;
+                                state: Solve.reversers ? 1 : 0;
+                                clicked => { Solve.reversers-toggled(); }
+                                horizontal-stretch: 1;
+                            }
+                            Check {
+                                enabled: Solve.can-edit;
+                                text: "Simplify Surgery Search";
+                                help: SolveHelp.simplify;
+                                state: Solve.skip-surgery ? 1 : 0;
+                                clicked => { Solve.skip-toggled(); }
+                                horizontal-stretch: 1;
+                            }
+                            VerticalLayout {
+                                spacing: 4px;
+                                horizontal-stretch: 1;
+                                Text { text: "Max Gold Cost"; }
+                                LineEdit {
+                                    enabled: Solve.can-edit;
+                                    text: Solve.gold;
+                                    accessible-label: "Max Gold Cost";
+                                    edited(text) => { Solve.gold-edited(text); }
+                                    Tooltip { text: @markdown("\{SolveHelp.gold}"); }
+                                }
+                            }
+                        }
+                        Text { text: "Allowed Surgery Passives"; font-weight: 600; }
+                        LineEdit {
+                            enabled: Solve.can-edit;
+                            text: Solve.surgery-query;
+                            placeholder-text: "Search surgery passives";
+                            accessible-label: "Search surgery passives";
+                            edited(text) => { Solve.surgery-query-edited(text); }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            Button { text: "Select all"; enabled: Solve.can-edit; clicked => { Solve.surgery-bulk(0); } }
+                            Button { text: "Clear"; enabled: Solve.can-edit; clicked => { Solve.surgery-bulk(1); } }
+                            Button { text: "Reset to defaults"; enabled: Solve.can-edit; clicked => { Solve.surgery-bulk(2); } }
+                        }
+                        MutedText { text: Solve.surgery-status; }
+                        ScrollView {
+                            height: min(200px, max(32px, Solve.surgery.length * 36px));
+                            VerticalLayout {
+                                alignment: start;
+                                for row in Solve.surgery: Check {
+                                    enabled: Solve.can-edit;
+                                    text: row.name;
+                                    detail: row.detail;
+                                    state: row.allowed ? 1 : 0;
+                                    clicked => { Solve.surgery-clicked(row.index); }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if Solve.settings-valid: MutedText { text: Solve.settings-help; wrap: word-wrap; }
+                if !Solve.settings-valid: InvalidText { text: Solve.settings-help; wrap: word-wrap; }
+                MutedText { text: Solve.time-assumption; wrap: word-wrap; }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    if Solve.show-run: ColorButton {
+                        text: "Run Solver";
+                        enabled: Solve.can-run;
+                        fill: Solve.can-run ? Theme.ready : Theme.slate;
+                        hover-color: Solve.can-run ? Theme.ready-hover : Theme.slate-hover;
+                        pressed-color: Solve.can-run ? Theme.ready-pressed : Theme.slate-pressed;
+                        clicked => { Solve.run(); }
+                    }
+                    if Solve.show-pause: Button { text: "Pause"; clicked => { Solve.pause(); } }
+                    if Solve.show-resume: Button { text: "Resume"; clicked => { Solve.resume(); } }
+                    if Solve.show-cancel: Button { text: "Cancel"; clicked => { Solve.cancel(); } }
+                }
+            }
+
+            if Solve.show-progress: VerticalLayout {
+                spacing: 6px;
+                alignment: start;
+                Text { text: Solve.status; wrap: word-wrap; }
+                if Solve.elapsed != "": MutedText { text: Solve.elapsed; }
+                ProgressIndicator { progress: Solve.overall / 100; }
+                if Solve.show-step: MutedText { text: Solve.step-detail; }
+                if Solve.show-step: ProgressIndicator { progress: Solve.step-progress / 100; }
+            }
+
+            if Solve.has-outcome && Solve.outcome-is-error: ErrorBox { text: Solve.outcome; }
+            if Solve.has-outcome && !Solve.outcome-is-error: Text { text: Solve.outcome; wrap: word-wrap; }
+
+            if Solve.has-paths: HorizontalLayout {
+                spacing: 16px;
+                // Default alignment is stretch, which gives the steps column the
+                // leftover width. `start` keeps both columns at their preferred
+                // width, and the steps stayed as wide as the button. An `if` is
+                // only as wide as this row prefers, so the width is the page's.
+                width: page.width - page.padding-left - page.padding-right;
+                VerticalLayout {
+                    width: 360px;
+                    spacing: 8px;
+                    alignment: start;
+                    Text { text: "Paths"; font-weight: 600; font-size: 16px; }
+                    ScrollView {
+                        height: 360px;
+                        VerticalLayout {
+                            alignment: start;
+                            for row in Solve.paths: Rectangle {
+                                border-radius: 4px;
+                                background: row.index == Solve.selected ? Palette.accent-background.transparentize(0.7) : transparent;
+                                VerticalLayout {
+                                    padding: 8px;
+                                    spacing: 2px;
+                                    alignment: start;
+                                    Text { text: row.title; font-weight: 600; }
+                                    Text { text: row.effort; }
+                                    MutedText { text: row.meta; }
+                                    Text { text: row.passives; wrap: word-wrap; }
+                                    Text { text: row.ivs; wrap: word-wrap; }
+                                }
+                                TouchArea { clicked => { Solve.path-picked(row.index); } }
+                            }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    preferred-width: 0px;
+                    spacing: 8px;
+                    alignment: start;
+                    Text { text: "Breeding steps"; font-weight: 600; font-size: 16px; }
+                    ColorButton {
+                        // The column is wide. Without this the button stretches
+                        // across it; the label stays its own width, at the left.
+                        cross-axis-self-alignment: start;
+                        text: "View in Breeding Dashboard & Tree";
+                        enabled: Solve.selected >= 0;
+                        fill: Theme.ready;
+                        hover-color: Theme.ready-hover;
+                        pressed-color: Theme.ready-pressed;
+                        clicked => { Solve.open-tree(); }
+                    }
+                    Card {
+                        // The height has to be on the card. A rectangle does not take its
+                        // size from a layout placed inside it, so the steps box was
+                        // collapsing to a few lines. Same band as the original screen:
+                        // at least as tall as the path list, and up to 560 for a long path.
+                        // The inner layout is 100% so the scroller fills that band;
+                        // otherwise it stays at the scroller's own small minimum.
+                        width: 100%;
+                        height: min(560px, max(360px, steps-text.preferred-height + 24px));
+                        VerticalLayout {
+                            width: 100%;
+                            height: 100%;
+                            padding: 12px;
+                            ScrollView {
+                                // The longest line must scroll inside the column, not widen the page.
+                                min-width: 0px;
+                                min-height: 0px;
+                                horizontal-stretch: 1;
+                                vertical-stretch: 1;
+                                steps-text := Text {
+                                    // A child smaller than its parent is centered.
+                                    // The steps are a left-aligned block, from the top.
+                                    x: 0px;
+                                    y: 0px;
+                                    text: Solve.path-text;
+                                    font-family: "DejaVu Sans Mono";
+                                    horizontal-alignment: left;
+                                    wrap: no-wrap;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            end-of-page := Rectangle { height: 1px; }
+        }
+    }
+}
