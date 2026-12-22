@@ -155,10 +155,11 @@ on the first attempt or take much longer. The results are useful alternatives fr
 the retained search space, not an exhaustive list or a guarantee of the fastest
 possible real-world plan.
 
-The original PalCalc keeps solved trees between launches. A saved tree records a
-previous result; it doesn't itself establish that its estimate uses the current
-model, so solve again after mechanics or settings change. Rusty PalCalc doesn't save
-breeding paths, so every path it shows comes from a search you just ran.
+The original PalCalc keeps solved trees between launches, and Rusty PalCalc keeps
+each Target Pal card's last paths. A saved tree records a previous result; it doesn't
+itself establish that its estimate uses the current model, so solve again after
+mechanics or settings change. Rusty PalCalc notes when the save has changed since the
+search, and drops saved paths when its game data changes.
 
 ## Rusty PalCalc only
 

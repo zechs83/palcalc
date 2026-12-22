@@ -46,16 +46,58 @@ use collect::Collector;
 use value::Value;
 
 /// Palworld's two-part character key (C# `PalInstanceId`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub struct PalInstanceId {
     /// The first part. Usually the player the character was first made for, else empty.
+    #[serde(with = "guid_hex")]
     pub player_uid: Guid,
     /// The second part. Different players' characters can share it.
+    #[serde(with = "guid_hex")]
     pub instance_id: Guid,
 }
 
+/// A save ID written as its 16 stored bytes in hex, for saved results.
+mod guid_hex {
+    use palcalc_gvas::Guid;
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+
+    pub fn serialize<S: Serializer>(guid: &Guid, out: S) -> Result<S::Ok, S::Error> {
+        out.serialize_str(
+            &guid
+                .0
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>(),
+        )
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(input: D) -> Result<Guid, D::Error> {
+        let text = String::deserialize(input)?;
+        let mut bytes = [0u8; 16];
+        if text.len() != 32 || !text.is_ascii() {
+            return Err(D::Error::custom("an ID is 32 hex digits"));
+        }
+        for (i, byte) in bytes.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&text[i * 2..i * 2 + 2], 16).map_err(D::Error::custom)?;
+        }
+        Ok(Guid(bytes))
+    }
+}
+
 /// Where a Pal is kept (C# `LocationType`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum LocationType {
     PlayerParty,
     Palbox,
@@ -83,7 +125,7 @@ impl LocationType {
 }
 
 /// A Pal's container and slot (C# `PalLocation`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PalLocation {
     pub container_id: String,
     pub location_type: LocationType,
@@ -92,7 +134,7 @@ pub struct PalLocation {
 }
 
 /// One Pal from a save (C# `PalInstance`).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PalInstance {
     /// The species.
     pub pal: PalIdx,

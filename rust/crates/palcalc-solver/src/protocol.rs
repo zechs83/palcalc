@@ -283,14 +283,14 @@ pub struct OwnedNode {
 }
 
 /// C# `AttackProfile`; left out when attacks aren't part of the search.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AttacksJson {
     pub noop: bool,
     pub masks: Vec<u8>,
 }
 
 /// C# `LevelRequirements`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrainingJson {
     pub from: u32,
     pub to: u32,

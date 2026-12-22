@@ -41,6 +41,7 @@ pub mod navigation;
 pub mod path_text;
 pub mod remembered;
 pub mod results;
+pub mod saved_paths;
 pub mod saves;
 pub mod search;
 pub mod self_check;

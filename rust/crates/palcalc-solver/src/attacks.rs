@@ -16,7 +16,9 @@ const MASK_COUNT: usize = 1 << MASK_BITS;
 const MAX_EQUIPPED: u32 = 3;
 
 /// How a child gets its wanted attacks (C# `AttackInheritanceMode`), in C#'s order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum Mode {
     /// None inherited; only the child's own level-1 attacks.
@@ -28,7 +30,7 @@ pub enum Mode {
 }
 
 /// How a child was bred (C# `BreedingMethod`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Method {
     Ordinary,
