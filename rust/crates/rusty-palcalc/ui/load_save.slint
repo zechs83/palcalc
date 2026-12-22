@@ -1,7 +1,7 @@
 // The Load save tab: pick a save, read it, and see what's in it. Game Settings sit here
 // too (collapsed), since they change the time estimates and Palbox slot numbers. Rust
-// fills LoadSave (src/app.rs) from palcalc-app's load_save module; the dashboard will
-// show the same Game Settings through the same global.
+// fills LoadSave (src/app.rs) from palcalc-app's load_save module; the dashboard
+// shows the same Game Settings through the same global.
 import { Button, CheckBox, LineEdit, ListView, ScrollView, ProgressIndicator, Palette } from "std-widgets.slint";
 import { Theme, MutedText, InvalidText, Card, ErrorBox, ExpanderHeader, SaveDropDown, SaveChoiceItem } from "widgets.slint";
 
@@ -110,8 +110,119 @@ component PalColumns inherits HorizontalLayout {
 component SettingLabel inherits Text {
     in property <string> help;
     vertical-alignment: center;
+    wrap: word-wrap;
     TouchArea {
         Tooltip { text: @markdown("\{root.help}"); }
+    }
+}
+
+// The Game Settings boxes. Load save and the dashboard both show these.
+export component GameSettingsForm inherits Card {
+    // The dashboard's left pane is too narrow for a label beside each box.
+    in property <bool> narrow: false;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 8px;
+        MutedText {
+            text: "These change the time estimate and how Palbox slots are numbered. PalCalc still only reads the save.";
+        }
+        if !root.narrow: GridLayout {
+            spacing-horizontal: 12px;
+            spacing-vertical: 8px;
+            Row {
+                SettingLabel { text: "Breeding time (seconds)"; help: Help.breeding-time; horizontal-stretch: 1; }
+                LineEdit {
+                    width: 120px;
+                    text <=> LoadSave.breeding-seconds;
+                    accessible-label: "Breeding time (seconds)";
+                    edited(text) => { LoadSave.game-text-edited(0, text); }
+                }
+            }
+            Row {
+                SettingLabel { text: "Massive egg incubation time (minutes)"; help: Help.massive-egg-incubation; }
+                LineEdit {
+                    width: 120px;
+                    text <=> LoadSave.incubation-minutes;
+                    accessible-label: "Massive egg incubation time (minutes)";
+                    edited(text) => { LoadSave.game-text-edited(1, text); }
+                }
+            }
+            Row {
+                SettingLabel { text: "Multiple breeding farms"; help: Help.multiple-breeding-farms; }
+                CheckBox {
+                    checked <=> LoadSave.multiple-farms;
+                    accessible-label: "Multiple breeding farms";
+                    toggled => { LoadSave.farms-toggled(self.checked); }
+                }
+            }
+            Row {
+                SettingLabel { text: "Palbox tab size"; help: Help.palbox-tab-size; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    LineEdit {
+                        width: 56px;
+                        text <=> LoadSave.palbox-width;
+                        accessible-label: "Palbox tab width";
+                        edited(text) => { LoadSave.game-text-edited(2, text); }
+                    }
+                    Text {
+                        text: "×";
+                        vertical-alignment: center;
+                    }
+                    LineEdit {
+                        width: 56px;
+                        text <=> LoadSave.palbox-height;
+                        accessible-label: "Palbox tab height";
+                        edited(text) => { LoadSave.game-text-edited(3, text); }
+                    }
+                }
+            }
+        }
+        if root.narrow: VerticalLayout {
+            spacing: 6px;
+            SettingLabel { text: "Breeding time (seconds)"; help: Help.breeding-time; }
+            LineEdit {
+                text <=> LoadSave.breeding-seconds;
+                accessible-label: "Breeding time (seconds)";
+                edited(text) => { LoadSave.game-text-edited(0, text); }
+            }
+            SettingLabel { text: "Massive egg incubation time (minutes)"; help: Help.massive-egg-incubation; }
+            LineEdit {
+                text <=> LoadSave.incubation-minutes;
+                accessible-label: "Massive egg incubation time (minutes)";
+                edited(text) => { LoadSave.game-text-edited(1, text); }
+            }
+            CheckBox {
+                text: "Multiple breeding farms";
+                checked <=> LoadSave.multiple-farms;
+                accessible-label: "Multiple breeding farms";
+                toggled => { LoadSave.farms-toggled(self.checked); }
+            }
+            SettingLabel { text: "Palbox tab size"; help: Help.palbox-tab-size; }
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                LineEdit {
+                    width: 56px;
+                    text <=> LoadSave.palbox-width;
+                    accessible-label: "Palbox tab width";
+                    edited(text) => { LoadSave.game-text-edited(2, text); }
+                }
+                Text {
+                    text: "×";
+                    vertical-alignment: center;
+                }
+                LineEdit {
+                    width: 56px;
+                    text <=> LoadSave.palbox-height;
+                    accessible-label: "Palbox tab height";
+                    edited(text) => { LoadSave.game-text-edited(3, text); }
+                }
+            }
+        }
+        if LoadSave.game-message != "": InvalidText {
+            text: LoadSave.game-message;
+        }
     }
 }
 
@@ -186,70 +297,7 @@ export component LoadSavePage inherits Rectangle {
                 header: "Game Settings";
                 expanded <=> LoadSave.game-expanded;
             }
-            if LoadSave.game-expanded: Card {
-                    VerticalLayout {
-                        padding: 16px;
-                        spacing: 8px;
-                        MutedText {
-                            text: "These change the time estimate and how Palbox slots are numbered. PalCalc still only reads the save.";
-                        }
-                        GridLayout {
-                            spacing-horizontal: 12px;
-                            spacing-vertical: 8px;
-                            Row {
-                                SettingLabel { text: "Breeding time (seconds)"; help: Help.breeding-time; horizontal-stretch: 1; }
-                                LineEdit {
-                                    width: 120px;
-                                    text <=> LoadSave.breeding-seconds;
-                                    accessible-label: "Breeding time (seconds)";
-                                    edited(text) => { LoadSave.game-text-edited(0, text); }
-                                }
-                            }
-                            Row {
-                                SettingLabel { text: "Massive egg incubation time (minutes)"; help: Help.massive-egg-incubation; }
-                                LineEdit {
-                                    width: 120px;
-                                    text <=> LoadSave.incubation-minutes;
-                                    accessible-label: "Massive egg incubation time (minutes)";
-                                    edited(text) => { LoadSave.game-text-edited(1, text); }
-                                }
-                            }
-                            Row {
-                                SettingLabel { text: "Multiple breeding farms"; help: Help.multiple-breeding-farms; }
-                                CheckBox {
-                                    checked <=> LoadSave.multiple-farms;
-                                    accessible-label: "Multiple breeding farms";
-                                    toggled => { LoadSave.farms-toggled(self.checked); }
-                                }
-                            }
-                            Row {
-                                SettingLabel { text: "Palbox tab size"; help: Help.palbox-tab-size; }
-                                HorizontalLayout {
-                                    spacing: 6px;
-                                    LineEdit {
-                                        width: 56px;
-                                        text <=> LoadSave.palbox-width;
-                                        accessible-label: "Palbox tab width";
-                                        edited(text) => { LoadSave.game-text-edited(2, text); }
-                                    }
-                                    Text {
-                                        text: "×";
-                                        vertical-alignment: center;
-                                    }
-                                    LineEdit {
-                                        width: 56px;
-                                        text <=> LoadSave.palbox-height;
-                                        accessible-label: "Palbox tab height";
-                                        edited(text) => { LoadSave.game-text-edited(3, text); }
-                                    }
-                                }
-                            }
-                        }
-                        if LoadSave.game-message != "": InvalidText {
-                            text: LoadSave.game-message;
-                        }
-                    }
-                }
+            if LoadSave.game-expanded: GameSettingsForm { }
 
             VerticalLayout {
                 spacing: 8px;

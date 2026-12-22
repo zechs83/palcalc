@@ -1,6 +1,6 @@
 // The Filters tab: which owned Pals (by guild, player, and container), wild catches, and
 // bred parents a search may use. Rust fills Filters (src/app.rs) from palcalc-app's
-// filters module; the Breeding Dashboard & Tree will show the same boxes through the same
+// filters module; the Breeding Dashboard & Tree shows the same boxes through the same
 // global.
 import { Button, LineEdit, ListView, ScrollView, Palette } from "std-widgets.slint";
 import { Theme, MutedText, Card, Check } from "widgets.slint";
@@ -41,6 +41,8 @@ export global Filters {
     in-out property <string> bred-query;
     in property <string> bred-status;
     in property <[PalCheckItem]> bred-pals;
+    // False while a search runs: solver, surgery, and Source Pals lock.
+    in property <bool> can-edit: true;
 
     // A guild's box (player -1) or a player's box.
     callback tree-clicked(guild: int, player: int);
@@ -58,7 +60,7 @@ component Section inherits Text {
 }
 
 // The searchable checklist of wild or bred Pals.
-component PalChecklist inherits Card {
+export component PalChecklist inherits Card {
     in property <bool> wild;
     in property <string> title;
     in property <string> help;
@@ -72,6 +74,7 @@ component PalChecklist inherits Card {
         Section { text: root.title; }
         MutedText { text: root.help; }
         LineEdit {
+            enabled: Filters.can-edit;
             placeholder-text: root.wild ? "Search wild pals" : "Search bred pals";
             text <=> root.query;
             accessible-label: root.wild ? "Search wild pals" : "Search bred pals";
@@ -83,16 +86,19 @@ component PalChecklist inherits Card {
             Button {
                 text: "Select all";
                 min-width: 96px;
+                enabled: Filters.can-edit;
                 clicked => { Filters.bulk(root.wild, 0); }
             }
             Button {
                 text: "Clear";
                 min-width: 96px;
+                enabled: Filters.can-edit;
                 clicked => { Filters.bulk(root.wild, 1); }
             }
             Button {
                 text: "Reset to defaults";
                 min-width: 140px;
+                enabled: Filters.can-edit;
                 clicked => { Filters.bulk(root.wild, 2); }
             }
         }
@@ -104,6 +110,7 @@ component PalChecklist inherits Card {
                 padding-bottom: 2px;
                 padding-right: 12px;
                 Check {
+                    enabled: Filters.can-edit;
                     text: pal.display;
                     detail: pal.detail;
                     state: pal.allowed ? 1 : 0;
@@ -113,6 +120,32 @@ component PalChecklist inherits Card {
                 }
             }
         }
+    }
+}
+
+// Guild and player boxes plus source containers. Filters and the dashboard share this.
+export component SourcePalsPanel inherits VerticalLayout {
+    spacing: 8px;
+    alignment: start;
+    MutedText { text: Filters.summary; }
+    for row in Filters.tree: HorizontalLayout {
+        padding-left: row.player < 0 ? 0 : 26px;
+        padding-top: row.player < 0 ? 4px : 0;
+        padding-right: 12px;
+        Check {
+            enabled: Filters.can-edit;
+            text: row.label;
+            state: row.state;
+            clicked => { Filters.tree-clicked(row.guild, row.player); }
+        }
+    }
+    Text { text: "Source containers"; font-size: 13px; font-weight: 600; }
+    for c[i] in Filters.containers: Check {
+        enabled: Filters.can-edit;
+        text: c.label + "    " + c.count;
+        detail: c.hint;
+        state: c.included ? 1 : 0;
+        clicked => { Filters.container-clicked(i); }
     }
 }
 
@@ -163,6 +196,7 @@ export component FiltersPage inherits Rectangle {
                                 padding-top: row.player < 0 ? 4px : 0;
                                 padding-right: 12px;
                                 Check {
+                                    enabled: Filters.can-edit;
                                     text: row.label;
                                     state: row.state;
                                     clicked => { Filters.tree-clicked(row.guild, row.player); }
@@ -184,6 +218,7 @@ export component FiltersPage inherits Rectangle {
                             text: "Turn a container off to exclude its pals from breeding. Counts follow the guild and player filter.";
                         }
                         for c[i] in Filters.containers: Check {
+                            enabled: Filters.can-edit;
                             text: c.label + "    " + c.count;
                             detail: c.hint;
                             state: c.included ? 1 : 0;
