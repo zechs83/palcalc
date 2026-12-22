@@ -113,6 +113,36 @@ fn tree_tab() {
     assert!(dashboard.get_has_path());
     let cards = dashboard.get_tree_cards().row_count();
     assert!(cards > 0, "the selected path is drawn as cards");
+    let checkable = (0..cards).find_map(|i| {
+        let card = dashboard.get_tree_cards().row_data(i)?;
+        card.checkable.then_some(card)
+    });
+    let card = checkable.expect("a bred, wild, or surgery card has a completion circle");
+    assert!(!card.checked && !card.complete);
+    // The circle sits in the card's top-right corner, in tree pixels. The canvas
+    // callback takes canvas pixels, so the test asks Rust through the same callback
+    // the pointer uses after converting with the view the window already shows.
+    let zoom = dashboard.get_tree_zoom();
+    let circle_x = dashboard.get_tree_pad_x() - dashboard.get_tree_scroll_x()
+        + (card.x + card.width - 16.0) * zoom;
+    let circle_y =
+        dashboard.get_tree_pad_y() - dashboard.get_tree_scroll_y() + (card.y + 16.0) * zoom;
+    assert!(dashboard.invoke_tree_press(circle_x, circle_y));
+    dashboard.invoke_tree_release(circle_x, circle_y);
+    let marked = dashboard
+        .get_tree_cards()
+        .iter()
+        .find(|row| row.id == card.id)
+        .expect("the marked card stays on the tree");
+    assert!(marked.checked && marked.complete);
+    assert!(dashboard.invoke_tree_press(circle_x, circle_y));
+    dashboard.invoke_tree_release(circle_x, circle_y);
+    let cleared = dashboard
+        .get_tree_cards()
+        .iter()
+        .find(|row| row.id == card.id)
+        .expect("the card stays after the mark is cleared");
+    assert!(!cleared.checked && !cleared.complete);
     assert!(
         dashboard.get_tree_zoom_label().starts_with("Zoom: "),
         "{}",
