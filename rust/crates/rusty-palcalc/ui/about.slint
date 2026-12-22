@@ -1,0 +1,236 @@
+// About and Licenses. Both are overlays on the main window: the headless tests
+// have one window. Rust fills About (src/app.rs) from palcalc-app's about module.
+import { Button, ScrollView, Palette } from "std-widgets.slint";
+import { Theme, MutedText, Card } from "widgets.slint";
+
+export struct AboutPartItem {
+    text: string,
+    url: string,
+}
+
+export struct AboutLineItem {
+    text: string,
+    parts: [AboutPartItem],
+}
+
+export struct AboutTranslationItem {
+    language: string,
+    translators: [AboutLineItem],
+}
+
+export struct LicenseItem {
+    title: string,
+}
+
+export global About {
+    in property <bool> visible;
+    in property <bool> licenses-visible;
+    in property <string> title;
+    in property <string> version-label;
+    in property <string> edition-author;
+    in property <string> author;
+    in property <[AboutLineItem]> links;
+    in property <[string]> disclaimer;
+    in property <[AboutLineItem]> references;
+    in property <[AboutLineItem]> libraries;
+    in property <[AboutTranslationItem]> translations;
+    in property <string> translations-note;
+    in property <string> made-with-slint;
+    in property <[LicenseItem]> license-titles;
+    in property <int> license-index;
+    in property <string> license-text;
+
+    callback open();
+    callback close();
+    callback open-licenses();
+    callback close-licenses();
+    callback pick-license(index: int);
+    callback open-link(url: string);
+}
+
+component CreditLine inherits HorizontalLayout {
+    in property <AboutLineItem> line;
+    spacing: 0px;
+    alignment: center;
+    for part in root.line.parts: Rectangle {
+        // A link is the accent color and opens in the browser. Plain text stays put.
+        width: label.preferred-width;
+        height: max(label.preferred-height, 18px);
+        label := Text {
+            text: part.text;
+            color: part.url == "" ? Palette.foreground : Palette.accent-background;
+        }
+        if part.url != "": TouchArea {
+            mouse-cursor: pointer;
+            clicked => { About.open-link(part.url); }
+        }
+    }
+}
+
+component Heading inherits Text {
+    font-size: 14px;
+    font-weight: 700;
+    horizontal-alignment: center;
+}
+
+export component AboutOverlay inherits Rectangle {
+    background: #000a;
+    TouchArea { }
+    Card {
+        width: min(720px, parent.width - 40px);
+        height: min(800px, parent.height - 40px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        VerticalLayout {
+            padding: 16px;
+            spacing: 8px;
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    alignment: start;
+                    spacing: 4px;
+                    width: parent.visible-width;
+                    // A ScrollView scrolls by the child's min-height. Without this,
+                    // Made with Slint stays below the fold and cannot be reached.
+                    min-height: self.preferred-height;
+                    Text {
+                        text: About.title;
+                        font-size: 22px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                    }
+                    MutedText {
+                        text: About.version-label;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: About.edition-author;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: About.author;
+                        horizontal-alignment: center;
+                    }
+                    for line in About.links: CreditLine { line: line; }
+                    for note in About.disclaimer: Text {
+                        text: note;
+                        font-size: 11px;
+                        font-italic: true;
+                        wrap: word-wrap;
+                        horizontal-alignment: center;
+                    }
+                    Rectangle { height: 8px; }
+                    Heading { text: "References"; }
+                    for line in About.references: CreditLine { line: line; }
+                    Rectangle { height: 8px; }
+                    Heading { text: "Libraries"; }
+                    for line in About.libraries: CreditLine { line: line; }
+                    Rectangle { height: 8px; }
+                    Heading { text: "Translations"; }
+                    MutedText {
+                        text: About.translations-note;
+                        horizontal-alignment: center;
+                        font-size: 11px;
+                    }
+                    for translation in About.translations: VerticalLayout {
+                        spacing: 2px;
+                        Text {
+                            text: translation.language;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                        }
+                        for line in translation.translators: CreditLine { line: line; }
+                    }
+                    Rectangle { height: 8px; }
+                    Rectangle {
+                        height: slint-label.preferred-height;
+                        slint-label := Text {
+                            text: About.made-with-slint;
+                            color: Palette.accent-background;
+                            horizontal-alignment: center;
+                        }
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { About.open-link("https://slint.dev"); }
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                Button {
+                    text: "Licenses";
+                    min-width: 96px;
+                    clicked => { About.open-licenses(); }
+                    Tooltip { text: @markdown("The license for Rusty PalCalc and the libraries it includes."); }
+                }
+                Button {
+                    text: "Close";
+                    primary: true;
+                    min-width: 96px;
+                    clicked => { About.close(); }
+                }
+            }
+        }
+    }
+}
+
+export component LicensesOverlay inherits Rectangle {
+    background: #000a;
+    TouchArea { }
+    Card {
+        width: min(760px, parent.width - 40px);
+        height: min(640px, parent.height - 40px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        VerticalLayout {
+            padding: 16px;
+            spacing: 8px;
+            Text {
+                text: "Licenses";
+                font-size: 18px;
+                font-weight: 600;
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                for item[i] in About.license-titles: Button {
+                    text: item.title;
+                    primary: i == About.license-index;
+                    clicked => { About.pick-license(i); }
+                }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                border-width: 1px;
+                border-color: Theme.card-border;
+                border-radius: 6px;
+                clip: true;
+                ScrollView {
+                    VerticalLayout {
+                        padding: 12px;
+                        alignment: start;
+                        // The GPL text is taller than the box. Scroll by the real height.
+                        min-height: self.preferred-height;
+                        Text {
+                            text: About.license-text;
+                            font-family: "monospace";
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: end;
+                Button {
+                    text: "Close";
+                    primary: true;
+                    min-width: 96px;
+                    clicked => { About.close-licenses(); }
+                }
+            }
+        }
+    }
+}

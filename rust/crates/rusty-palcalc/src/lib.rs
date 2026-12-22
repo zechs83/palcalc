@@ -1,8 +1,8 @@
 //! Rusty PalCalc, the program: the Slint screens in `ui/` and the code that fills them
 //! ([`app`]) from the app logic in `palcalc-app`. So far the window, the tab bar, the
 //! **Load save**, **Filters**, **Target**, **Solve**, and **Breeding Dashboard** tabs,
-//! the Pal portraits ([`portraits`]), the log file, `--self-check`, and the "Something went
-//! wrong" box, and the visual breeding tree on the dashboard.
+//! the Pal portraits ([`portraits`]), the log file, `--self-check`, the "Something went
+//! wrong" box, the visual breeding tree on the dashboard, and About and Licenses.
 
 slint::include_modules!();
 

@@ -24,7 +24,7 @@
 
 use std::any::Any;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -33,6 +33,7 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::{Duration, Instant};
 
 use palcalc_app::Grids;
+use palcalc_app::about::{self, AboutContent, AboutLine};
 use palcalc_app::dashboard::{
     EMPTY_MESSAGE, EMPTY_TITLE, RESET_CONFIRM, RESET_MESSAGE, RESET_TITLE, SEARCH_STOPPED_DELETED,
     TargetPals, card_view, reset_all_settings,
@@ -78,10 +79,15 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, Vec
 
 use crate::portraits::portrait;
 use crate::{
-    ContainerItem, Crash, Dashboard, Dialog, DropItem, Filters, LoadSave, MainWindow, Nav,
-    PalCheckItem, PalRowItem, PathItem, PresetItem, ResultTableItem, SaveChoiceItem, Solve,
-    SurgeryItem, Target, TargetCardItem, TreeCardItem, TreePassiveItem, TreeRowItem,
+    About, AboutLineItem, AboutPartItem, AboutTranslationItem, ContainerItem, Crash, Dashboard,
+    Dialog, DropItem, Filters, LicenseItem, LoadSave, MainWindow, Nav, PalCheckItem, PalRowItem,
+    PathItem, PresetItem, ResultTableItem, SaveChoiceItem, Solve, SurgeryItem, Target,
+    TargetCardItem, TreeCardItem, TreePassiveItem, TreeRowItem,
 };
+
+const LICENSE_PROGRAM: &str = include_str!("../Licenses/RUSTY-PALCALC.txt");
+const LICENSE_NOTICES: &str = include_str!("../Licenses/THIRD-PARTY-NOTICES.txt");
+const LICENSE_GPL: &str = include_str!("../../palcalc-ooz/COPYING");
 
 /// Where problems are reported.
 pub const ISSUES_URL: &str = "https://github.com/zechs83/palcalc/issues";
@@ -221,6 +227,16 @@ struct State {
     tree_needs_fit: bool,
     tree_viewport_w: f64,
     tree_viewport_h: f64,
+    /// Cards marked done on the tree now on screen. Cleared when the path changes.
+    tree_checked: HashSet<i32>,
+    /// The circle a press landed on, until the button comes up.
+    tree_check_press: Option<i32>,
+    tree_tip: String,
+    tree_tip_x: f32,
+    tree_tip_y: f32,
+    about_open: bool,
+    licenses_open: bool,
+    license_index: usize,
 }
 
 /// What the tree last drew, so a later push can skip the layout.
@@ -391,6 +407,14 @@ impl App {
                 tree_needs_fit: true,
                 tree_viewport_w: 0.0,
                 tree_viewport_h: 0.0,
+                tree_checked: HashSet::new(),
+                tree_check_press: None,
+                tree_tip: String::new(),
+                tree_tip_x: 0.0,
+                tree_tip_y: 0.0,
+                about_open: false,
+                licenses_open: false,
+                license_index: 0,
             }),
             save_timer: Timer::default(),
             tree_model: Rc::new(VecModel::default()),
@@ -429,6 +453,7 @@ impl App {
         dashboard.set_tree_cards(ModelRc::from(inner.tree_card_model.clone()));
         dashboard.set_empty_title(EMPTY_TITLE.into());
         dashboard.set_empty_message(EMPTY_MESSAGE.into());
+        fill_about(&ui);
         connect(&ui, &inner);
         inner.push_game_texts();
         inner.push();
@@ -639,6 +664,27 @@ fn connect(ui: &MainWindow, inner: &Rc<Inner>) {
     on!(dashboard, on_tree_fit, |me| me.tree_fit());
     on!(dashboard, on_tree_zoom_in, |me| me.tree_zoom_in());
     on!(dashboard, on_tree_zoom_out, |me| me.tree_zoom_out());
+    on!(dashboard, on_tree_release, |me, x, y| me.tree_release(x, y));
+    on!(dashboard, on_tree_hover, |me, x, y| me.tree_hover(x, y));
+    on!(dashboard, on_tree_leave, |me| me.tree_leave());
+    {
+        let weak = Rc::downgrade(inner);
+        dashboard.on_tree_press(move |x, y| {
+            let Some(me) = weak.upgrade() else {
+                return false;
+            };
+            let mut hit = false;
+            me.clone().guard(|| hit = me.tree_press(x, y));
+            hit
+        });
+    }
+    let about = ui.global::<About>();
+    on!(about, on_open, |me| me.open_about());
+    on!(about, on_close, |me| me.close_about());
+    on!(about, on_open_licenses, |me| me.open_licenses());
+    on!(about, on_close_licenses, |me| me.close_licenses());
+    on!(about, on_pick_license, |me, index| me.pick_license(index));
+    on!(about, on_open_link, |me, url| me.open_link(&url));
     let solve = ui.global::<Solve>();
     on!(solve, on_box_edited, |me, which, text| me
         .box_edited(which, &text));
@@ -1604,6 +1650,9 @@ impl Inner {
         s.solve_pals.clear();
         s.solve_grids = Grids::default();
         s.tree_layout = TreeLayout::default();
+        s.tree_checked.clear();
+        s.tree_check_press = None;
+        s.tree_tip.clear();
         s.tree_stamp = None;
         s.tree_view = ViewState::IDENTITY;
         s.tree_user_adjusted = false;
@@ -2761,6 +2810,7 @@ impl Inner {
 
         ui.global::<Crash>().set_visible(s.crash_showing);
         drop(s);
+        self.push_about();
         self.push_solve();
         self.push_dashboard();
     }
@@ -2830,6 +2880,10 @@ impl Inner {
                 s.tree_stamp = stamp;
                 s.tree_needs_fit = true;
                 s.tree_user_adjusted = false;
+                // A new path starts with every step unmarked.
+                s.tree_checked.clear();
+                s.tree_check_press = None;
+                s.tree_tip.clear();
             }
             Self::apply_tree_view(&mut s);
         }
@@ -2951,9 +3005,139 @@ impl Inner {
             }
             .into(),
         );
-        let cards: Vec<TreeCardItem> = s.tree_layout.nodes.iter().map(tree_card_item).collect();
+        let complete = tree::complete_ids(&s.tree_layout, &s.tree_checked);
+        let cards: Vec<TreeCardItem> = s
+            .tree_layout
+            .nodes
+            .iter()
+            .map(|node| {
+                let mut item = tree_card_item(node);
+                item.checked = s.tree_checked.contains(&node.id);
+                item.complete = complete.contains(&node.id);
+                item
+            })
+            .collect();
+        d.set_tree_tip(s.tree_tip.as_str().into());
+        d.set_tree_tip_x(s.tree_tip_x);
+        d.set_tree_tip_y(s.tree_tip_y);
         drop(s);
         update_model(&self.tree_card_model, cards);
+    }
+
+    fn tree_point(&self, x: f32, y: f32) -> (f64, f64) {
+        let s = self.state.borrow();
+        let (pad_x, pad_y) = tree::pad(
+            s.tree_layout.width,
+            s.tree_layout.height,
+            s.tree_viewport_w,
+            s.tree_viewport_h,
+            s.tree_view.zoom,
+        );
+        let zoom = s.tree_view.zoom.max(0.01);
+        (
+            (f64::from(x) - (pad_x - s.tree_view.scroll_x)) / zoom,
+            (f64::from(y) - (pad_y - s.tree_view.scroll_y)) / zoom,
+        )
+    }
+
+    fn tree_press(&self, x: f32, y: f32) -> bool {
+        let (tx, ty) = self.tree_point(x, y);
+        let hit = tree::hit_check(&self.state.borrow().tree_layout, tx, ty);
+        self.state.borrow_mut().tree_check_press = hit;
+        hit.is_some()
+    }
+
+    fn tree_release(&self, x: f32, y: f32) {
+        let pressed = self.state.borrow().tree_check_press;
+        self.state.borrow_mut().tree_check_press = None;
+        let Some(id) = pressed else {
+            return;
+        };
+        let (tx, ty) = self.tree_point(x, y);
+        if tree::hit_check(&self.state.borrow().tree_layout, tx, ty) != Some(id) {
+            return;
+        }
+        {
+            let mut s = self.state.borrow_mut();
+            if !s.tree_checked.remove(&id) {
+                s.tree_checked.insert(id);
+            }
+        }
+        self.push_tree();
+    }
+
+    fn tree_hover(&self, x: f32, y: f32) {
+        let (tx, ty) = self.tree_point(x, y);
+        let tip = tree::hit_pill(&self.state.borrow().tree_layout, tx, ty)
+            .unwrap_or("")
+            .to_string();
+        {
+            let mut s = self.state.borrow_mut();
+            if s.tree_tip == tip && (s.tree_tip_x - x).abs() < 0.5 && (s.tree_tip_y - y).abs() < 0.5
+            {
+                return;
+            }
+            s.tree_tip = tip;
+            s.tree_tip_x = x;
+            s.tree_tip_y = y;
+        }
+        self.push_tree();
+    }
+
+    fn tree_leave(&self) {
+        if self.state.borrow().tree_tip.is_empty() {
+            return;
+        }
+        self.state.borrow_mut().tree_tip.clear();
+        self.push_tree();
+    }
+
+    fn open_about(&self) {
+        self.state.borrow_mut().about_open = true;
+        self.push_about();
+    }
+
+    fn close_about(&self) {
+        let mut s = self.state.borrow_mut();
+        s.about_open = false;
+        s.licenses_open = false;
+        drop(s);
+        self.push_about();
+    }
+
+    fn open_licenses(&self) {
+        let mut s = self.state.borrow_mut();
+        s.about_open = true;
+        s.licenses_open = true;
+        drop(s);
+        self.push_about();
+    }
+
+    fn close_licenses(&self) {
+        self.state.borrow_mut().licenses_open = false;
+        self.push_about();
+    }
+
+    fn pick_license(&self, index: i32) {
+        let index = usize::try_from(index).unwrap_or(0).min(2);
+        self.state.borrow_mut().license_index = index;
+        self.push_about();
+    }
+
+    fn open_link(&self, url: &str) {
+        if url.starts_with("https://") {
+            let _ = open::that_detached(url);
+        }
+    }
+
+    fn push_about(&self) {
+        let ui = self.ui();
+        let s = self.state.borrow();
+        let about = ui.global::<About>();
+        about.set_visible(s.about_open);
+        about.set_licenses_visible(s.licenses_open);
+        about.set_license_index(s.license_index as i32);
+        about.set_license_text(license_text(s.license_index).into());
     }
 
     /// The canvas reports its size from `changed width`. A newly shown tree can
@@ -3266,6 +3450,7 @@ fn tree_card_item(node: &tree::TreeNode) -> TreeCardItem {
                         pill.tier == PassiveTier::Rainbow,
                     )
                     .into(),
+                    description: pill.description.as_str().into(),
                 })
                 .collect::<Vec<_>>(),
         )),
@@ -3274,7 +3459,96 @@ fn tree_card_item(node: &tree::TreeNode) -> TreeCardItem {
         has_portrait: image.size().width > 0,
         portrait: image,
         target: node.is_target,
+        id: node.id,
+        checkable: node.checkable,
+        checked: false,
+        complete: false,
+        pills_top: node.pills_top as f32,
     }
+}
+
+fn license_text(index: usize) -> &'static str {
+    match index {
+        1 => LICENSE_NOTICES,
+        2 => LICENSE_GPL,
+        _ => LICENSE_PROGRAM,
+    }
+}
+
+fn about_line(line: &AboutLine) -> AboutLineItem {
+    let text = line
+        .parts
+        .iter()
+        .map(|part| part.text.as_str())
+        .collect::<String>();
+    AboutLineItem {
+        text: text.into(),
+        parts: ModelRc::new(VecModel::from(
+            line.parts
+                .iter()
+                .map(|part| AboutPartItem {
+                    text: part.text.as_str().into(),
+                    url: part.url.as_deref().unwrap_or("").into(),
+                })
+                .collect::<Vec<_>>(),
+        )),
+    }
+}
+
+fn fill_about(ui: &MainWindow) {
+    let content: AboutContent = about::content(env!("CARGO_PKG_VERSION"));
+    let about = ui.global::<About>();
+    about.set_title(content.title.into());
+    about.set_version_label(content.version_label.into());
+    about.set_edition_author(content.edition_author.into());
+    about.set_author(content.author.into());
+    about.set_links(ModelRc::new(VecModel::from(
+        content.links.iter().map(about_line).collect::<Vec<_>>(),
+    )));
+    about.set_disclaimer(ModelRc::new(VecModel::from(
+        content
+            .disclaimer
+            .iter()
+            .map(|line| SharedString::from(line.as_str()))
+            .collect::<Vec<_>>(),
+    )));
+    about.set_references(ModelRc::new(VecModel::from(
+        content
+            .references
+            .iter()
+            .map(about_line)
+            .collect::<Vec<_>>(),
+    )));
+    about.set_libraries(ModelRc::new(VecModel::from(
+        content.libraries.iter().map(about_line).collect::<Vec<_>>(),
+    )));
+    about.set_translations(ModelRc::new(VecModel::from(
+        content
+            .translations
+            .iter()
+            .map(|translation| AboutTranslationItem {
+                language: translation.language.as_str().into(),
+                translators: ModelRc::new(VecModel::from(
+                    translation
+                        .translators
+                        .iter()
+                        .map(about_line)
+                        .collect::<Vec<_>>(),
+                )),
+            })
+            .collect::<Vec<_>>(),
+    )));
+    about.set_translations_note(content.translations_note.into());
+    about.set_made_with_slint(content.made_with_slint.into());
+    about.set_license_titles(ModelRc::new(VecModel::from(
+        about::LICENSE_TITLES
+            .iter()
+            .map(|title| LicenseItem {
+                title: (*title).into(),
+            })
+            .collect::<Vec<_>>(),
+    )));
+    about.set_license_text(LICENSE_PROGRAM.into());
 }
 
 /// Shows `items` in a list: rows that changed are replaced in place when the length is
