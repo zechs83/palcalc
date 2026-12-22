@@ -161,7 +161,7 @@ export component TargetEditorForm inherits VerticalLayout {
     HorizontalLayout {
         spacing: 8px;
         VerticalLayout {
-            horizontal-stretch: 2;
+            horizontal-stretch: root.narrow ? 1 : 2;
             spacing: 4px;
             Text { text: "Pal"; font-weight: 600; }
             SearchDropDown {
@@ -179,7 +179,10 @@ export component TargetEditorForm inherits VerticalLayout {
             }
         }
         VerticalLayout {
-            horizontal-stretch: 1;
+            // On the dashboard, Gender is only as wide as Female and the arrow.
+            // The Target tab keeps the wider column.
+            horizontal-stretch: root.narrow ? 0 : 1;
+            preferred-width: root.narrow ? 108px : 0px;
             spacing: 4px;
             Text { text: "Gender"; font-weight: 600; }
             ComboBox {

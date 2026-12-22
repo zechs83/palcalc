@@ -8,8 +8,10 @@ import { Filters, FiltersPage } from "filters.slint";
 import { Target, TargetPage, Dialog } from "target.slint";
 import { Solve, SolvePage, SurgeryItem, PathItem } from "solve.slint";
 import { Dashboard, DashboardPage, TargetCardItem, ResultTableItem, TreeCardItem, TreePassiveItem } from "dashboard.slint";
+import { About, AboutOverlay, LicensesOverlay, AboutLineItem, AboutPartItem, AboutTranslationItem, LicenseItem } from "about.slint";
 
-export { LoadSave, Help, Filters, Target, Dialog, Solve, Dashboard }
+export { LoadSave, Help, Filters, Target, Dialog, Solve, Dashboard, About }
+export { AboutLineItem, AboutPartItem, AboutTranslationItem, LicenseItem }
 export { SurgeryItem, PathItem, TargetCardItem, ResultTableItem, TreeCardItem, TreePassiveItem }
 export { SaveChoiceItem, DropItem } from "widgets.slint";
 export { PalRowItem } from "load_save.slint";
@@ -75,7 +77,9 @@ export component MainWindow inherits Window {
     in property <image> app-icon;
     title: "Rusty PalCalc";
     icon: root.app-icon;
-    preferred-width: 1600px;
+    // Wide enough for the dashboard results table, including Input Locations,
+    // with a little room left around the panes. The window stays resizable.
+    preferred-width: 1840px;
     preferred-height: 900px;
     min-width: 900px;
     min-height: 600px;
@@ -116,6 +120,14 @@ export component MainWindow inherits Window {
                 clicked => { Nav.select-tab(4); }
             }
             Rectangle { horizontal-stretch: 1; }
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: "About";
+                    clicked => { About.open(); }
+                    Tooltip { text: @markdown("Who wrote Rusty PalCalc, and the licenses."); }
+                }
+            }
             if Nav.show-reset: VerticalLayout {
                 alignment: center;
                 ColorButton {
@@ -173,6 +185,9 @@ export component MainWindow inherits Window {
     public function scroll-solve() {
         solve-page.scroll-to-end();
     }
+
+    if About.visible && !About.licenses-visible: AboutOverlay { }
+    if About.licenses-visible: LicensesOverlay { }
 
     if Dialog.visible: Rectangle {
         background: #000a;

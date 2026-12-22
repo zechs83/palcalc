@@ -8,7 +8,8 @@
 //!   (empty, with a Pal picked, and with Attack Skills), then Solve with that Pal
 //!   ready to search, then Breeding Dashboard (the workspace, Source Pals
 //!   open, the Reset confirmation, the tree after a search, and Allowed Bred Pals
-//!   covering the tree). Settings go in `<folder>/data`. Only the tree shots run a search.
+//!   covering the tree), then About and Licenses. Settings go in `<folder>/data`.
+//!   Only the tree shots run a search.
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -20,7 +21,7 @@ use palcalc_app::{log_file, self_check};
 use palcalc_data::GameData;
 use rusty_palcalc::app::{App, Background, Options};
 use rusty_palcalc::{
-    Dashboard, Dialog, Filters, LoadSave, Nav, Solve, Target, headless, name_and_version,
+    About, Dashboard, Dialog, Filters, LoadSave, Nav, Solve, Target, headless, name_and_version,
 };
 use slint::ComponentHandle;
 
@@ -69,7 +70,8 @@ fn screenshots(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(&folder)?;
     // A leftover data folder would restore Target Pals from the last screenshot run.
     let _ = std::fs::remove_dir_all(folder.join("data"));
-    let screen = headless::install(1600, 900);
+    // The default window, so the dashboard shot shows every results column.
+    let screen = headless::install(1840, 900);
     let app = App::new(Options {
         data_folder: folder.join("data"),
         home: palcalc_app::saves::home_folder(),
@@ -136,5 +138,10 @@ fn screenshots(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         shot("16-dashboard-bred-list")?;
         app.ui.global::<Dashboard>().set_bred_list_open(false);
     }
+    app.ui.global::<About>().invoke_open();
+    shot("17-about")?;
+    app.ui.global::<About>().invoke_open_licenses();
+    shot("18-licenses")?;
+    app.ui.global::<About>().invoke_close();
     Ok(())
 }

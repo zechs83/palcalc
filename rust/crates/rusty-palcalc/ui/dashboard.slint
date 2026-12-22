@@ -35,6 +35,7 @@ export struct TreePassiveItem {
     role: int,
     tier: int,
     chevrons: string,
+    description: string,
 }
 
 // One card in the breeding tree. x and y are unzoomed pixels; the canvas scales them.
@@ -60,6 +61,11 @@ export struct TreeCardItem {
     portrait: image,
     has-portrait: bool,
     target: bool,
+    id: int,
+    checkable: bool,
+    checked: bool,
+    complete: bool,
+    pills-top: float,
 }
 
 export global Dashboard {
@@ -87,6 +93,9 @@ export global Dashboard {
     in property <float> tree-pad-x;
     in property <float> tree-pad-y;
     in property <string> tree-zoom-label: "Zoom: 100%";
+    in property <string> tree-tip;
+    in property <float> tree-tip-x;
+    in property <float> tree-tip-y;
 
     callback new-target();
     callback select-card(index: int);
@@ -98,6 +107,11 @@ export global Dashboard {
     callback tree-fit();
     callback tree-zoom-in();
     callback tree-zoom-out();
+    // True when the press landed on a completion circle, so the canvas does not pan.
+    callback tree-press(x: float, y: float) -> bool;
+    callback tree-release(x: float, y: float);
+    callback tree-hover(x: float, y: float);
+    callback tree-leave();
 }
 
 component Pane inherits Rectangle {
@@ -153,9 +167,11 @@ component TreeCardView inherits Rectangle {
     clip: true;
     background: #13141B;
     border-width: 2px * root.zoom;
-    border-color: card.source == 3 ? #C9A227 : card.source == 1 ? #6FBF8A : #9EA3B0;
+    border-color: card.complete ? #4CAF50 : card.source == 3 ? #C9A227 : card.source == 1 ? #6FBF8A : #9EA3B0;
 
     VerticalLayout {
+        // A finished card keeps its green border and dims what it shows.
+        opacity: card.complete ? 0.4 : 1;
         padding-left: 10px * root.zoom;
         padding-right: 10px * root.zoom;
         padding-top: 8px * root.zoom;
@@ -317,6 +333,24 @@ component TreeCardView inherits Rectangle {
             wrap: word-wrap;
         }
     }
+
+    if card.checkable: Rectangle {
+        x: parent.width - 24px * root.zoom;
+        y: 8px * root.zoom;
+        width: 16px * root.zoom;
+        height: 16px * root.zoom;
+        border-radius: 8px * root.zoom;
+        border-width: 1.5px * root.zoom;
+        border-color: card.checked ? #4CAF50 : #999999;
+        background: card.checked ? #4CAF50 : transparent;
+        if card.checked: Text {
+            text: "✓";
+            font-size: 11px * root.zoom;
+            color: #102010;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
 }
 
 // The breeding tree canvas. Rust owns zoom and scroll, like the C# view model.
@@ -325,6 +359,8 @@ component TreeCanvas inherits Rectangle {
     property <length> drag-x;
     property <length> drag-y;
     property <bool> dragging;
+    // A press on a completion circle must not start a pan.
+    property <bool> checking;
 
     background: #1E1F29;
     border-radius: 8px;
@@ -375,11 +411,16 @@ component TreeCanvas inherits Rectangle {
         mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.grab;
         pointer-event(event) => {
             if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
-                root.dragging = true;
+                root.checking = Dashboard.tree-press(self.mouse-x / 1px, self.mouse-y / 1px);
+                root.dragging = !root.checking;
                 root.drag-x = self.mouse-x;
                 root.drag-y = self.mouse-y;
             }
             if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                if root.checking && event.kind == PointerEventKind.up {
+                    Dashboard.tree-release(self.mouse-x / 1px, self.mouse-y / 1px);
+                }
+                root.checking = false;
                 root.dragging = false;
             }
         }
@@ -388,6 +429,13 @@ component TreeCanvas inherits Rectangle {
                 Dashboard.tree-pan((self.mouse-x - root.drag-x) / 1px, (self.mouse-y - root.drag-y) / 1px);
                 root.drag-x = self.mouse-x;
                 root.drag-y = self.mouse-y;
+            } else if !root.checking {
+                Dashboard.tree-hover(self.mouse-x / 1px, self.mouse-y / 1px);
+            }
+        }
+        changed has-hover => {
+            if !self.has-hover {
+                Dashboard.tree-leave();
             }
         }
         scroll-event(event) => {
@@ -433,6 +481,26 @@ component TreeCanvas inherits Rectangle {
                 color: #F4F4F0;
                 vertical-alignment: center;
             }
+        }
+    }
+
+    if Dashboard.tree-tip != "": Rectangle {
+        x: min(Dashboard.tree-tip-x * 1px + 12px, parent.width - self.width - 8px);
+        y: min(Dashboard.tree-tip-y * 1px + 16px, parent.height - self.height - 8px);
+        width: min(280px, parent.width - 16px);
+        height: tip-text.preferred-height + 16px;
+        background: #F214141C;
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: #3A3D4A;
+        tip-text := Text {
+            x: 8px;
+            y: 8px;
+            width: parent.width - 16px;
+            text: Dashboard.tree-tip;
+            wrap: word-wrap;
+            color: #F4F4F0;
+            font-size: 12px;
         }
     }
 }
@@ -813,7 +881,8 @@ export component DashboardPage inherits Rectangle {
         }
 
         Pane {
-            width: 380px;
+            // 560px results table plus the pane padding, so Input Locations stays in view.
+            width: 592px;
             VerticalLayout {
                 padding: 8px;
                 spacing: 8px;
