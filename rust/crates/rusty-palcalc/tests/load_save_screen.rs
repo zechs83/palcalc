@@ -2,7 +2,7 @@
 //! checks what the Load save tab and the tab bar show after each step: finding saves,
 //! loading from the dropdown, Browse, and Load; the summary and the Pal list; searching;
 //! Game Settings; settings written half a second after the last change; a save that won't
-//! load; the start-here checkbox; and the "Something went wrong" box.
+//! load; Export Save CSV; the start-here checkbox; and the "Something went wrong" box.
 //!
 //! The words themselves are locked by palcalc-app's
 //! `tests/load_save_parity.rs`; this checks that the window shows them at the right time.
@@ -18,6 +18,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use palcalc_app::Grids;
+use palcalc_app::csv_export;
 use palcalc_app::saves::{DetectedSave, load_save};
 use palcalc_data::GameData;
 use rusty_palcalc::app::{App, Background, Options, SAVE_DELAY};
@@ -73,6 +75,7 @@ fn options(data: &Path, detected: Vec<DetectedSave>, pick: Option<PathBuf>) -> O
         home: String::new(),
         detect: Arc::new(move || detected.clone()),
         pick: Arc::new(move || pick.lock().unwrap().clone()),
+        pick_csv: Arc::new(|| None),
         background: Background::Inline,
         save_delay: SAVE_DELAY,
     }
@@ -104,6 +107,7 @@ fn load_save_tab() {
     first_launch_and_load(&s, &screen, &data);
     settings_wait_for_the_delay(&s, &screen, &data);
     a_bad_save_and_browse(&s, &screen, &data);
+    export_save_csv(&s, &screen, &data);
     start_here_next_time(&s, &screen, &data);
     something_went_wrong(&s, &screen, &data);
 
@@ -280,6 +284,64 @@ fn a_bad_save_and_browse(s: &Setup, screen: &Screen, data: &Path) {
     app.load_path(&s.bad);
     assert!(!nav.get_show_other_tabs());
     assert_eq!(nav.get_current_tab(), 0);
+    app.flush();
+}
+
+fn export_save_csv(s: &Setup, screen: &Screen, data: &Path) {
+    let _ = std::fs::remove_dir_all(data);
+    let out = s.root.join("export");
+    let _ = std::fs::remove_dir_all(&out);
+    std::fs::create_dir_all(&out).unwrap();
+    let picked: Arc<Mutex<Option<PathBuf>>> = Arc::new(Mutex::new(None));
+    let pick = Arc::clone(&picked);
+    let app = App::new(Options {
+        pick_csv: Arc::new(move || pick.lock().unwrap().clone()),
+        ..options(data, Vec::new(), None)
+    })
+    .unwrap();
+    app.ui.show().unwrap();
+    screen.advance(100);
+    let ls = app.ui.global::<LoadSave>();
+    assert!(
+        !ls.get_can_export(),
+        "nothing to export before a save loads"
+    );
+
+    app.load_path(&s.good[0]);
+    assert!(ls.get_can_export());
+    let world = load_save(&s.good[0], "", GameData::embedded()).unwrap();
+
+    // Cancelling the dialog does nothing.
+    ls.invoke_export_csv();
+    assert_eq!(ls.get_export_note(), "");
+
+    // A name without an extension gets ".csv"; the file is the whole save.
+    *picked.lock().unwrap() = Some(out.join("Pals"));
+    ls.invoke_export_csv();
+    let file = out.join("Pals.csv");
+    let want = csv_export::export(
+        &world.contents,
+        GameData::embedded(),
+        &Grids::default(),
+        csv_export::NEWLINE,
+    );
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), want);
+    assert_eq!(
+        ls.get_export_note(),
+        csv_export::done_note(world.contents.pals.len(), &file)
+    );
+    assert!(!ls.get_export_failed());
+
+    // A folder that isn't there: the note says so, in red.
+    *picked.lock().unwrap() = Some(out.join("missing").join("Pals.csv"));
+    ls.invoke_export_csv();
+    assert!(ls.get_export_note().starts_with("Couldn't write "));
+    assert!(ls.get_export_failed());
+
+    // Loading again clears the note.
+    app.load_path(&s.good[0]);
+    assert_eq!(ls.get_export_note(), "");
+    assert!(!ls.get_export_failed());
     app.flush();
 }
 

@@ -17,7 +17,7 @@ The program version is 0.1.0-beta.2. What it does for players is in the [main RE
 | `crates/palcalc-solver/` | The breeding solver. |
 | `crates/palcalc-app/` | App logic without screens: path text, settings files, saved breeding paths, save finding, Filters, Target, Solve, dashboard, tree layout, About, the log, and the self-check. |
 | `crates/rusty-palcalc/` | The program. Slint screens filled from `palcalc-app`. **GPL-3.0-or-later**. |
-| `parity/PalCalc.ParityDump/` | A C# program that writes what the C# engine reads, the C# solver's best path, the Target tab's skill warnings and the passive search (copied from the original app), and FuzzySharp's match scores as JSON. The Rust tests compare against it. |
+| `parity/PalCalc.ParityDump/` | A C# program that writes what the C# engine reads, the C# solver's best path, the Target tab's skill warnings, the passive search, the Target pickers' search, and Export Save CSV (copied from the original app), and FuzzySharp's match scores as JSON. The Rust tests compare against it. |
 
 CI: `.github/workflows/rust.yml` runs format, lint, and tests on Linux and Windows, and builds Rusty PalCalc for both systems. `.github/workflows/build-libooz.yml` rebuilds the Linux `libooz.so` that the C# save reader uses in those tests.
 
@@ -89,6 +89,8 @@ The Rust code copies the C# engine closely, including some odd behavior, so test
 - **Gender wildcards.** When either gender costs the same, C# can mark parents `WILDCARD` or `OPPOSITE_WILDCARD`. Rust may pick a definite gender there.
 - **Same-species parents** can be listed in either order. C# orders them by a per-launch hash.
 - **Element names.** C# leaves element English names empty (a constructor parameter name doesn't match the JSON field). Rust reads them, so attack details show the element.
+- **Attack search.** The Target attack pickers also list attacks whose element matches the search ("fire"). The original searches attack names only.
+- **Export Save CSV.** Always separates values with commas (the original uses the system's list separator, which is a comma in English), writes one empty column when no Pal has a passive or an attack (the original stops with an error), and says where the file went or why it couldn't be written (the original shows nothing).
 - **Times.** Rust writes times in `data/*.json` and reads save times in UTC; C# uses local time. Only the order of saves depends on this.
 - **Error text.** Folder errors use the system's own message, and the Rust save reader words its failure reasons differently. Messages that start the same way ("couldn't finish reading this save.") still match.
 - **Damaged Oodle data.** On some damaged data libooz carries on and fills the output with whatever memory follows its buffer. `palcalc-ooz` returns an error instead. When both accept the data, they give the same bytes.

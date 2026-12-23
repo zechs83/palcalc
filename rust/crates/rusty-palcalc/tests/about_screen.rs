@@ -28,6 +28,7 @@ fn about_and_licenses() {
         home: String::new(),
         detect: Arc::new(Vec::new),
         pick: Arc::new(|| None),
+        pick_csv: Arc::new(|| None),
         background: Background::Inline,
         save_delay: std::time::Duration::ZERO,
     })

@@ -5,7 +5,7 @@
 // globals the stepped tabs use.
 import { Button, LineEdit, ListView, ScrollView, ProgressIndicator, Palette } from "std-widgets.slint";
 import { Theme, MutedText, InvalidText, Card, ErrorBox, ColorButton, ExpanderHeader, Check, RankIcon } from "widgets.slint";
-import { LoadSave, GameSettingsForm } from "load_save.slint";
+import { LoadSave, GameSettingsForm, ExportCsvButton, ExportCsvNote } from "load_save.slint";
 import { Filters, SourcePalsPanel, PalChecklist } from "filters.slint";
 import { Target, TargetEditorForm } from "target.slint";
 import { Solve, SolveHelp } from "solve.slint";
@@ -540,6 +540,11 @@ export component DashboardPage inherits Rectangle {
                     overflow: elide;
                     accessible-label: "Loaded save";
                 }
+                HorizontalLayout {
+                    alignment: start;
+                    ExportCsvButton { }
+                }
+                if LoadSave.export-note != "": ExportCsvNote { }
                 ExpanderHeader {
                     header: "Game Settings";
                     expanded <=> LoadSave.game-expanded;
