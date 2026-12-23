@@ -18,7 +18,8 @@
 //! - what the Filters screen shows and how its boxes behave ([`filters`],
 //!   `tests/filters_parity.rs`);
 //! - what the Target screen shows and how its pickers and presets behave ([`target`],
-//!   `tests/target_parity.rs`);
+//!   `tests/target_parity.rs`), and the Search Passive Skills panel ([`passive_search`],
+//!   with FuzzySharp's scores in [`fuzzy`]; `tests/passive_search_parity.rs`);
 //! - what the Solve screen shows ([`solve`], `tests/solve_parity.rs`): the sentences,
 //!   the surgery list, and the progress and outcome lines. The search itself runs in
 //!   the window;
@@ -33,11 +34,13 @@ pub mod dotnet_path;
 pub mod english;
 pub mod files;
 pub mod filters;
+pub mod fuzzy;
 pub mod json;
 pub mod load_save;
 pub mod location;
 pub mod log_file;
 pub mod navigation;
+pub mod passive_search;
 pub mod path_text;
 pub mod remembered;
 pub mod results;

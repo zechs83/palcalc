@@ -26,11 +26,14 @@ palcalc-savegame, palcalc-solver, and palcalc-app) are translated from the
 original PalCalc and are under the MIT License. The game data file comes from
 the original PalCalc. The save reader's table of property types comes from
 palworld-save-tools (https://github.com/cheahjs/palworld-save-tools), through
-the original PalCalc. All three are under the MIT License text below.
+the original PalCalc. palcalc-app's fuzzy search scores are translated from
+FuzzySharp 2.0.2 (https://github.com/JakeBayer/FuzzySharp), the library the
+original PalCalc uses for them. All four are under the MIT License text below.
 
 Copyright (c) 2024 Tyler Camp
 Copyright (c) 2026 zechs83
 Copyright (c) 2024 Jun Siang Cheah (palworld-save-tools)
+Copyright (c) 2018 (FuzzySharp, https://github.com/JakeBayer/FuzzySharp)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -54,10 +57,11 @@ SOFTWARE.
 ===============================================================================
 2. Palworld assets
 ===============================================================================
-The Pal portraits, and the names and details of Pals, passive skills, and
-attacks, come from Palworld and are owned by Pocket Pair, Inc. They are
-included as in the original PalCalc. Rusty PalCalc is an independent project
-and is not affiliated with Palworld or Pocket Pair, Inc.
+The Pal portraits, the passive skill rank icons, and the names and details of
+Pals, passive skills, and attacks, come from Palworld and are
+owned by Pocket Pair, Inc. They are included as in the original PalCalc.
+Rusty PalCalc is an independent project and is not affiliated with Palworld
+or Pocket Pair, Inc.
 
 
 ===============================================================================

@@ -132,6 +132,12 @@ impl Screen {
         self.send(WindowEvent::KeyReleased { text });
     }
 
+    pub fn press_escape(&self) {
+        let text: SharedString = slint::platform::Key::Escape.into();
+        self.send(WindowEvent::KeyPressed { text: text.clone() });
+        self.send(WindowEvent::KeyReleased { text });
+    }
+
     /// Draws the window as it is now into a PNG file.
     pub fn screenshot(&self, path: &Path) -> Result<(), String> {
         let size = self.window.window().size();

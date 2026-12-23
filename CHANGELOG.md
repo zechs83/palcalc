@@ -13,6 +13,10 @@ What changed in each version of Rusty PalCalc, newest first.
 - The Target tab's passive and attack lists now check whether each skill can actually reach the chosen Pal: your Pals that have it must be close enough within Max Breeding Steps, wild Pals must be allowed and close enough, and surgery must be allowed and within Max gold.
 - Skills that can't be used are greyed out and can't be picked. Hovering the warning sign lists each reason.
 - A chosen skill that can't be used (for example from a preset) shows the same reasons when you hover its box.
+- New Search Passive Skills panel, opened with the 🔍 button beside Presets on the Target editor. It lists every passive with its tier and description, finds them by name or description even with small typos, and sorts by any column.
+- Passive skill rank icons on the breeding tree are now the game's own icons, so the higher ranks are no longer squashed or overlapped.
+- Hovering a greyed-out skill in the Target pickers now shows why it can't be used (the reasons didn't appear before).
+- Fixed the Target editor staying locked after a search finished or was canceled, if a skills tab was clicked while it ran.
 
 ## 0.1.0-beta.2 - Dec 23, 2026
 

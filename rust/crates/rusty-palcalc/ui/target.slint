@@ -3,6 +3,7 @@
 // palcalc-app's target module. The Target tab's form is never saved; presets are.
 import { Button, ComboBox, LineEdit, ScrollView, Palette } from "std-widgets.slint";
 import { Theme, MutedText, InvalidText, Card, ErrorBox, SearchDropDown, DropItem } from "widgets.slint";
+import { PassiveSearch } from "passive_search.slint";
 
 export { DropItem }
 
@@ -210,11 +211,20 @@ export component TargetEditorForm inherits VerticalLayout {
                         padding: 10px;
                         spacing: 8px;
                         HorizontalLayout {
+                            spacing: 6px;
                             Text {
                                 text: "Skills";
                                 font-weight: 600;
                                 vertical-alignment: center;
                                 horizontal-stretch: 1;
+                            }
+                            // Looks passives up by name or description. Read only, so it
+                            // stays available while a search runs.
+                            Button {
+                                text: "🔍";
+                                accessible-label: "Search Passive Skills";
+                                clicked => { PassiveSearch.open(); }
+                                Tooltip { text: @markdown("Search Passive Skills"); }
                             }
                             Button {
                                 text: "Presets";
