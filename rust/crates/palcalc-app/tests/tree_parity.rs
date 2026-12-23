@@ -122,7 +122,11 @@ fn tree_samples_hold() {
         if name == "composite" {
             check_combined_card(&layout);
         }
+        if name == "shared" {
+            check_reused_bred_pal(db, dump, &owners);
+        }
         check_connectors(name, &layout);
+        check_one_card_per_use(name, &layout);
         layouts.push(layout_json(name, &layout));
 
         // Cards list wanted passives first and a random one last, whatever order
@@ -168,12 +172,19 @@ fn tree_samples_hold() {
     common::lock_fixture("tree-layouts.json", &json!(layouts));
 }
 
+/// A card's saved answer with its use count added (outside `json!`, which runs out of
+/// macro depth on a card).
+fn with_uses(uses: i32, mut card: Value) -> Value {
+    card["uses"] = json!(uses);
+    card
+}
+
 fn layout_json(name: &str, layout: &palcalc_app::tree::TreeLayout) -> Value {
     json!({
         "name": name,
         "width": layout.width,
         "height": layout.height,
-        "nodes": layout.nodes.iter().map(|node| json!({
+        "nodes": layout.nodes.iter().map(|node| with_uses(node.uses, json!({
             "id": node.id,
             "x": node.x,
             "y": node.y,
@@ -215,7 +226,7 @@ fn layout_json(name: &str, layout: &palcalc_app::tree::TreeLayout) -> Value {
                 "chevronCount": chip.chevron_count,
                 "pointsDown": chip.points_down,
             })).collect::<Vec<_>>(),
-        })).collect::<Vec<_>>(),
+        }))).collect::<Vec<_>>(),
         "edges": layout.edges.iter().map(|edge| json!({
             "points": edge.points.iter().map(|(x, y)| json!([x, y])).collect::<Vec<_>>(),
             "parent": edge.parent,
@@ -611,13 +622,99 @@ fn role_rank(role: PassiveRole) -> u8 {
 
 /// Every connector is straight segments that never run through a card, one straight
 /// line when nothing is in the way, ending on its child's left edge heading right.
+/// A true tree, as in the original: every card but the target feeds exactly one child,
+/// and a Pal used more than once has a card per use, each saying how many there are.
+fn check_one_card_per_use(name: &str, layout: &palcalc_app::tree::TreeLayout) {
+    for node in &layout.nodes {
+        let feeds = layout.edges.iter().filter(|e| e.parent == node.id).count();
+        assert_eq!(
+            feeds,
+            usize::from(!node.is_target),
+            "{name}: {} feeds {feeds} cards",
+            node.title_text
+        );
+        let copies = layout
+            .nodes
+            .iter()
+            .filter(|n| {
+                n.title_text == node.title_text
+                    && n.source == node.source
+                    && n.owner_text == node.owner_text
+                    && n.location_text == node.location_text
+                    && n.ivs_text == node.ivs_text
+            })
+            .count();
+        assert!(
+            node.uses >= 1 && node.uses as usize <= copies,
+            "{name}: {} uses {}",
+            node.title_text,
+            node.uses
+        );
+    }
+    if name == "shared" {
+        assert!(
+            layout.nodes.iter().any(|n| n.uses > 1),
+            "shared: the Pal used twice has a card per use"
+        );
+    }
+}
+
+/// A bred Pal used twice is drawn twice with its parents under each copy. "Used 2×"
+/// goes on the bred Pal only: its parents are bred with once.
+fn check_reused_bred_pal(db: &GameData, dump: &Value, owners: &[(String, String)]) {
+    // In "shared", step 1 (bred from steps 2 and 3) feeds the target; let step 4 use it too.
+    let mut dump = dump.clone();
+    dump["nodes"][4]["parent2"] = json!(1);
+    let built = rebuild(db, &dump);
+    let ctx = Context {
+        db,
+        pals: &built.pals,
+        grids: &built.grids,
+    };
+    let layout = layout(&TreeInput {
+        solution: &built.solution,
+        root: built.root,
+        ctx: &ctx,
+        required_passives: &built.required,
+        optional_passives: &built.optional,
+        required_attacks: &built.attacks,
+        owner_names: owners,
+    });
+    let uses_of = |species: &str| -> Vec<i32> {
+        layout
+            .nodes
+            .iter()
+            .filter(|n| n.species_name == species)
+            .map(|n| n.uses)
+            .collect()
+    };
+    let bred = db
+        .pal(db.pal_by_internal_name("PinkCat").unwrap())
+        .name
+        .clone();
+    let parent = db
+        .pal(db.pal_by_internal_name("Kitsunebi").unwrap())
+        .name
+        .clone();
+    assert_eq!(uses_of(&bred), [2, 2], "the reused bred Pal");
+    assert_eq!(
+        uses_of(&parent),
+        [1, 1],
+        "its parent, copied under each use"
+    );
+}
+
 fn check_connectors(name: &str, layout: &palcalc_app::tree::TreeLayout) {
     for edge in &layout.edges {
         let child = layout.nodes.iter().find(|n| n.id == edge.child).unwrap();
         let parent = layout.nodes.iter().find(|n| n.id == edge.parent).unwrap();
-        let first = edge.points[0];
-        let [.., before, end] = edge.points[..] else {
-            panic!("{name}: a connector needs at least two points");
+        assert_eq!(
+            parent.x + parent.width + palcalc_app::tree::COLUMN_GAP,
+            child.x,
+            "{name}: a parent sits in the column just left of its child"
+        );
+        let [first, end] = edge.points[..] else {
+            panic!("{name}: a connector is one straight line");
         };
         assert_eq!(
             first,
@@ -628,28 +725,17 @@ fn check_connectors(name: &str, layout: &palcalc_app::tree::TreeLayout) {
             "{name}: arrow ends on the child's left edge"
         );
         assert!(end.1 > child.y && end.1 < child.y + child.height, "{name}");
-        assert!(before.0 < end.0, "{name}: the last segment heads right");
-        let direct = !layout.nodes.iter().any(|n| segment_crosses(first, end, n));
-        assert_eq!(
-            direct,
-            edge.points.len() == 2,
-            "{name}: straight when nothing is in the way"
-        );
-        for pair in edge.points.windows(2) {
-            for node in &layout.nodes {
-                assert!(
-                    !segment_crosses(pair[0], pair[1], node),
-                    "{name}: connector {} -> {} runs through {}",
-                    edge.parent,
-                    edge.child,
-                    node.title_text
-                );
-            }
+        for node in &layout.nodes {
+            assert!(
+                !segment_crosses(first, end, node),
+                "{name}: connector {} -> {} runs through {}",
+                edge.parent,
+                edge.child,
+                node.title_text
+            );
         }
         assert!(
-            edge.points
-                .iter()
-                .all(|p| p.1 >= 0.0 && p.1 <= layout.height),
+            first.1 >= 0.0 && end.1 <= layout.height && end.1 >= 0.0 && first.1 <= layout.height,
             "{name}: connector stays on the canvas"
         );
     }

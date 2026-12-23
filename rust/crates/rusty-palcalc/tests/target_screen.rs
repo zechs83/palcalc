@@ -313,8 +313,50 @@ fn target_tab() {
     assert_eq!(nav.get_next_label(), "Fix Target Settings");
     assert!(!nav.get_next_ready());
 
+    // The Minimum IVs and skills boxes' Reset buttons clear only their own boxes.
+    let filled = |t: &Target| {
+        t.invoke_slot_picked(1, 0);
+        t.invoke_slot_picked(5, 1);
+        t.invoke_slot_picked(9, 0);
+        for i in 0..3 {
+            t.invoke_iv_edited(i, "50".into());
+        }
+    };
+    let skills = |t: &Target| -> Vec<String> {
+        [
+            t.get_required_queries(),
+            t.get_optional_queries(),
+            t.get_attack_queries(),
+        ]
+        .iter()
+        .flat_map(|m| (0..m.row_count()).map(move |i| m.row_data(i).unwrap().to_string()))
+        .collect()
+    };
+    let species = t.get_species_query();
+    filled(&t);
+    assert!(skills(&t).iter().filter(|q| !q.is_empty()).count() == 3);
+    t.invoke_ivs_reset();
+    assert_eq!(
+        (t.get_min_hp(), t.get_min_attack(), t.get_min_defense()),
+        ("".into(), "".into(), "".into())
+    );
+    assert!(t.get_hp_ok(), "the 101 warning goes with the value");
+    assert_eq!(skills(&t).iter().filter(|q| !q.is_empty()).count(), 3);
+    assert_eq!(t.get_species_query(), species);
+    for i in 0..3 {
+        t.invoke_iv_edited(i, "50".into());
+    }
+    t.invoke_skills_reset();
+    assert!(skills(&t).iter().all(String::is_empty), "{:?}", skills(&t));
+    assert_eq!(t.get_min_hp(), "50");
+    assert_eq!(t.get_species_query(), species);
+
+    // Reset All clears everything.
+    filled(&t);
     t.invoke_reset();
     assert_eq!(t.get_species_query(), "");
+    assert!(skills(&t).iter().all(String::is_empty));
+    assert_eq!(t.get_min_hp(), "");
     assert_eq!(nav.get_next_label(), "Choose a Target Pal");
 
     // A greyed passive can still arrive another way (a preset, here the callback). Its

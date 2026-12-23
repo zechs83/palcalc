@@ -522,9 +522,27 @@ impl TargetEditor {
         }
     }
 
-    /// Reset: empty form, gender Any, lists unfiltered.
+    /// Reset All: empty form, gender Any, lists unfiltered.
     pub fn reset(&mut self) {
         *self = TargetEditor::default();
+    }
+
+    /// The Minimum IVs box's Reset: the three IV boxes empty. Everything else stays.
+    pub fn clear_ivs(&mut self) {
+        self.min_hp.clear();
+        self.min_attack.clear();
+        self.min_defense.clear();
+    }
+
+    /// The skills box's Reset: every Required, Optional, and Attack Skills slot empty,
+    /// with their messages. Everything else stays.
+    pub fn clear_skills(&mut self) {
+        let empty = TargetEditor::default();
+        self.required = empty.required;
+        self.optional = empty.optional;
+        self.attacks = empty.attacks;
+        self.passive_message.clear();
+        self.attack_message.clear();
     }
 
     /// Fills Required and Optional from a preset. Species, gender, IVs, and attacks stay.
@@ -1517,6 +1535,51 @@ pub const ATTACK_HELP: &str = "Up to 6. Every attack chosen here must be on the 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each section Reset clears only its own boxes.
+    #[test]
+    fn section_resets_clear_only_their_boxes() {
+        let full = || {
+            let mut e = TargetEditor {
+                species: Some(PalIdx(3)),
+                species_query: "Lamball".into(),
+                gender: Gender::Female,
+                passive_message: "p".into(),
+                attack_message: "a".into(),
+                ..TargetEditor::default()
+            };
+            e.required[0].query = "Lucky".into();
+            e.optional[1].query = "Swift".into();
+            e.attacks[2].query = "Ice Missile".into();
+            for i in 0..3 {
+                e.set_iv(i, "50");
+            }
+            e
+        };
+
+        let mut e = full();
+        e.clear_ivs();
+        let want = TargetEditor {
+            min_hp: String::new(),
+            min_attack: String::new(),
+            min_defense: String::new(),
+            ..full()
+        };
+        assert_eq!(e, want);
+
+        let mut e = full();
+        e.clear_skills();
+        let blank = TargetEditor::default();
+        let want = TargetEditor {
+            required: blank.required,
+            optional: blank.optional,
+            attacks: blank.attacks,
+            passive_message: String::new(),
+            attack_message: String::new(),
+            ..full()
+        };
+        assert_eq!(e, want);
+    }
 
     #[test]
     fn empty_form_asks_for_a_pal() {

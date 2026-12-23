@@ -634,6 +634,10 @@ fn connect(ui: &MainWindow, inner: &Rc<Inner>) {
     on!(target, on_iv_edited, |me, which, text| me
         .iv_edited(which, &text));
     on!(target, on_reset, |me| me.target_reset());
+    on!(target, on_ivs_reset, |me| me
+        .section_reset(TargetEditor::clear_ivs));
+    on!(target, on_skills_reset, |me| me
+        .section_reset(TargetEditor::clear_skills));
     on!(target, on_skills_tab_picked, |me, index| me
         .skills_tab_picked(index));
     on!(target, on_presets_toggled, |me| me.presets_toggled());
@@ -1595,18 +1599,32 @@ impl Inner {
         self.target_changed();
     }
 
+    /// The Minimum IVs or skills box's Reset: an edit like emptying those boxes by hand.
+    fn section_reset(self: &Rc<Self>, clear: fn(&mut TargetEditor)) {
+        if self.clear_target(clear) {
+            self.target_changed();
+        }
+    }
+
+    /// Reset All: the whole form empties, which also drops a search for it.
     fn target_reset(self: &Rc<Self>) {
-        if self.state.borrow().solve_running {
-            return;
+        if self.clear_target(TargetEditor::reset) {
+            self.clear_because_target_cleared();
+            self.target_changed();
         }
-        {
-            let mut s = self.state.borrow_mut();
-            s.target.reset();
-            s.open_picker = -1;
-            s.picker_query.clear();
+    }
+
+    /// Runs one of the Reset buttons' clears and closes the open picker. False while a
+    /// search runs (the editor is locked then), so nothing changed.
+    fn clear_target(&self, clear: fn(&mut TargetEditor)) -> bool {
+        let mut s = self.state.borrow_mut();
+        if s.solve_running {
+            return false;
         }
-        self.clear_because_target_cleared();
-        self.target_changed();
+        clear(&mut s.target);
+        s.open_picker = -1;
+        s.picker_query.clear();
+        true
     }
 
     fn skills_tab_picked(self: &Rc<Self>, index: i32) {
@@ -3855,6 +3873,7 @@ fn tree_card_item(node: &tree::TreeNode) -> TreeCardItem {
         checked: false,
         complete: false,
         pills_top: node.pills_top as f32,
+        uses: node.uses,
         pair: ModelRc::new(VecModel::from(
             node.pair
                 .iter()
