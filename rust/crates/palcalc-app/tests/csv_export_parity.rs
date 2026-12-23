@@ -12,7 +12,7 @@ mod savegame_common;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use palcalc_app::csv_export::{export, map_coord_text};
+use palcalc_app::csv_export::{NEWLINE, export, map_coord_text};
 use palcalc_app::location::Grids;
 use palcalc_app::saves::load_save;
 use palcalc_data::GameData;
@@ -94,7 +94,8 @@ fn csv_matches_the_original() {
             &Value::Array(coords.clone()),
             &format!("csv-{n}.json"),
         );
-        let got = export(&world.contents, db, &Grids::default(), "\n");
+        // The system's line ending, as the app and the original (Environment.NewLine) write.
+        let got = export(&world.contents, db, &Grids::default(), NEWLINE);
         let want_csv = want["csv"].as_str().unwrap();
         if got != want_csv {
             for (i, (g, w)) in got.lines().zip(want_csv.lines()).enumerate() {
