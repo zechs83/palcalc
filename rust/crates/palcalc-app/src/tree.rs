@@ -269,38 +269,6 @@ pub fn arrow_commands(edges: &[TreeEdge]) -> String {
     out
 }
 
-/// Stroked chevrons for one passive pill, in a 22×16 box.
-pub fn chevron_commands(count: i32, down: bool, rainbow: bool) -> String {
-    let count = count.clamp(1, 5);
-    let slot = 16.0 / f64::from(count);
-    let mut out = String::new();
-    for i in 0..count {
-        let y = f64::from(i) * slot;
-        if !out.is_empty() {
-            out.push(' ');
-        }
-        if down {
-            out.push_str(&format!(
-                "M 2 {} L 11 {} L 20 {}",
-                y + 1.0,
-                y + slot - 1.0,
-                y + 1.0
-            ));
-        } else {
-            out.push_str(&format!(
-                "M 2 {} L 11 {} L 20 {}",
-                y + slot - 1.0,
-                y + 1.0,
-                y + slot - 1.0
-            ));
-        }
-    }
-    if rainbow {
-        out.push_str(" M 17 2 L 17 8 M 14 5 L 20 5");
-    }
-    out
-}
-
 /// Zoom and scroll for the tree. Scroll is the offset of the scaled canvas.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ViewState {

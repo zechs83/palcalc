@@ -51,6 +51,7 @@ use palcalc_app::load_save::{
     list_status, load_button, pal_rows, recent_entry, relabel, save_choices, summary,
 };
 use palcalc_app::navigation::{self, NavState};
+use palcalc_app::passive_search;
 use palcalc_app::remembered::CONTAINER_KEYS;
 use palcalc_app::remembered::{
     GameBox, GameSettingsBoxes, Remembered, SolverBoxes, SurgeryChoices, is_blank, same_path,
@@ -83,8 +84,8 @@ use crate::portraits::portrait;
 use crate::{
     About, AboutLineItem, AboutPartItem, AboutTranslationItem, ContainerItem, Crash, Dashboard,
     Dialog, DropItem, Filters, LicenseItem, LoadSave, MainWindow, Nav, PalCheckItem, PalRowItem,
-    PathItem, PresetItem, ResultTableItem, SaveChoiceItem, Solve, SurgeryItem, Target,
-    TargetCardItem, TreeCardItem, TreePassiveItem, TreeRowItem,
+    PassiveSearch, PassiveSearchRow, PathItem, PresetItem, ResultTableItem, SaveChoiceItem, Solve,
+    SurgeryItem, Target, TargetCardItem, TreeCardItem, TreePassiveItem, TreeRowItem,
 };
 
 const LICENSE_PROGRAM: &str = include_str!("../Licenses/RUSTY-PALCALC.txt");
@@ -245,6 +246,10 @@ struct State {
     about_open: bool,
     licenses_open: bool,
     license_index: usize,
+    /// The Search Passive Skills panel: open, its search text, and its column sort.
+    passive_search_open: bool,
+    passive_search_query: String,
+    passive_search_sort: passive_search::Sort,
 }
 
 /// What the tree last drew, so a later push can skip the layout.
@@ -297,6 +302,9 @@ struct Inner {
     pal_models: [Rc<VecModel<PalCheckItem>>; 2],
     catalogs: Catalogs,
     picker_model: Rc<VecModel<DropItem>>,
+    /// Every standard passive for the Search Passive Skills panel, in name order.
+    passive_rows: Vec<passive_search::PassiveRow>,
+    passive_search_model: Rc<VecModel<PassiveSearchRow>>,
     /// Built once from the embedded game data. `None` if that build failed.
     solver: Option<Arc<SolverData>>,
     surgery_model: Rc<VecModel<SurgeryItem>>,
@@ -428,6 +436,9 @@ impl App {
                 about_open: false,
                 licenses_open: false,
                 license_index: 0,
+                passive_search_open: false,
+                passive_search_query: String::new(),
+                passive_search_sort: passive_search::Sort::default(),
             }),
             save_timer: Timer::default(),
             tree_model: Rc::new(VecModel::default()),
@@ -435,6 +446,8 @@ impl App {
             pal_models: [Rc::new(VecModel::default()), Rc::new(VecModel::default())],
             catalogs: Catalogs::new(db),
             picker_model: Rc::new(VecModel::default()),
+            passive_rows: passive_search::rows(db),
+            passive_search_model: Rc::new(VecModel::default()),
             solver: match SolverData::new(db) {
                 Ok(solver) => Some(Arc::new(solver)),
                 Err(error) => {
@@ -639,6 +652,13 @@ fn connect(ui: &MainWindow, inner: &Rc<Inner>) {
     on!(about, on_close_licenses, |me| me.close_licenses());
     on!(about, on_pick_license, |me, index| me.pick_license(index));
     on!(about, on_open_link, |me, url| me.open_link(&url));
+    let passives = ui.global::<PassiveSearch>();
+    on!(passives, on_open, |me| me.open_passive_search());
+    on!(passives, on_close, |me| me.close_passive_search());
+    on!(passives, on_searched, |me, text| me
+        .passive_search_typed(&text));
+    on!(passives, on_header_clicked, |me, column| me
+        .passive_search_sorted(column));
     let solve = ui.global::<Solve>();
     on!(solve, on_box_edited, |me, which, text| me
         .box_edited(which, &text));
@@ -2896,7 +2916,10 @@ impl Inner {
         nav.set_next_label(buttons.next_label.into());
         nav.set_show_reset(buttons.show_reset);
         nav.set_reset_enabled(!s.solve_running);
+        // Every editor locks while a search runs. Set here too, not only in the editors'
+        // own pushes, so starting, finishing, or canceling a search updates them all.
         ui.global::<Filters>().set_can_edit(!s.solve_running);
+        ui.global::<Target>().set_can_edit(!s.solve_running);
 
         ui.global::<Crash>().set_visible(s.crash_showing);
         drop(s);
@@ -3249,6 +3272,80 @@ impl Inner {
         }
     }
 
+    /// Opens Search Passive Skills fresh, like the original's new window: empty search,
+    /// name order.
+    fn open_passive_search(&self) {
+        let mut s = self.state.borrow_mut();
+        s.passive_search_open = true;
+        s.passive_search_query.clear();
+        s.passive_search_sort = passive_search::Sort::default();
+        drop(s);
+        self.push_passive_search();
+    }
+
+    fn close_passive_search(&self) {
+        self.state.borrow_mut().passive_search_open = false;
+        self.push_passive_search();
+    }
+
+    fn passive_search_typed(&self, text: &str) {
+        text.clone_into(&mut self.state.borrow_mut().passive_search_query);
+        self.push_passive_search();
+    }
+
+    fn passive_search_sorted(&self, column: i32) {
+        let column = match column {
+            0 => passive_search::Column::Tier,
+            1 => passive_search::Column::Name,
+            2 => passive_search::Column::Description,
+            _ => return,
+        };
+        let mut s = self.state.borrow_mut();
+        s.passive_search_sort = s.passive_search_sort.clicked(column);
+        drop(s);
+        self.push_passive_search();
+    }
+
+    fn push_passive_search(&self) {
+        let ui = self.ui();
+        let s = self.state.borrow();
+        let g = ui.global::<PassiveSearch>();
+        g.set_visible(s.passive_search_open);
+        if !s.passive_search_open {
+            return;
+        }
+        let rows = &self.passive_rows;
+        let shown = passive_search::shown(rows, &s.passive_search_query, s.passive_search_sort);
+        let items: Vec<PassiveSearchRow> = shown
+            .iter()
+            .map(|&i| {
+                let row = &rows[i];
+                PassiveSearchRow {
+                    name: row.name.as_str().into(),
+                    description: row.description.as_str().into(),
+                    rank: row.rank,
+                }
+            })
+            .collect();
+        update_model(&self.passive_search_model, items);
+        g.set_rows(ModelRc::from(self.passive_search_model.clone()));
+        g.set_query(s.passive_search_query.as_str().into());
+        g.set_sort_column(match s.passive_search_sort.column {
+            None => -1,
+            Some(passive_search::Column::Tier) => 0,
+            Some(passive_search::Column::Name) => 1,
+            Some(passive_search::Column::Description) => 2,
+        });
+        g.set_descending(s.passive_search_sort.descending);
+        g.set_count_line(
+            match shown.len() {
+                1 => "1 passive skill".to_owned(),
+                n => format!("{n} passive skills"),
+            }
+            .into(),
+        );
+    }
+
     fn push_about(&self) {
         let ui = self.ui();
         let s = self.state.borrow();
@@ -3568,12 +3665,7 @@ fn tree_card_item(node: &tree::TreeNode) -> TreeCardItem {
                         PassiveTier::Negative => 3,
                         PassiveTier::Random => 4,
                     },
-                    chevrons: tree::chevron_commands(
-                        pill.chevron_count,
-                        pill.points_down,
-                        pill.tier == PassiveTier::Rainbow,
-                    )
-                    .into(),
+                    rank: pill.rank,
                     description: pill.description.as_str().into(),
                 })
                 .collect::<Vec<_>>(),

@@ -183,7 +183,14 @@ fn dashboard_tab() {
     solve.invoke_box_edited(3, "1".into());
     assert_eq!(solve.get_wild(), "2");
     assert!(solve.get_can_run(), "{}", solve.get_readiness());
+    // The Target editor locked mid-run (a skills tab clicked during a search used to leave
+    // it so) unlocks when the search ends.
+    target.set_can_edit(false);
     solve.invoke_run();
+    assert!(
+        target.get_can_edit(),
+        "the Target editor unlocks when the search ends"
+    );
     let outcome = solve.get_outcome().to_string();
     assert!(
         outcome.starts_with("Found "),

@@ -2,7 +2,7 @@
   <!--
     Writes what the C# engine reads (game data, unpacked saves as hashes, the save reader's
     events, the players, world details, and Pals read from saves, the C# solver's best path,
-    and the Target tab's skill warnings) as plain JSON, so the Rust crates in rust/ can be checked against it
+    the Target tab's skill warnings, and FuzzySharp's search scores) as plain JSON, so the Rust crates in rust/ can be checked against it
     (rust/crates/*/tests/*parity*.rs run it). Not shipped.
   -->
   <PropertyGroup>
@@ -32,5 +32,11 @@
     <ProjectReference Include="..\..\..\PalCalc.Model\PalCalc.Model.csproj" />
     <ProjectReference Include="..\..\..\PalCalc.SaveReader\PalCalc.SaveReader.csproj" />
     <ProjectReference Include="..\..\..\PalCalc.Solver\PalCalc.Solver.csproj" />
+  </ItemGroup>
+
+  <!-- The fuzzy matching library the original app's search boxes use (same version as
+       PalCalc.UI), for fuzzy-scores and passive-search. -->
+  <ItemGroup>
+    <PackageReference Include="FuzzySharp" Version="2.0.2" />
   </ItemGroup>
 </Project>

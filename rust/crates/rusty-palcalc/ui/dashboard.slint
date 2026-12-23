@@ -4,7 +4,7 @@
 // shared Target editor, Source Pals, and the results table. Every box binds the same
 // globals the stepped tabs use.
 import { Button, LineEdit, ListView, ScrollView, ProgressIndicator, Palette } from "std-widgets.slint";
-import { Theme, MutedText, InvalidText, Card, ErrorBox, ColorButton, ExpanderHeader, Check } from "widgets.slint";
+import { Theme, MutedText, InvalidText, Card, ErrorBox, ColorButton, ExpanderHeader, Check, RankIcon } from "widgets.slint";
 import { LoadSave, GameSettingsForm } from "load_save.slint";
 import { Filters, SourcePalsPanel, PalChecklist } from "filters.slint";
 import { Target, TargetEditorForm } from "target.slint";
@@ -29,12 +29,12 @@ export struct ResultTableItem {
     locations: string,
 }
 
-// One passive pill on a tree card. Chevron commands are drawn in a 22×16 box.
+// One passive pill on a tree card. `rank` picks the rank icon.
 export struct TreePassiveItem {
     name: string,
     role: int,
     tier: int,
-    chevrons: string,
+    rank: int,
     description: string,
 }
 
@@ -325,18 +325,12 @@ component TreeCardView inherits Rectangle {
                         vertical-alignment: center;
                         horizontal-stretch: 1;
                     }
-                    Path {
-                        width: 22px * root.zoom;
-                        height: 16px * root.zoom;
-                        viewbox-width: 22;
-                        viewbox-height: 16;
-                        commands: pill.chevrons;
-                        stroke: pill.tier == 2 ? #68FFD8
-                            : pill.tier == 1 ? #FFD83F
-                            : pill.tier == 3 ? #F73F3F
-                            : pill.tier == 4 ? #9EA3B0
-                            : #E6E7DF;
-                        stroke-width: 1.4px * root.zoom;
+                    RankIcon {
+                        width: 14px * root.zoom;
+                        height: 14px * root.zoom;
+                        y: (parent.height - self.height) / 2;
+                        rank: pill.rank;
+                        random: pill.tier == 4;
                     }
                 }
             }
