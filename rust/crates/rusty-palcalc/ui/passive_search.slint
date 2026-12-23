@@ -1,0 +1,174 @@
+// The Search Passive Skills panel: every standard passive with its tier, name, and
+// description, filtered by the search box and sorted by a clicked column. It opens from
+// the 🔍 button in the Target editor and closes with Close, ×, or Escape. Rust fills
+// PassiveSearch (src/app.rs) from palcalc-app's passive_search module. Read only.
+import { Button, LineEdit, ScrollView, Palette } from "std-widgets.slint";
+import { Theme, MutedText, Card, RankIcon } from "widgets.slint";
+
+export struct PassiveSearchRow {
+    name: string,
+    description: string,
+    // Picks the rank icon.
+    rank: int,
+}
+
+export global PassiveSearch {
+    in property <bool> visible;
+    in property <string> query;
+    in property <[PassiveSearchRow]> rows;
+    // The sorted column: -1 none (name order), 0 Tier, 1 Name, 2 Description.
+    in property <int> sort-column: -1;
+    in property <bool> descending;
+    in property <string> count-line;
+    callback open();
+    callback close();
+    callback searched(text: string);
+    callback header-clicked(column: int);
+}
+
+// A column header: click to sort by it, again to reverse. The arrow shows the sort.
+component Header inherits Rectangle {
+    in property <string> text;
+    in property <int> column;
+    horizontal-stretch: 0;
+    height: 28px;
+    HorizontalLayout {
+        spacing: 4px;
+        Text {
+            text: root.text;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        Text {
+            text: PassiveSearch.sort-column != root.column ? "" : PassiveSearch.descending ? "▼" : "▲";
+            color: Theme.muted;
+            vertical-alignment: center;
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { PassiveSearch.header-clicked(root.column); }
+    }
+    accessible-role: button;
+    accessible-label: "Sort by " + root.text;
+    accessible-action-default => { PassiveSearch.header-clicked(root.column); }
+}
+
+export component PassiveSearchOverlay inherits Rectangle {
+    background: #000a;
+    TouchArea { }
+    Card {
+        width: min(860px, parent.width - 40px);
+        height: min(640px, parent.height - 40px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        VerticalLayout {
+            padding: 16px;
+            spacing: 8px;
+            HorizontalLayout {
+                Text {
+                    text: "Search Passive Skills";
+                    font-size: 18px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Button {
+                    text: "×";
+                    accessible-label: "Close";
+                    clicked => { PassiveSearch.close(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: "Search";
+                    vertical-alignment: center;
+                }
+                search := LineEdit {
+                    text: PassiveSearch.query;
+                    placeholder-text: "Name or description";
+                    accessible-label: "Search passive skills";
+                    // The panel is made each time it opens, so this focuses the new box.
+                    init => { self.focus(); }
+                    edited(value) => { PassiveSearch.searched(value); }
+                    key-pressed(event) => {
+                        if event.text == Key.Escape {
+                            PassiveSearch.close();
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+            }
+            MutedText { text: PassiveSearch.count-line; }
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                spacing: 12px;
+                Header { text: "Tier"; column: 0; width: 56px; }
+                Header { text: "Name"; column: 1; width: 200px; }
+                Header { text: "Description"; column: 2; horizontal-stretch: 1; }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                border-width: 1px;
+                border-color: Theme.card-border;
+                border-radius: 6px;
+                clip: true;
+                ScrollView {
+                    VerticalLayout {
+                        alignment: start;
+                        // Scroll by the real height of the rows.
+                        min-height: self.preferred-height;
+                        for row[i] in PassiveSearch.rows: Rectangle {
+                            background: Math.mod(i, 2) == 1 ? Palette.alternate-background : transparent;
+                            HorizontalLayout {
+                                padding: 8px;
+                                spacing: 12px;
+                                // The rank icon in a small dark circle, as in the original.
+                                Rectangle {
+                                    width: 56px;
+                                    Rectangle {
+                                        x: 0;
+                                        width: 19px;
+                                        height: 19px;
+                                        border-radius: 9.5px;
+                                        background: #111217;
+                                        RankIcon {
+                                            width: 15px;
+                                            height: 15px;
+                                            rank: row.rank;
+                                        }
+                                    }
+                                }
+                                Text {
+                                    width: 200px;
+                                    text: row.name;
+                                    wrap: word-wrap;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: row.description;
+                                    wrap: word-wrap;
+                                    color: Theme.muted;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: end;
+                Button {
+                    text: "Close";
+                    primary: true;
+                    min-width: 96px;
+                    clicked => { PassiveSearch.close(); }
+                }
+            }
+        }
+    }
+}

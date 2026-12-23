@@ -8,9 +8,11 @@ import { Filters, FiltersPage } from "filters.slint";
 import { Target, TargetPage, Dialog } from "target.slint";
 import { Solve, SolvePage, SurgeryItem, PathItem } from "solve.slint";
 import { Dashboard, DashboardPage, TargetCardItem, ResultTableItem, TreeCardItem, TreePassiveItem } from "dashboard.slint";
+import { PassiveSearch, PassiveSearchOverlay, PassiveSearchRow } from "passive_search.slint";
 import { About, AboutOverlay, LicensesOverlay, AboutLineItem, AboutPartItem, AboutTranslationItem, LicenseItem } from "about.slint";
 
-export { LoadSave, Help, Filters, Target, Dialog, Solve, Dashboard, About }
+export { LoadSave, Help, Filters, Target, Dialog, Solve, Dashboard, About, PassiveSearch }
+export { PassiveSearchRow }
 export { AboutLineItem, AboutPartItem, AboutTranslationItem, LicenseItem }
 export { SurgeryItem, PathItem, TargetCardItem, ResultTableItem, TreeCardItem, TreePassiveItem }
 export { SaveChoiceItem, DropItem } from "widgets.slint";
@@ -188,6 +190,7 @@ export component MainWindow inherits Window {
 
     if About.visible && !About.licenses-visible: AboutOverlay { }
     if About.licenses-visible: LicensesOverlay { }
+    if PassiveSearch.visible: PassiveSearchOverlay { }
 
     if Dialog.visible: Rectangle {
         background: #000a;

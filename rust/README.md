@@ -17,7 +17,7 @@ The program version is 0.1.0-beta.2. What it does for players is in the [main RE
 | `crates/palcalc-solver/` | The breeding solver. |
 | `crates/palcalc-app/` | App logic without screens: path text, settings files, saved breeding paths, save finding, Filters, Target, Solve, dashboard, tree layout, About, the log, and the self-check. |
 | `crates/rusty-palcalc/` | The program. Slint screens filled from `palcalc-app`. **GPL-3.0-or-later**. |
-| `parity/PalCalc.ParityDump/` | A C# program that writes what the C# engine reads, the C# solver's best path, and the Target tab's skill warnings (copied from the original app) as JSON. The Rust tests compare against it. |
+| `parity/PalCalc.ParityDump/` | A C# program that writes what the C# engine reads, the C# solver's best path, the Target tab's skill warnings and the passive search (copied from the original app), and FuzzySharp's match scores as JSON. The Rust tests compare against it. |
 
 CI: `.github/workflows/rust.yml` runs format, lint, and tests on Linux and Windows, and builds Rusty PalCalc for both systems. `.github/workflows/build-libooz.yml` rebuilds the Linux `libooz.so` that the C# save reader uses in those tests.
 

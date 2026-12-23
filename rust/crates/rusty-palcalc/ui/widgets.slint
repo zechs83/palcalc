@@ -243,7 +243,7 @@ export component SaveDropDown inherits Rectangle {
 }
 
 // One row of a searchable dropdown. `index` is its place in the whole catalog. A row with
-// a warning can't be picked: it's greyed out, and the ⚠ tooltip says why.
+// a warning can't be picked: it's greyed out with a ⚠, and hovering the row says why.
 export struct DropItem {
     index: int,
     label: string,
@@ -484,7 +484,6 @@ export component SearchDropDown inherits Rectangle {
                                     text: "⚠";
                                     color: #e0a100;
                                     vertical-alignment: center;
-                                    Tooltip { text: @markdown("\{item.warning-text}"); }
                                 }
                                 Text {
                                     text: item.label;
@@ -500,8 +499,11 @@ export component SearchDropDown inherits Rectangle {
                                     vertical-alignment: center;
                                 }
                             }
+                            // The reasons go on the row's touch area: it sits on top and
+                            // takes the pointer, so a tooltip under it would never show.
                             row := TouchArea {
                                 mouse-cursor: item.warning ? MouseCursor.default : MouseCursor.pointer;
+                                if item.warning: Tooltip { text: @markdown("\{item.warning-text}"); }
                                 clicked => {
                                     if !item.warning {
                                         root.choose(item.index);
@@ -617,4 +619,28 @@ export component Check inherits Rectangle {
         border-color: Palette.foreground.transparentize(0.4);
     }
     if root.help != "": Tooltip { text: @markdown("\{root.help}"); }
+}
+
+// A passive skill's rank icon: the original's game icons (white masks) tinted by rank, as
+// the original does. Ranks 0 and 1 share the one-chevron icon; `random` greys it for the
+// tree's "(Random)" pill.
+export component RankIcon inherits Image {
+    in property <int> rank;
+    in property <bool> random;
+    source: root.rank <= -3 ? @image-url("../../../../PalCalc.UI/Resources/TraitRank/Passive_Negative_3_icon.png")
+        : root.rank == -2 ? @image-url("../../../../PalCalc.UI/Resources/TraitRank/Passive_Negative_2_icon.png")
+        : root.rank == -1 ? @image-url("../../../../PalCalc.UI/Resources/TraitRank/Passive_Negative_1_icon.png")
+        : root.rank == 2 ? @image-url("../../../../PalCalc.UI/Resources/TraitRank/Passive_Positive_2_icon.png")
+        : root.rank == 3 ? @image-url("../../../../PalCalc.UI/Resources/TraitRank/Passive_Positive_3_icon.png")
+        : root.rank == 4 ? @image-url("../../../../PalCalc.UI/Resources/TraitRank/Passive_Positive_4_icon.png")
+        : root.rank >= 5 ? @image-url("../../../../PalCalc.UI/Resources/TraitRank/Passive_Positive_5_icon.png")
+        : @image-url("../../../../PalCalc.UI/Resources/TraitRank/Passive_Positive_1_icon.png");
+    colorize: root.random ? #9EA3B0
+        : root.rank < 0 ? #F73F3F
+        : root.rank == 4 ? #68FFD8
+        : root.rank >= 5 ? #0EFC9D
+        : root.rank > 1 ? #FFDD00
+        : #E6E7DF;
+    image-fit: contain;
+    accessible-role: none;
 }
