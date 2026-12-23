@@ -6,9 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use palcalc_data::{AttackIdx, AttackRef, Gender, PalIdx, PassiveIdx, PassiveRef};
 use palcalc_savegame::PalInstance;
-use palcalc_solver::native::{
-    BredStep, IvRange, Loadout, OwnedStep, Solution, Step, StepKind, SurgeryOp,
-};
+use palcalc_solver::native::{BredStep, IvRange, Loadout, Solution, Step, StepKind, SurgeryOp};
 use palcalc_solver::ticks::{TICKS_PER_MINUTE, Ticks};
 
 use crate::location::format_tree_location;
@@ -68,6 +66,16 @@ pub struct TreePassive {
     pub description: String,
 }
 
+/// One Pal of a combined owned pair: its gender, owner, and place.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TreePairSide {
+    pub gender_label: String,
+    pub gender_symbol: String,
+    /// "Owned by …", or empty.
+    pub owner_text: String,
+    pub location_text: String,
+}
+
 /// A positioned card. X grows to the right: leaves have the small X values and
 /// the target Pal is the rightmost card.
 #[derive(Debug, Clone, PartialEq)]
@@ -104,6 +112,9 @@ pub struct TreeNode {
     pub checkable: bool,
     /// Unzoomed Y of the first passive pill, from the top of the card.
     pub pills_top: f64,
+    /// A combined owned card's male and female Pals, shown side by side under the
+    /// header (as the original shows them). Empty on every other card.
+    pub pair: Vec<TreePairSide>,
 }
 
 impl TreeNode {
@@ -464,6 +475,21 @@ impl ViewState {
     }
 }
 
+/// Characters per line in one column of a combined card's pair block.
+const PAIR_COLUMN_CHARS: usize = 22;
+
+/// The height a combined card's pair block adds (its taller column, then a gap), or 0.
+pub fn pair_block_height(pair: &[TreePairSide]) -> f64 {
+    let lines = pair
+        .iter()
+        .map(|side| {
+            let owner = usize::from(!side.owner_text.is_empty());
+            1 + owner + wrapped_lines(&side.location_text, PAIR_COLUMN_CHARS)
+        })
+        .max();
+    lines.map_or(0.0, |n| n as f64 * 16.0 + 6.0)
+}
+
 /// Card height from the text the card actually shows (C# `BreedingTreeMetrics.CardHeight`).
 pub fn card_height(
     owner_text: &str,
@@ -551,12 +577,10 @@ fn host(
     )
 }
 
-/// A card in the diagram. Composite children are not always their own solver step.
+/// A card in the diagram: one solver step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Key {
     Step(usize),
-    CompositeMale(usize),
-    CompositeFemale(usize),
 }
 
 struct Draft {
@@ -617,33 +641,12 @@ fn walk(
 }
 
 fn inputs_of(key: Key, input: &TreeInput<'_>) -> Vec<Key> {
-    match key {
-        Key::CompositeMale(_) | Key::CompositeFemale(_) => Vec::new(),
-        Key::Step(i) => match &input.solution.steps[i].kind {
-            StepKind::Bred(bred) => vec![Key::Step(bred.parent1), Key::Step(bred.parent2)],
-            StepKind::Surgery { input: parent, .. } => vec![Key::Step(*parent)],
-            // The composite is the pair. Show both owned Pals to its left.
-            StepKind::CompositeOwned { male, female } => vec![
-                owned_key(input, i, male, true),
-                owned_key(input, i, female, false),
-            ],
-            _ => Vec::new(),
-        },
-    }
-}
-
-fn owned_key(input: &TreeInput<'_>, composite: usize, owned: &OwnedStep, male: bool) -> Key {
-    if let Some(i) = input
-        .solution
-        .steps
-        .iter()
-        .position(|step| matches!(&step.kind, StepKind::Owned(o) if o.source == owned.source))
-    {
-        Key::Step(i)
-    } else if male {
-        Key::CompositeMale(composite)
-    } else {
-        Key::CompositeFemale(composite)
+    let Key::Step(i) = key;
+    match &input.solution.steps[i].kind {
+        StepKind::Bred(bred) => vec![Key::Step(bred.parent1), Key::Step(bred.parent2)],
+        StepKind::Surgery { input: parent, .. } => vec![Key::Step(*parent)],
+        // A combined owned pair is one card with both Pals inside it, as in the original.
+        _ => Vec::new(),
     }
 }
 
@@ -1017,7 +1020,7 @@ fn equipped_attacks(
             .collect(),
     );
     for key in drafts.keys() {
-        let Key::Step(i) = key else { continue };
+        let Key::Step(i) = key;
         let StepKind::Bred(bred) = &input.solution.steps[*i].kind else {
             continue;
         };
@@ -1062,14 +1065,13 @@ fn attacks_line(names: &[String], is_target: bool) -> String {
 
 fn describe(key: Key, input: &TreeInput<'_>, is_target: bool, attacks: &[String]) -> Described {
     let attacks_text = attacks_line(attacks, is_target);
-    let (step, owned, composite_side) = resolve(key, input);
-    let pal = pal_of(key, input, step, owned);
+    let (step, owned) = resolve(key, input);
+    let pal = pal_of(input, step, owned);
     let species = name_of(input.ctx, pal);
     let internal_name = clean(&input.ctx.db.pal(pal).internal_name);
-    let passives = passives_of(key, input, step, owned);
-    let reverser = gender_reverser(key, input, step, owned);
-    let (source, label, location, detail, gold) =
-        kind_of(key, input, step, owned, composite_side, reverser);
+    let passives = passives_of(input, step);
+    let reverser = gender_reverser(input, step, owned);
+    let (source, label, location, detail, gold) = kind_of(input, step, owned, reverser);
     let nickname = nickname_of(owned);
     let owner = owner_of(owned, input);
     let (iv_hp, iv_attack, iv_defense) = iv_parts(step, owned);
@@ -1082,8 +1084,11 @@ fn describe(key: Key, input: &TreeInput<'_>, is_target: bool, attacks: &[String]
         true,
         &attacks_text,
     );
-    let gender = gender_of(key, input, step, owned);
-    let pill_y = pills_top(&owner, &location, &detail);
+    let gender = gender_of(input, step, owned);
+    let pair = pair_of(step, input);
+    let pair_height = pair_block_height(&pair);
+    let height = height + pair_height;
+    let pill_y = pills_top(&owner, &location, &detail) + pair_height;
     let node = TreeNode {
         id: 0,
         x: 0.0,
@@ -1125,6 +1130,7 @@ fn describe(key: Key, input: &TreeInput<'_>, is_target: bool, attacks: &[String]
             TreeSource::Wild | TreeSource::Bred | TreeSource::Surgery
         ),
         pills_top: pill_y,
+        pair,
     };
     Described { node, height }
 }
@@ -1145,79 +1151,52 @@ fn passive_description(passive: &palcalc_data::PassiveSkill) -> String {
         .to_string()
 }
 
-fn resolve<'a>(
-    key: Key,
-    input: &'a TreeInput<'_>,
-) -> (Option<&'a Step>, Option<&'a PalInstance>, Option<bool>) {
-    match key {
-        Key::Step(i) => {
-            let step = &input.solution.steps[i];
-            let owned = match &step.kind {
-                StepKind::Owned(o) => input.ctx.pals.get(o.source),
-                _ => None,
-            };
-            (Some(step), owned, None)
-        }
-        Key::CompositeMale(i) => {
-            let step = &input.solution.steps[i];
-            let owned = match &step.kind {
-                StepKind::CompositeOwned { male, .. } => input.ctx.pals.get(male.source),
-                _ => None,
-            };
-            (Some(step), owned, Some(true))
-        }
-        Key::CompositeFemale(i) => {
-            let step = &input.solution.steps[i];
-            let owned = match &step.kind {
-                StepKind::CompositeOwned { female, .. } => input.ctx.pals.get(female.source),
-                _ => None,
-            };
-            (Some(step), owned, Some(false))
-        }
-    }
+fn resolve<'a>(key: Key, input: &'a TreeInput<'_>) -> (Option<&'a Step>, Option<&'a PalInstance>) {
+    let Key::Step(i) = key;
+    let step = &input.solution.steps[i];
+    let owned = match &step.kind {
+        StepKind::Owned(o) => input.ctx.pals.get(o.source),
+        _ => None,
+    };
+    (Some(step), owned)
 }
 
-fn pal_of(
-    key: Key,
-    input: &TreeInput<'_>,
-    step: Option<&Step>,
-    owned: Option<&PalInstance>,
-) -> PalIdx {
-    if matches!(key, Key::CompositeMale(_) | Key::CompositeFemale(_)) {
-        // The nested owned Pal is the card; the composite step is only the pair.
-        return owned.map(|p| p.pal).unwrap_or_else(|| step.unwrap().pal);
-    }
+/// The male and female Pals of a combined owned card, or nothing for other cards.
+fn pair_of(step: Option<&Step>, input: &TreeInput<'_>) -> Vec<TreePairSide> {
+    let Some(StepKind::CompositeOwned { male, female }) = step.map(|s| &s.kind) else {
+        return Vec::new();
+    };
+    [
+        (male, Gender::Male, "Male"),
+        (female, Gender::Female, "Female"),
+    ]
+    .into_iter()
+    .map(|(side, gender, label)| {
+        let pal = input.ctx.pals.get(side.source);
+        TreePairSide {
+            gender_label: label.into(),
+            gender_symbol: gender_symbol(gender),
+            owner_text: owner_of(pal, input),
+            location_text: pal
+                .map(|p| format_tree_location(&p.location, input.ctx.grids))
+                .unwrap_or_else(|| "missing.".into()),
+        }
+    })
+    .collect()
+}
+
+fn pal_of(input: &TreeInput<'_>, step: Option<&Step>, owned: Option<&PalInstance>) -> PalIdx {
     step.map(|s| s.pal)
         .or_else(|| owned.map(|p| p.pal))
         .unwrap_or(input.solution.steps[input.root].pal)
 }
 
 fn kind_of(
-    _key: Key,
     input: &TreeInput<'_>,
     step: Option<&Step>,
     owned: Option<&PalInstance>,
-    composite_side: Option<bool>,
     reverser: bool,
 ) -> (TreeSource, String, String, String, i32) {
-    if composite_side.is_some() {
-        return (
-            TreeSource::Owned,
-            "Owned".into(),
-            owned
-                .map(|p| format_tree_location(&p.location, input.ctx.grids))
-                .unwrap_or_default(),
-            if reverser {
-                format!(
-                    "Save gender: {}.",
-                    gender_word_tree(owned.map(|p| p.gender).unwrap_or(Gender::None))
-                )
-            } else {
-                String::new()
-            },
-            0,
-        );
-    }
     let Some(step) = step else {
         return (
             TreeSource::Other,
@@ -1265,10 +1244,11 @@ fn kind_of(
             surgery_detail(input.ctx, step.gold, operations),
             step.gold,
         ),
-        StepKind::CompositeOwned { male, female } => (
+        // Where each Pal is goes in the card's pair block ([`pair_of`]).
+        StepKind::CompositeOwned { .. } => (
             TreeSource::Composite,
             "Owned".into(),
-            composite_location(input, male, female),
+            String::new(),
             "Use whichever owned pal has the gender this child needs.".into(),
             0,
         ),
@@ -1316,34 +1296,8 @@ fn surgery_detail(ctx: &Context<'_>, gold: i32, operations: &[SurgeryOp]) -> Str
     format!("Surgery • {gold_text}: {}", changes.join("; "))
 }
 
-fn composite_location(input: &TreeInput<'_>, male: &OwnedStep, female: &OwnedStep) -> String {
-    let male_text = match input.ctx.pals.get(male.source) {
-        Some(pal) => format!(
-            "Male: {}",
-            format_tree_location(&pal.location, input.ctx.grids)
-        ),
-        None => "Male: missing.".into(),
-    };
-    let female_text = match input.ctx.pals.get(female.source) {
-        Some(pal) => format!(
-            "Female: {}",
-            format_tree_location(&pal.location, input.ctx.grids)
-        ),
-        None => "Female: missing.".into(),
-    };
-    format!("{male_text}\n{female_text}")
-}
-
-fn passives_of(
-    key: Key,
-    input: &TreeInput<'_>,
-    step: Option<&Step>,
-    owned: Option<&PalInstance>,
-) -> Vec<TreePassive> {
-    let skills: Vec<PassiveRef> = if matches!(key, Key::CompositeMale(_) | Key::CompositeFemale(_))
-    {
-        owned.map(|p| p.passives.clone()).unwrap_or_default()
-    } else if let Some(step) = step {
+fn passives_of(input: &TreeInput<'_>, step: Option<&Step>) -> Vec<TreePassive> {
+    let skills: Vec<PassiveRef> = if let Some(step) = step {
         match &step.kind {
             StepKind::Owned(_) | StepKind::CompositeOwned { .. } => {
                 if !step.actual_passives.is_empty() {
@@ -1512,29 +1466,17 @@ fn owner_of(owned: Option<&PalInstance>, input: &TreeInput<'_>) -> String {
         .unwrap_or_default()
 }
 
-fn gender_of(
-    key: Key,
-    input: &TreeInput<'_>,
-    step: Option<&Step>,
-    owned: Option<&PalInstance>,
-) -> Gender {
-    if matches!(key, Key::CompositeMale(_) | Key::CompositeFemale(_)) {
-        return owned.map(|p| p.gender).unwrap_or(Gender::None);
-    }
+fn gender_of(input: &TreeInput<'_>, step: Option<&Step>, owned: Option<&PalInstance>) -> Gender {
     step.map(|s| s.gender)
         .or_else(|| owned.map(|p| p.gender))
         .unwrap_or(input.solution.steps[input.root].gender)
 }
 
 fn gender_reverser(
-    key: Key,
     input: &TreeInput<'_>,
     step: Option<&Step>,
     owned: Option<&PalInstance>,
 ) -> bool {
-    if matches!(key, Key::CompositeMale(_) | Key::CompositeFemale(_)) {
-        return false;
-    }
     let Some(step) = step else {
         return false;
     };
@@ -1676,6 +1618,7 @@ fn format_timespan(ticks: i64) -> String {
 
 fn empty_node() -> TreeNode {
     TreeNode {
+        pair: Vec::new(),
         id: 0,
         x: 0.0,
         y: 0.0,

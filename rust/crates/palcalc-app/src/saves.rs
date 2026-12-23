@@ -511,10 +511,27 @@ pub fn load_save(
 ) -> Result<palcalc_savegame::LoadedWorld, String> {
     let folder = resolve_world_folder(Some(input), home)?;
     let path = Path::new(&folder);
+    log::debug!("Loading the save at {folder}");
+    let started = std::time::Instant::now();
     if !palcalc_savegame::level_is_valid(path) {
+        log::debug!("Level.sav in {folder} isn't a readable save");
         return Err("PalCalc found that folder, but couldn't read Level.sav. The file may be empty, damaged, or not a Palworld save.".into());
     }
-    palcalc_savegame::load_world(path, db).map_err(|e| {
+    let loaded = palcalc_savegame::load_world(path, db);
+    if let Ok(world) = &loaded {
+        let c = &world.contents;
+        log::debug!(
+            "Loaded \"{}\" in {} ms: {} Pals, {} players, {} guilds, {} bases, {} containers",
+            world.world_name,
+            started.elapsed().as_millis(),
+            c.pals.len(),
+            c.players.len(),
+            c.guilds.len(),
+            c.bases.len(),
+            c.containers.len()
+        );
+    }
+    loaded.map_err(|e| {
         log::error!("Failed to load save at {folder}: {e}");
         let detail = e.to_string();
         let detail = if is_blank(&detail) {

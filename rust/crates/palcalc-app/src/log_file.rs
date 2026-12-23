@@ -4,11 +4,39 @@
 //! left for a new one, `log_001.txt`, then `log_002.txt`, and so on; only the newest two
 //! are kept. Started again, it carries on in the newest file. If the folder can't be
 //! written, messages are dropped and the app carries on.
+//!
+//! Help > Debug Logging ([`set_debug_logging`], off at every start as in the original)
+//! adds Debug lines too, from Rusty PalCalc's own code only: the window libraries' debug
+//! output would bury them.
 
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Help > Debug Logging. Not saved: every start is off.
+static DEBUG_LOGGING: AtomicBool = AtomicBool::new(false);
+
+/// Turns Debug lines in the log on or off (C# `IsDebugLoggingEnabled`).
+pub fn set_debug_logging(on: bool) {
+    DEBUG_LOGGING.store(on, Ordering::Relaxed);
+    log::set_max_level(if on {
+        log::LevelFilter::Debug
+    } else {
+        log::LevelFilter::Info
+    });
+}
+
+/// Whether Debug lines are being written.
+pub fn debug_logging() -> bool {
+    DEBUG_LOGGING.load(Ordering::Relaxed)
+}
+
+/// Whether a message's source is Rusty PalCalc's own code (its crates' module paths).
+fn is_ours(target: &str) -> bool {
+    target.starts_with("palcalc") || target.starts_with("rusty_palcalc")
+}
 
 /// The first log file's name.
 pub const LOG_FILE_NAME: &str = "log.txt";
@@ -217,6 +245,9 @@ pub struct AppLogger {
 impl log::Log for AppLogger {
     fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
         metadata.level() <= log::Level::Info
+            || (metadata.level() == log::Level::Debug
+                && debug_logging()
+                && is_ours(metadata.target()))
     }
 
     fn log(&self, record: &log::Record<'_>) {
@@ -248,11 +279,58 @@ pub fn start_logging(data_folder: &Path) {
         file: Mutex::new(LogFile::start(data_folder)),
     };
     if log::set_logger(Box::leak(Box::new(logger))).is_ok() {
-        log::set_max_level(log::LevelFilter::Info);
+        set_debug_logging(false);
     }
 }
 
 /// Where the log is, for messages that point to it.
 pub fn log_path(data_folder: &Path) -> PathBuf {
     data_folder.join(LOG_FILE_NAME)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use log::Log;
+
+    /// Debug lines are written only with Debug Logging on, and only from our own code.
+    #[test]
+    fn debug_logging_adds_only_our_debug_lines() {
+        let dir = std::env::temp_dir().join(format!("palcalc-debug-log-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let logger = AppLogger {
+            file: Mutex::new(LogFile::start(&dir)),
+        };
+        let line = |target: &str, level: log::Level, text: &str| {
+            logger.log(
+                &log::Record::builder()
+                    .target(target)
+                    .level(level)
+                    .args(format_args!("{text}"))
+                    .build(),
+            );
+        };
+
+        set_debug_logging(false);
+        line("palcalc_app::saves", log::Level::Debug, "hidden while off");
+        line("palcalc_app::saves", log::Level::Info, "always shown");
+        set_debug_logging(true);
+        line("palcalc_app::saves", log::Level::Debug, "shown while on");
+        line("winit::window", log::Level::Debug, "not ours");
+        set_debug_logging(false);
+
+        let text = std::fs::read_to_string(dir.join(LOG_FILE_NAME)).unwrap();
+        assert!(!text.contains("hidden while off"), "{text}");
+        assert!(
+            text.contains("INF palcalc_app::saves] always shown"),
+            "{text}"
+        );
+        assert!(
+            text.contains("DBG palcalc_app::saves] shown while on"),
+            "{text}"
+        );
+        assert!(!text.contains("not ours"), "{text}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

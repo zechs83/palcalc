@@ -48,6 +48,8 @@ flate2 = "1"
 palcalc-gvas = { path = "../palcalc-gvas" }
 palcalc-save = { path = "../palcalc-save" }
 serde_json = "1"
+# Reads back Export Crash Log's ZIP in tests/load_save_screen.rs.
+zip = { version = "9", default-features = false }
 
 # Fonts are found through fontconfig, loaded at runtime.
 [target.'cfg(target_os = "linux")'.dependencies]

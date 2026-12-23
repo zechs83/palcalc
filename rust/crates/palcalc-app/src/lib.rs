@@ -11,12 +11,14 @@
 //!   .NET's path rules in [`dotnet_path`]), the Filters rules and owner names
 //!   ([`sources`]), and the search settings the boxes give ([`search`])
 //!   (`tests/saves_parity.rs`, `tests/sources_parity.rs`);
-//! - the log file ([`log_file`], `tests/log_parity.rs`) and `--self-check` ([`self_check`],
+//! - the log file ([`log_file`], `tests/log_parity.rs`), Export Crash Log ([`crash_log`]),
+//!   and `--self-check` ([`self_check`],
 //!   `tests/self_check_parity.rs`);
 //! - what the Load save screen shows ([`load_save`], `tests/load_save_parity.rs`) and the
 //!   tab bar's Next button ([`navigation`]);
 //! - what the Filters screen shows and how its boxes behave ([`filters`],
 //!   `tests/filters_parity.rs`);
+//! - the Passive Skill Presets a new copy starts with ([`builtin_presets`]);
 //! - what the Target screen shows and how its pickers and presets behave ([`target`],
 //!   `tests/target_parity.rs`), and the Search Passive Skills panel ([`passive_search`],
 //!   with FuzzySharp's scores in [`fuzzy`]; `tests/passive_search_parity.rs`);
@@ -30,6 +32,8 @@
 //! - Export Save CSV ([`csv_export`], `tests/csv_export_parity.rs`).
 
 pub mod about;
+pub mod builtin_presets;
+pub mod crash_log;
 pub mod csv_export;
 pub mod dashboard;
 pub mod dotnet_path;

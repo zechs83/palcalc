@@ -19,6 +19,11 @@ What changed in each version of Rusty PalCalc, newest first.
 - Fixed the Target editor staying locked after a search finished or was canceled, if a skills tab was clicked while it ran.
 - The Pal, passive, and attack pickers on the Target editor now also find near matches, so a small typo like "lmaball" still finds Lamball. Typing a Paldeck number lists every Pal whose number contains it.
 - New Export Save CSV button on the Load save tab and in the dashboard's Save pane. It writes every Pal in your save to a spreadsheet file: species, gender, level, owner, location, map coordinates of its base, IVs, passives, and attacks.
+- On the breeding tree, an owned male and female pair that can be used as either gender is now one card listing both Pals side by side, with a purple glowing border, instead of three cards.
+- A new copy now comes with eleven passive presets, each a full set of four passives: Combat Pal, Tank, Worker Pal, Low-Upkeep Worker, Night Shift Worker, Mount, Flying Mount, Water Mount, Rancher, Party Buddy, and Gathering Buddy. They can be renamed, changed, or deleted like your own. If you already have saved presets, nothing changes.
+- The **About** button is now a **Help** menu with Debug Logging, Export Crash Log, Check for Updates (not working yet), and About.
+- **Debug Logging** adds more detail to the log until the app closes. Turn it on, then repeat a problem before reporting it.
+- **Export Crash Log** saves a ZIP to attach to a bug report: your settings, Target Pals, presets, saved paths, log files, and the last two saves you loaded. It includes your save files, so share it only with people you trust. It's also on the "Something went wrong" box.
 
 ## 0.1.0-beta.2 - Dec 23, 2026
 
