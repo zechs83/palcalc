@@ -1,6 +1,7 @@
 //! Checks what the Target screen shows ([`palcalc_app::target`]). Each case may load a
 //! world and restore presets, then types in the pickers, picks rows, sets IVs, resets,
-//! applies and edits presets, and clicks a Filters guild. After every step the form,
+//! applies and edits presets, clicks a Filters guild, and changes Max Wild Pals, Max
+//! Breeding Steps, and Max gold. After every step the form,
 //! summary, warnings, presets, and Next button are compared with the saved answers.
 
 mod common;
@@ -187,7 +188,15 @@ impl Screen<'_> {
                 let len = self.tree.len();
                 self.tree[n("g") % len].click();
             }
-            "maxWild" => self.solver.max_wild_pals = step["text"].as_str().unwrap().to_owned(),
+            "maxWild" => self
+                .solver
+                .set_max_wild_pals(step["text"].as_str().unwrap()),
+            "maxSteps" => self
+                .solver
+                .set_max_breeding_steps(step["text"].as_str().unwrap()),
+            "gold" => self
+                .surgery
+                .set_max_gold_cost(step["text"].as_str().unwrap()),
             "load" => self.load(step["world"].as_str().unwrap()),
             other => panic!("unknown step {other}"),
         }
@@ -197,14 +206,14 @@ impl Screen<'_> {
         let v = view(&self.editor, &self.catalogs);
         let av = Availability {
             db: self.db,
+            target: self.editor.species,
             world: self.world(),
             tree: &self.tree,
             filters: &self.filters,
             surgery: &self.surgery,
             solver: &self.solver,
         };
-        let passives = available_passives(&av);
-        let attacks = available_attacks(&av);
+        let skills = skill_availability(&av, &self.catalogs);
         let slot = |s: &palcalc_app::target::Slot, name: Option<String>| {
             json!([s.query, name.unwrap_or_default()])
         };
@@ -259,10 +268,10 @@ impl Screen<'_> {
             "attackHint": v.attack_hint,
             "defenseHint": v.defense_hint,
             "passiveWarnings": self.catalogs.passives.iter().map(|p| {
-                passive_warning(self.db, &passives, p.skill).is_some()
+                !skills.passive_warnings(p.skill).is_empty()
             }).collect::<Vec<_>>(),
             "attackWarnings": self.catalogs.attacks.iter().map(|a| {
-                attack_warning(self.db, attacks.as_ref(), a.skill).is_some()
+                !skills.attack_warnings(a.skill).is_empty()
             }).collect::<Vec<_>>(),
             "presets": self.presets.iter().map(|p| {
                 json!([p.name, preset_summary(self.db, p)])
@@ -345,7 +354,7 @@ fn run_rust(c: &Value, made: &BTreeMap<String, WorldContents>, db: &GameData, ho
 }
 
 fn random_step(rng: &mut Rng, catalogs: &Catalogs, worlds: &[String]) -> Value {
-    match rng.below(16) {
+    match rng.below(18) {
         0 => json!({ "op": "pickSpecies", "i": rng.below(catalogs.species.len().max(1)) }),
         1 => json!({ "op": "species", "text": rng.pick(&["", "lamb", "Anubis", "#1", "zzzz"]) }),
         2 => json!({ "op": "clearSpecies" }),
@@ -387,6 +396,8 @@ fn random_step(rng: &mut Rng, catalogs: &Catalogs, worlds: &[String]) -> Value {
         }
         13 => json!({ "op": "overwritePreset", "i": rng.below(4) }),
         14 => json!({ "op": "guild", "g": rng.below(4) }),
+        15 => json!({ "op": "maxSteps", "text": rng.pick(&["1", "2", "4", "10", "x"]) }),
+        16 => json!({ "op": "gold", "text": rng.pick(&["0", "5000", "1000000", "x"]) }),
         _ => {
             if worlds.is_empty() {
                 json!({ "op": "maxWild", "text": rng.pick(&["0", "1", "3"]) })
