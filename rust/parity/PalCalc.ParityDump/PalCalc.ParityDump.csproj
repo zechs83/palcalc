@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
     Writes what the C# engine reads (game data, unpacked saves as hashes, the save reader's
-    events, the players, world details, and Pals read from saves, and the C# solver's best
-    path) as plain JSON, so the Rust crates in rust/ can be checked against it
+    events, the players, world details, and Pals read from saves, the C# solver's best path,
+    and the Target tab's skill warnings) as plain JSON, so the Rust crates in rust/ can be checked against it
     (rust/crates/*/tests/*parity*.rs run it). Not shipped.
   -->
   <PropertyGroup>

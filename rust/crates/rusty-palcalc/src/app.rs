@@ -67,9 +67,8 @@ use palcalc_app::solve::{
     surgery_bulk,
 };
 use palcalc_app::target::{
-    ATTACK_HELP, ATTACK_WARNING, Availability, Catalogs, PASSIVE_HELP, PASSIVE_WARNING,
-    TargetEditor, add_preset, attack_warning, available_attacks, available_passives,
-    passive_warning, preset_summary, rename_preset, validate_preset_name, view as target_view,
+    ATTACK_HELP, Availability, Catalogs, PASSIVE_HELP, SkillAvailability, TargetEditor, add_preset,
+    preset_summary, rename_preset, skill_availability, validate_preset_name, view as target_view,
 };
 use palcalc_app::tree::{
     self, PassiveRole, PassiveTier, TreeInput, TreeLayout, TreeSource, ViewState,
@@ -1930,6 +1929,32 @@ impl Inner {
         self.ui().global::<Target>().set_open_picker(which);
     }
 
+    /// Why each chosen Target skill can't be used, shown on its closed box. Filters, the
+    /// Solve tab, and surgery change this too, so [`Self::push`] calls it as well.
+    fn push_slot_warnings(&self) {
+        let s = self.state.borrow();
+        let skills = skills_now(&s, &self.catalogs, self.db);
+        let passive = |slot: &palcalc_app::target::Slot| {
+            slot.selected.map_or_else(SharedString::new, |i| {
+                slot_warning_text(skills.passive_warnings(self.catalogs.passives[i].skill))
+            })
+        };
+        let attack = |slot: &palcalc_app::target::Slot| {
+            slot.selected.map_or_else(SharedString::new, |i| {
+                slot_warning_text(skills.attack_warnings(self.catalogs.attacks[i].skill))
+            })
+        };
+        let required: Vec<SharedString> = s.target.required.iter().map(passive).collect();
+        let optional: Vec<SharedString> = s.target.optional.iter().map(passive).collect();
+        let attacks: Vec<SharedString> = s.target.attacks.iter().map(attack).collect();
+        drop(s);
+        let ui = self.ui();
+        let t = ui.global::<Target>();
+        t.set_required_warnings(ModelRc::new(VecModel::from(required)));
+        t.set_optional_warnings(ModelRc::new(VecModel::from(optional)));
+        t.set_attack_warnings(ModelRc::new(VecModel::from(attacks)));
+    }
+
     fn push_target(&self) {
         let ui = self.ui();
         let s = self.state.borrow();
@@ -2030,6 +2055,8 @@ impl Inner {
                 d.set_confirm_label(label.as_str().into());
             }
         }
+        drop(s);
+        self.push_slot_warnings();
     }
 
     // --- Showing ---
@@ -2222,7 +2249,7 @@ impl Inner {
             let solver = &mut s.remembered.solver;
             match which {
                 0 => solver.set_max_breeding_steps(text),
-                1 => text.clone_into(&mut solver.max_wild_pals),
+                1 => solver.set_max_wild_pals(text),
                 2 => text.clone_into(&mut solver.max_solver_iterations),
                 3 => text.clone_into(&mut solver.max_threads),
                 4 => text.clone_into(&mut solver.max_effort_days),
@@ -2873,6 +2900,7 @@ impl Inner {
 
         ui.global::<Crash>().set_visible(s.crash_showing);
         drop(s);
+        self.push_slot_warnings();
         self.push_about();
         self.push_solve();
         self.push_dashboard();
@@ -3380,6 +3408,27 @@ fn nav_state(s: &State, catalogs: &Catalogs) -> NavState {
     }
 }
 
+/// Which passives and attacks can reach the current target, from the loaded world, the
+/// Filters, the Solve tab's limits, and the surgery list.
+fn skills_now(s: &State, catalogs: &Catalogs, db: &GameData) -> SkillAvailability {
+    let av = Availability {
+        db,
+        target: s.target.species,
+        world: s.world.as_ref().map(|w| &w.contents),
+        tree: &s.tree,
+        filters: &s.remembered.filters,
+        surgery: &s.remembered.surgery,
+        solver: &s.remembered.solver,
+    };
+    skill_availability(&av, catalogs)
+}
+
+/// A skill's warning lines as tooltip text: one paragraph per reason (the tooltip reads
+/// Markdown), or empty when it can be used.
+fn slot_warning_text(warnings: Vec<&str>) -> SharedString {
+    warnings.join("\n\n").into()
+}
+
 /// Rows the open Target picker shows. `picker_query` is the search field in the list,
 /// not the name already chosen: opening the list starts empty and shows everything.
 fn picker_rows(s: &State, catalogs: &Catalogs, db: &GameData) -> Vec<DropItem> {
@@ -3387,17 +3436,7 @@ fn picker_rows(s: &State, catalogs: &Catalogs, db: &GameData) -> Vec<DropItem> {
     if which < 0 {
         return Vec::new();
     }
-    let world = s.world.as_ref().map(|w| &w.contents);
-    let av = Availability {
-        db,
-        world,
-        tree: &s.tree,
-        filters: &s.remembered.filters,
-        surgery: &s.remembered.surgery,
-        solver: &s.remembered.solver,
-    };
-    let passives = available_passives(&av);
-    let attacks = available_attacks(&av);
+    let skills = skills_now(s, catalogs, db);
     let filter = s.picker_query.trim();
     if which == 0 {
         return catalogs
@@ -3427,17 +3466,14 @@ fn picker_rows(s: &State, catalogs: &Catalogs, db: &GameData) -> Vec<DropItem> {
                 filter.is_empty() || palcalc_app::load_save::contains_ignore_case(&o.name, filter)
             })
             .map(|(i, o)| {
-                let warning = passive_warning(db, &passives, o.skill).is_some();
+                let warnings = skills.passive_warnings(o.skill);
+                let warning = !warnings.is_empty();
                 DropItem {
                     index: i as i32,
                     label: o.name.as_str().into(),
                     detail: SharedString::new(),
                     warning,
-                    warning_text: if warning {
-                        PASSIVE_WARNING.into()
-                    } else {
-                        SharedString::new()
-                    },
+                    warning_text: slot_warning_text(warnings),
                 }
             })
             .collect();
@@ -3453,17 +3489,14 @@ fn picker_rows(s: &State, catalogs: &Catalogs, db: &GameData) -> Vec<DropItem> {
                     || palcalc_app::load_save::contains_ignore_case(&o.element, filter)
             })
             .map(|(i, o)| {
-                let warning = attack_warning(db, attacks.as_ref(), o.skill).is_some();
+                let warnings = skills.attack_warnings(o.skill);
+                let warning = !warnings.is_empty();
                 DropItem {
                     index: i as i32,
                     label: o.name.as_str().into(),
                     detail: o.element.as_str().into(),
                     warning,
-                    warning_text: if warning {
-                        ATTACK_WARNING.into()
-                    } else {
-                        SharedString::new()
-                    },
+                    warning_text: slot_warning_text(warnings),
                 }
             })
             .collect();
