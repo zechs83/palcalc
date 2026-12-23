@@ -3873,6 +3873,7 @@ fn tree_card_item(node: &tree::TreeNode) -> TreeCardItem {
         checked: false,
         complete: false,
         pills_top: node.pills_top as f32,
+        uses: node.uses,
         pair: ModelRc::new(VecModel::from(
             node.pair
                 .iter()
