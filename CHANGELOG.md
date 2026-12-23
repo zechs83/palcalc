@@ -8,10 +8,10 @@ What changed in each version of Rusty PalCalc, newest first.
   Write it for players, not programmers.
 -->
 
-## Unreleased
+## 0.1.0-beta.2 - Dec 23, 2026
 
 - Surgery gold is no longer counted twice when optional surgery is added on top of required surgery. The original PalCalc has the same fix.
-- The version is shown exactly as tagged, for example 0.1.0-beta.
+- The version is shown exactly as tagged (0.1.0-beta.2).
 - About and the README now say plainly that Rusty PalCalc is free, comes with no warranty, and is used at your own risk.
 - The Licenses window and the downloads now carry the full copyright notice and license text of everything built into the program.
 
