@@ -26,6 +26,7 @@ What changed in each version of Rusty PalCalc, newest first.
 - **Export Crash Log** saves a ZIP to attach to a bug report: your settings, Target Pals, presets, saved paths, log files, and the last two saves you loaded. It includes your save files, so share it only with people you trust. It's also on the "Something went wrong" box.
 - The Target editor's Minimum IVs box and skills box each have their own **Reset** button, which clears only that box. The Reset button at the top is now **Reset All** and clears the whole Target.
 - Fixed a minimum IV box keeping its number after Reset when you had typed in it.
+- The breeding tree no longer has long, crossing lines when one Pal is used for several breedings. That Pal now gets a card beside each breeding it feeds, marked **Used 2×**, **Used 3×**, and so on, and every card sits right next to the one it breeds into.
 
 ## 0.1.0-beta.2 - Dec 23, 2026
 

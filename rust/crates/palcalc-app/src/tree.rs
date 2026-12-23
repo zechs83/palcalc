@@ -1,6 +1,9 @@
-//! A solved path as a left-to-right diagram (C# `BreedingTreeLayoutBuilder`,
-//! `BreedingTreeMetrics`, and `BreedingTreeViewState`). Shared Pals are drawn once.
-//! Columns keep a gap so cards never overlap.
+//! A solved path as a left-to-right diagram (C# `BreedingTree`,
+//! `BreedingTreeLayoutAlgorithm`, and `BreedingTreeViewState`). As in the original it is a
+//! true tree: a Pal used for several breedings gets a card beside each child it feeds
+//! (marked "Used 3×" with the number of breedings it feeds), every parent sits one column left of its child, and a card is
+//! centered between its two parents. So a connector only ever crosses the empty gap
+//! between two neighbouring columns, and never meets another card.
 
 use std::collections::{HashMap, HashSet};
 
@@ -115,6 +118,10 @@ pub struct TreeNode {
     /// A combined owned card's male and female Pals, shown side by side under the
     /// header (as the original shows them). Empty on every other card.
     pub pair: Vec<TreePairSide>,
+    /// How many different breedings use this Pal as a parent ("Used 3×" when more
+    /// than one). Copies that only repeat under a reused Pal keep 1: that Pal's own
+    /// tag explains them. 1 for most cards, and for the target.
+    pub uses: i32,
 }
 
 impl TreeNode {
@@ -132,12 +139,9 @@ impl TreeNode {
     }
 }
 
-/// A connector from a parent's output to a child's input, as straight segments
-/// through `points` (tree pixels). It is one straight line whenever that line misses
-/// every card, which is always so between neighbouring columns. When a straight line
-/// would run through a card in a skipped column, it bends round through a free lane
-/// between that column's cards, with as few bends as it can. The arrowhead sits on
-/// the child's left edge and points along the last segment, the direction of breeding.
+/// A connector from a parent's output to a child's input: one straight line through
+/// `points` (tree pixels) across the gap between their columns. The arrowhead sits on
+/// the child's left edge and points along it, the direction of breeding.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TreeEdge {
     pub points: Vec<(f64, f64)>,
@@ -159,10 +163,6 @@ pub const ARROW_LENGTH: f64 = 14.0;
 pub const ARROW_HALF_WIDTH: f64 = 6.0;
 /// Where parents enter one child: this far apart, around the middle of its left edge.
 pub const ENTRY_SPACING: f64 = 16.0;
-/// A lane past a skipped column keeps this far from the cards above and below it.
-pub const LANE_CLEARANCE: f64 = 6.0;
-/// How far into a column gap a lane starts and ends.
-pub const LANE_INSET: f64 = 12.0;
 pub const CARD_PAD_X: f64 = 10.0;
 pub const CARD_PAD_TOP: f64 = 8.0;
 
@@ -189,25 +189,27 @@ pub struct TreeInput<'a> {
 
 /// Turns the path ending at `input.root` into cards and connectors.
 pub fn layout(input: &TreeInput<'_>) -> TreeLayout {
-    let mut drafts: HashMap<Key, Draft> = HashMap::new();
-    let mut walk_order = Vec::new();
-    let mut order = 0;
-    walk(
-        Key::Step(input.root),
-        input,
-        &mut drafts,
-        &mut walk_order,
-        &mut order,
-    );
-    assign_depths(&mut drafts);
+    let mut drafts: Vec<Draft> = Vec::new();
+    walk(input.root, 0, input, &mut drafts, &mut Vec::new());
     let equipped = equipped_attacks(input, &drafts);
-    for draft in drafts.values_mut() {
-        let is_target = draft.key == Key::Step(input.root);
-        let attacks = equipped.get(&draft.key).cloned().unwrap_or_default();
-        draft.content = describe(draft.key, input, is_target, &attacks);
+    // Each (parent step, child step) pair once: copies of a child don't add uses.
+    let feeds: HashSet<(usize, usize)> = drafts
+        .iter()
+        .flat_map(|d| d.inputs.iter().map(|&i| (drafts[i].step, d.step)))
+        .collect();
+    let mut uses: HashMap<usize, i32> = HashMap::new();
+    for &(parent, _) in &feeds {
+        *uses.entry(parent).or_default() += 1;
     }
-    place(&mut drafts);
-    emit(drafts, &walk_order)
+    for (i, draft) in drafts.iter_mut().enumerate() {
+        let is_target = i == 0;
+        draft.content = describe(draft.step, input, is_target, &equipped[i]);
+        draft.content.node.uses = uses.get(&draft.step).copied().unwrap_or(1);
+    }
+    let mut bands = vec![0.0; drafts.len()];
+    band(0, &drafts, &mut bands);
+    place(0, MARGIN, &mut drafts, &bands);
+    emit(&drafts)
 }
 
 /// "Zoom: 150%" — C# `BreedingTreeViewModel.ZoomOverlayLabel`.
@@ -577,18 +579,13 @@ fn host(
     )
 }
 
-/// A card in the diagram: one solver step.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum Key {
-    Step(usize),
-}
-
+/// One card of the tree. A step used by several children has one draft per use.
 struct Draft {
-    key: Key,
-    inputs: Vec<Key>,
-    order: i32,
+    step: usize,
+    /// Its parents' drafts, in the order the walk found them (parent 1 on top).
+    inputs: Vec<usize>,
+    /// Columns from the target: 0 for the target, 1 for its parents, and so on.
     depth: i32,
-    depth_ready: bool,
     y: f64,
     content: Described,
 }
@@ -599,188 +596,127 @@ struct Described {
     height: f64,
 }
 
+/// Adds a card for `step` and, under it, one for each of its parents (C# `BuildNode`).
+/// The walk order is the target first, then each card's parents depth first.
+/// `path` holds the steps from the target down to this one.
 fn walk(
-    key: Key,
+    step: usize,
+    depth: i32,
     input: &TreeInput<'_>,
-    drafts: &mut HashMap<Key, Draft>,
-    walk_order: &mut Vec<Key>,
-    order: &mut i32,
-) {
-    if drafts.contains_key(&key) {
-        return;
-    }
-    drafts.insert(
-        key,
-        Draft {
-            key,
-            inputs: Vec::new(),
-            order: 0,
-            depth: 0,
-            depth_ready: false,
-            y: 0.0,
-            content: Described {
-                node: empty_node(),
-                height: 0.0,
-            },
+    drafts: &mut Vec<Draft>,
+    path: &mut Vec<usize>,
+) -> usize {
+    let at = drafts.len();
+    drafts.push(Draft {
+        step,
+        inputs: Vec::new(),
+        depth,
+        y: 0.0,
+        content: Described {
+            node: empty_node(),
+            height: 0.0,
         },
-    );
-    walk_order.push(key);
-    for child in inputs_of(key, input) {
-        walk(child, input, drafts, walk_order, order);
-        // The same Pal can be passed as both parents. One card, one connector.
-        if let Some(draft) = drafts.get_mut(&key)
-            && !draft.inputs.contains(&child)
-        {
-            draft.inputs.push(child);
-        }
+    });
+    let mut parents = inputs_of(step, input);
+    // The same Pal can be passed as both parents. One card, one connector.
+    parents.dedup();
+    // A damaged saved path could loop back to a card it came from; stop there rather
+    // than walk forever.
+    parents.retain(|p| *p != step && !path.contains(p));
+    path.push(step);
+    for parent in parents {
+        let child = walk(parent, depth + 1, input, drafts, path);
+        drafts[at].inputs.push(child);
     }
-    if let Some(draft) = drafts.get_mut(&key) {
-        draft.order = *order;
-        *order += 1;
-    }
+    path.pop();
+    at
 }
 
-fn inputs_of(key: Key, input: &TreeInput<'_>) -> Vec<Key> {
-    let Key::Step(i) = key;
-    match &input.solution.steps[i].kind {
-        StepKind::Bred(bred) => vec![Key::Step(bred.parent1), Key::Step(bred.parent2)],
-        StepKind::Surgery { input: parent, .. } => vec![Key::Step(*parent)],
+fn inputs_of(step: usize, input: &TreeInput<'_>) -> Vec<usize> {
+    match &input.solution.steps[step].kind {
+        StepKind::Bred(bred) => vec![bred.parent1, bred.parent2],
+        StepKind::Surgery { input: parent, .. } => vec![*parent],
         // A combined owned pair is one card with both Pals inside it, as in the original.
         _ => Vec::new(),
     }
 }
 
-fn assign_depths(drafts: &mut HashMap<Key, Draft>) {
-    let keys: Vec<Key> = drafts.keys().copied().collect();
-    for key in keys {
-        let mut visiting = HashSet::new();
-        depth_of(key, drafts, &mut visiting);
+/// The height of each card's block: the card itself, or its parents' blocks stacked
+/// with a gap between them, whichever is taller (C# `FullSizeWithChildren`).
+fn band(at: usize, drafts: &[Draft], bands: &mut [f64]) -> f64 {
+    for &input in &drafts[at].inputs {
+        band(input, drafts, bands);
     }
+    bands[at] = drafts[at]
+        .content
+        .height
+        .max(stacked(&drafts[at].inputs, bands));
+    bands[at]
 }
 
-fn depth_of(key: Key, drafts: &mut HashMap<Key, Draft>, visiting: &mut HashSet<Key>) -> i32 {
-    if drafts.get(&key).is_some_and(|d| d.depth_ready) {
-        return drafts[&key].depth;
-    }
-    if !visiting.insert(key) {
-        return 0;
-    }
-    let inputs = drafts[&key].inputs.clone();
-    let mut depth = 0;
-    for input in inputs {
-        depth = depth.max(depth_of(input, drafts, visiting) + 1);
-    }
-    visiting.remove(&key);
-    if let Some(draft) = drafts.get_mut(&key) {
-        draft.depth = depth;
-        draft.depth_ready = true;
-    }
-    depth
+/// The height of parents' blocks stacked one under another, a gap between each.
+fn stacked(inputs: &[usize], bands: &[f64]) -> f64 {
+    inputs.iter().map(|&i| bands[i]).sum::<f64>() + ROW_GAP * inputs.len().saturating_sub(1) as f64
 }
 
-fn place(drafts: &mut HashMap<Key, Draft>) {
-    let mut depths: Vec<i32> = drafts.values().map(|d| d.depth).collect();
-    depths.sort_unstable();
-    depths.dedup();
-    for depth in depths {
-        let mut rows: Vec<Key> = drafts
-            .values()
-            .filter(|d| d.depth == depth)
-            .map(|d| d.key)
-            .collect();
-        rows.sort_by_key(|k| drafts[k].order);
-        if depth == 0 {
-            let mut y = MARGIN;
-            for key in rows {
-                let height = drafts[&key].content.height;
-                drafts.get_mut(&key).unwrap().y = y;
-                y += height + ROW_GAP;
-            }
-            continue;
+/// Places a card's block from `top`: its parents' blocks stacked in the middle of it,
+/// and the card centered on its parent (one), between its parents (two, C#
+/// `InternalCompute`), or in its block (none). A card never leaves its block, so
+/// blocks side by side never overlap.
+fn place(at: usize, top: f64, drafts: &mut [Draft], bands: &[f64]) {
+    let inputs = drafts[at].inputs.clone();
+    let mut cursor = top + (bands[at] - stacked(&inputs, bands)) / 2.0;
+    for &input in &inputs {
+        place(input, cursor, drafts, bands);
+        cursor += bands[input] + ROW_GAP;
+    }
+    let height = drafts[at].content.height;
+    let center = match inputs[..] {
+        [] => top + bands[at] / 2.0,
+        [only] => drafts[only].y + drafts[only].content.height / 2.0,
+        [first, .., last] => {
+            (drafts[first].y + drafts[first].content.height + drafts[last].y) / 2.0
         }
-        let desired: Vec<(Key, f64)> = rows
-            .iter()
-            .map(|&key| {
-                let draft = &drafts[&key];
-                let placed: Vec<&Draft> = draft
-                    .inputs
-                    .iter()
-                    .filter_map(|k| drafts.get(k))
-                    .filter(|input| input.depth < draft.depth)
-                    .collect();
-                let want = if placed.is_empty() {
-                    MARGIN
-                } else {
-                    let center = placed
-                        .iter()
-                        .map(|input| input.y + input.content.height / 2.0)
-                        .sum::<f64>()
-                        / placed.len() as f64;
-                    center - draft.content.height / 2.0
-                };
-                (key, want)
-            })
-            .collect();
-        let mut packed = desired;
-        packed.sort_by(|a, b| {
-            a.1.partial_cmp(&b.1)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then(drafts[&a.0].order.cmp(&drafts[&b.0].order))
-        });
-        let mut cursor = MARGIN;
-        for (key, want) in packed {
-            let height = drafts[&key].content.height;
-            let top = cursor.max(want);
-            drafts.get_mut(&key).unwrap().y = top;
-            cursor = top + height + ROW_GAP;
-        }
-    }
+    };
+    drafts[at].y = (center - height / 2.0).clamp(top, top + bands[at] - height);
 }
 
-fn emit(drafts: HashMap<Key, Draft>, walk_order: &[Key]) -> TreeLayout {
-    let mut ordered: Vec<&Draft> = drafts.values().collect();
-    ordered.sort_by(|a, b| {
-        a.depth
-            .cmp(&b.depth)
-            .then(a.y.partial_cmp(&b.y).unwrap_or(std::cmp::Ordering::Equal))
-            .then(a.order.cmp(&b.order))
+fn emit(drafts: &[Draft]) -> TreeLayout {
+    let deepest = drafts.iter().map(|d| d.depth).max().unwrap_or(0);
+    // Ids run left to right, then top to bottom.
+    let mut ordered: Vec<usize> = (0..drafts.len()).collect();
+    ordered.sort_by(|&a, &b| {
+        drafts[b]
+            .depth
+            .cmp(&drafts[a].depth)
+            .then(drafts[a].y.total_cmp(&drafts[b].y))
+            .then(a.cmp(&b))
     });
     let mut nodes = Vec::new();
-    let mut by_key = HashMap::new();
-    for (id, draft) in ordered.into_iter().enumerate() {
+    let mut ids = vec![0; drafts.len()];
+    for (id, &at) in ordered.iter().enumerate() {
+        let draft = &drafts[at];
         let mut node = draft.content.node.clone();
         node.id = id as i32;
-        node.x = MARGIN + f64::from(draft.depth) * (NODE_WIDTH + COLUMN_GAP);
+        node.x = MARGIN + f64::from(deepest - draft.depth) * (NODE_WIDTH + COLUMN_GAP);
         node.y = draft.y;
         node.width = NODE_WIDTH;
         node.height = draft.content.height;
-        by_key.insert(draft.key, node.clone());
+        ids[at] = id;
         nodes.push(node);
     }
     let mut edges = Vec::new();
-    // Same connector order as C#: each card, then its parents, in the order the walk found them.
-    for key in walk_order {
-        let draft = &drafts[key];
-        let child = &by_key[&draft.key];
-        for (slot, input) in draft.inputs.iter().enumerate() {
-            edges.push(connect(
-                &by_key[input],
-                child,
-                slot,
-                draft.inputs.len(),
-                &nodes,
-            ));
+    // Same connector order as C#: each card, then its parents, in walk order.
+    for (at, draft) in drafts.iter().enumerate() {
+        let child = &nodes[ids[at]];
+        for (slot, &input) in draft.inputs.iter().enumerate() {
+            edges.push(connect(&nodes[ids[input]], child, slot, draft.inputs.len()));
         }
     }
     let width = nodes.iter().map(|n| n.x + n.width).fold(0.0, f64::max)
         + if nodes.is_empty() { 0.0 } else { MARGIN };
-    // A lane under every card of a skipped column can sit below the lowest card.
-    let lowest = edges
-        .iter()
-        .flat_map(|e| e.points.iter().map(|p| p.1))
-        .chain(nodes.iter().map(|n| n.y + n.height))
-        .fold(0.0, f64::max);
-    let height = lowest + if nodes.is_empty() { 0.0 } else { MARGIN };
+    let height = nodes.iter().map(|n| n.y + n.height).fold(0.0, f64::max)
+        + if nodes.is_empty() { 0.0 } else { MARGIN };
     TreeLayout {
         nodes,
         edges,
@@ -789,13 +725,7 @@ fn emit(drafts: HashMap<Key, Draft>, walk_order: &[Key]) -> TreeLayout {
     }
 }
 
-fn connect(
-    parent: &TreeNode,
-    child: &TreeNode,
-    slot: usize,
-    slots: usize,
-    nodes: &[TreeNode],
-) -> TreeEdge {
+fn connect(parent: &TreeNode, child: &TreeNode, slot: usize, slots: usize) -> TreeEdge {
     let start = (parent.output_x(), parent.output_y());
     // Parents enter a child side by side, so each arrowhead stays visible.
     let spread = (slot as f64 - (slots.max(1) - 1) as f64 / 2.0) * ENTRY_SPACING;
@@ -804,42 +734,8 @@ fn connect(
         child.input_x(),
         child.input_y() + spread.clamp(-limit, limit),
     );
-    let clear = |a: (f64, f64), b: (f64, f64)| !nodes.iter().any(|n| segment_crosses(a, b, n));
-    let mut points = vec![start];
-    if !clear(start, end) {
-        // Only a skipped column can be in the way: the gap between neighbouring
-        // columns is empty. Go round its cards through a free lane.
-        let between: Vec<&TreeNode> = nodes
-            .iter()
-            .filter(|n| n.x >= parent.output_x() && n.x + n.width <= child.input_x())
-            .collect();
-        let first_x = between.iter().map(|n| n.x).fold(f64::INFINITY, f64::min);
-        let last_x = between
-            .iter()
-            .map(|n| n.x + n.width)
-            .fold(f64::NEG_INFINITY, f64::max);
-        let blocked: Vec<(f64, f64)> = between
-            .iter()
-            .map(|n| (n.y - LANE_CLEARANCE, n.y + n.height + LANE_CLEARANCE))
-            .collect();
-        let lane = free_lane(&blocked, (start.1 + end.1) / 2.0);
-        let mut bends = vec![(first_x - LANE_INSET, lane), (last_x + LANE_INSET, lane)];
-        // Drop a bend when the points on either side of it see each other.
-        let mut i = 0;
-        while i < bends.len() {
-            let before = if i == 0 { start } else { bends[i - 1] };
-            let after = bends.get(i + 1).copied().unwrap_or(end);
-            if clear(before, after) {
-                bends.remove(i);
-            } else {
-                i += 1;
-            }
-        }
-        points.extend(bends);
-    }
-    points.push(end);
     TreeEdge {
-        points,
+        points: vec![start, end],
         parent: parent.id,
         child: child.id,
     }
@@ -872,41 +768,6 @@ pub fn segment_crosses(a: (f64, f64), b: (f64, f64), node: &TreeNode) -> bool {
         }
     }
     t0 < t1
-}
-
-/// A free Y for a lane past skipped columns. Bands are card spans with their clearance.
-/// If `ideal` is already clear it is used; otherwise the lane runs down the middle of
-/// the nearest gap between cards, or just above the top card or below the bottom one.
-fn free_lane(blocked: &[(f64, f64)], ideal: f64) -> f64 {
-    let mut bands = blocked.to_vec();
-    bands.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-    let mut merged: Vec<(f64, f64)> = Vec::new();
-    for (top, bottom) in bands {
-        match merged.last_mut() {
-            Some(last) if top <= last.1 => last.1 = last.1.max(bottom),
-            _ => merged.push((top, bottom)),
-        }
-    }
-    let (Some(first), Some(last)) = (merged.first(), merged.last()) else {
-        return ideal;
-    };
-    if merged
-        .iter()
-        .all(|&(top, bottom)| ideal <= top || ideal >= bottom)
-    {
-        return ideal;
-    }
-    let mut choices = vec![first.0, last.1];
-    choices.extend(merged.windows(2).map(|w| (w[0].1 + w[1].0) / 2.0));
-    choices
-        .into_iter()
-        .min_by(|a, b| {
-            (a - ideal)
-                .abs()
-                .partial_cmp(&(b - ideal).abs())
-                .unwrap_or(std::cmp::Ordering::Equal)
-        })
-        .unwrap_or(ideal)
 }
 
 /// Cards marked done: each checked card, and every parent behind it.
@@ -1002,39 +863,35 @@ pub fn pills_top(owner: &str, location: &str, detail: &str) -> f64 {
     CARD_PAD_TOP + header + 6.0 + 36.0 + 6.0
 }
 
-fn equipped_attacks(
-    input: &TreeInput<'_>,
-    drafts: &HashMap<Key, Draft>,
-) -> HashMap<Key, Vec<String>> {
-    let mut result = HashMap::new();
+/// The attacks each card equips: the target's wanted attacks, and on each parent the
+/// loadout its child's breeding asks of it (C# `SetEquippedAttacks`). One list per draft.
+fn equipped_attacks(input: &TreeInput<'_>, drafts: &[Draft]) -> Vec<Vec<String>> {
+    let mut result = vec![Vec::new(); drafts.len()];
     if input.required_attacks.is_empty() {
         return result;
     }
-    result.insert(
-        Key::Step(input.root),
-        input
-            .required_attacks
-            .iter()
-            .map(|&i| attack_name(input.ctx, AttackRef::Known(i)))
-            .filter(|n| !n.is_empty())
-            .collect(),
-    );
-    for key in drafts.keys() {
-        let Key::Step(i) = key;
-        let StepKind::Bred(bred) = &input.solution.steps[*i].kind else {
+    result[0] = input
+        .required_attacks
+        .iter()
+        .map(|&i| attack_name(input.ctx, AttackRef::Known(i)))
+        .filter(|n| !n.is_empty())
+        .collect();
+    for draft in drafts {
+        let StepKind::Bred(bred) = &input.solution.steps[draft.step].kind else {
             continue;
         };
         let Some(inheritance) = &bred.inheritance else {
             continue;
         };
-        result.insert(
-            Key::Step(bred.parent1),
-            loadout_names(input.ctx, &inheritance.parent1_loadout),
-        );
-        result.insert(
-            Key::Step(bred.parent2),
-            loadout_names(input.ctx, &inheritance.parent2_loadout),
-        );
+        // When both parents are the same card, the second loadout is the one kept.
+        for (parent, loadout) in [
+            (bred.parent1, &inheritance.parent1_loadout),
+            (bred.parent2, &inheritance.parent2_loadout),
+        ] {
+            if let Some(&at) = draft.inputs.iter().find(|&&i| drafts[i].step == parent) {
+                result[at] = loadout_names(input.ctx, loadout);
+            }
+        }
     }
     result
 }
@@ -1063,9 +920,9 @@ fn attacks_line(names: &[String], is_target: bool) -> String {
     }
 }
 
-fn describe(key: Key, input: &TreeInput<'_>, is_target: bool, attacks: &[String]) -> Described {
+fn describe(step: usize, input: &TreeInput<'_>, is_target: bool, attacks: &[String]) -> Described {
     let attacks_text = attacks_line(attacks, is_target);
-    let (step, owned) = resolve(key, input);
+    let (step, owned) = resolve(step, input);
     let pal = pal_of(input, step, owned);
     let species = name_of(input.ctx, pal);
     let internal_name = clean(&input.ctx.db.pal(pal).internal_name);
@@ -1131,6 +988,7 @@ fn describe(key: Key, input: &TreeInput<'_>, is_target: bool, attacks: &[String]
         ),
         pills_top: pill_y,
         pair,
+        uses: 1,
     };
     Described { node, height }
 }
@@ -1151,8 +1009,7 @@ fn passive_description(passive: &palcalc_data::PassiveSkill) -> String {
         .to_string()
 }
 
-fn resolve<'a>(key: Key, input: &'a TreeInput<'_>) -> (Option<&'a Step>, Option<&'a PalInstance>) {
-    let Key::Step(i) = key;
+fn resolve<'a>(i: usize, input: &'a TreeInput<'_>) -> (Option<&'a Step>, Option<&'a PalInstance>) {
     let step = &input.solution.steps[i];
     let owned = match &step.kind {
         StepKind::Owned(o) => input.ctx.pals.get(o.source),
@@ -1619,6 +1476,7 @@ fn format_timespan(ticks: i64) -> String {
 fn empty_node() -> TreeNode {
     TreeNode {
         pair: Vec::new(),
+        uses: 1,
         id: 0,
         x: 0.0,
         y: 0.0,
@@ -1858,45 +1716,16 @@ mod tests {
     }
 
     #[test]
-    fn a_lane_uses_the_clear_line_or_the_middle_of_the_nearest_gap() {
-        // Clear already: keep the straight line's height.
-        assert_eq!(free_lane(&[(0.0, 100.0), (130.0, 200.0)], 115.0), 115.0);
-        // Inside a card: the middle of the gap below it is nearer than the top.
-        assert_eq!(free_lane(&[(0.0, 100.0), (130.0, 200.0)], 90.0), 115.0);
-        // Overlapping cards merge; the nearest way round is above or below them.
-        assert_eq!(free_lane(&[(50.0, 120.0), (100.0, 300.0)], 60.0), 50.0);
-        assert_eq!(free_lane(&[(50.0, 120.0), (100.0, 300.0)], 290.0), 300.0);
-    }
-
-    #[test]
-    fn connectors_are_straight_unless_a_card_is_in_the_way() {
+    fn a_connector_is_one_straight_line_across_the_gap() {
         let parent = placed(0, 0, 100.0, 120.0);
-        let child = placed(2, 2, 100.0, 120.0);
-        let start = (parent.x + parent.width, parent.y + parent.height / 2.0);
-        // A tall card in the skipped column stands where a straight line would go.
-        let middle = placed(1, 1, 40.0, 260.0);
-        let nodes = vec![parent.clone(), middle.clone(), child.clone()];
-        let edge = connect(&parent, &child, 0, 1, &nodes);
-        assert!(edge.points.len() > 2, "it has to bend: {:?}", edge.points);
-        for pair in edge.points.windows(2) {
-            assert!(
-                !segment_crosses(pair[0], pair[1], &middle),
-                "{:?}",
-                edge.points
-            );
-        }
-        // Neighbouring columns: one straight line across the gap.
-        let near = connect(&parent, &middle, 0, 1, &nodes);
+        let child = placed(1, 1, 40.0, 260.0);
+        let edge = connect(&parent, &child, 0, 1);
         assert_eq!(
-            near.points,
-            vec![start, (middle.x, middle.y + middle.height / 2.0)]
-        );
-        // The skipped column's card is out of the way: still one straight line.
-        let low = placed(1, 1, 600.0, 120.0);
-        let open = connect(&parent, &child, 0, 1, &[parent.clone(), low, child.clone()]);
-        assert_eq!(
-            open.points,
-            vec![start, (child.x, child.y + child.height / 2.0)]
+            edge.points,
+            vec![
+                (parent.x + parent.width, parent.y + parent.height / 2.0),
+                (child.x, child.y + child.height / 2.0)
+            ]
         );
     }
 
@@ -1905,9 +1734,8 @@ mod tests {
         let a = placed(0, 0, 28.0, 150.0);
         let b = placed(1, 0, 200.0, 150.0);
         let child = placed(2, 1, 100.0, 150.0);
-        let nodes = vec![a.clone(), b.clone(), child.clone()];
-        let first = connect(&a, &child, 0, 2, &nodes);
-        let second = connect(&b, &child, 1, 2, &nodes);
+        let first = connect(&a, &child, 0, 2);
+        let second = connect(&b, &child, 1, 2);
         let (y1, y2) = (first.points[1].1, second.points[1].1);
         assert_eq!(y2 - y1, ENTRY_SPACING);
         // The head's tip is on the card's edge, and its back corners sit to the left.
@@ -1921,75 +1749,5 @@ mod tests {
             .filter_map(|word| word.parse().ok())
             .collect();
         assert!(numbers[2] < child.x && numbers[4] < child.x, "{arrows}");
-    }
-
-    #[test]
-    fn random_trees_never_draw_a_line_through_a_card() {
-        // A small fixed-seed generator: columns of stacked cards, then connectors from
-        // random cards to random cards further right, sometimes many columns away.
-        let mut seed = 0x5EED_u64;
-        let mut next = move |n: u64| {
-            seed ^= seed << 13;
-            seed ^= seed >> 7;
-            seed ^= seed << 17;
-            seed % n
-        };
-        let (mut bent, mut straight) = (0, 0);
-        for _ in 0..300 {
-            let columns = 2 + next(5) as i32;
-            let mut nodes = Vec::new();
-            for column in 0..columns {
-                let mut y = MARGIN + next(120) as f64;
-                for _ in 0..1 + next(5) {
-                    let height = 90.0 + next(140) as f64;
-                    nodes.push(placed(nodes.len() as i32, column, y, height));
-                    y += height + ROW_GAP + next(60) as f64;
-                }
-            }
-            let column_of = |n: &TreeNode| ((n.x - MARGIN) / (NODE_WIDTH + COLUMN_GAP)).round();
-            for _ in 0..12 {
-                let parent = &nodes[next(nodes.len() as u64) as usize];
-                let child = &nodes[next(nodes.len() as u64) as usize];
-                if column_of(child) <= column_of(parent) {
-                    continue;
-                }
-                let slots = 1 + next(3) as usize;
-                let edge = connect(parent, child, next(slots as u64) as usize, slots, &nodes);
-                for pair in edge.points.windows(2) {
-                    for node in &nodes {
-                        assert!(
-                            !segment_crosses(pair[0], pair[1], node),
-                            "line {:?} runs through card {} at ({}, {})",
-                            edge.points,
-                            node.id,
-                            node.x,
-                            node.y
-                        );
-                    }
-                }
-                let first = edge.points[0];
-                let [.., before, end] = edge.points[..] else {
-                    unreachable!()
-                };
-                assert_eq!(end.0, child.x, "the arrow ends on the child's left edge");
-                assert!(end.1 > child.y && end.1 < child.y + child.height);
-                assert!(before.0 < end.0, "the last segment heads right");
-                let direct = !nodes.iter().any(|n| segment_crosses(first, end, n));
-                assert_eq!(
-                    direct,
-                    edge.points.len() == 2,
-                    "straight when nothing is in the way"
-                );
-                if direct {
-                    straight += 1;
-                } else {
-                    bent += 1;
-                }
-            }
-        }
-        assert!(
-            bent > 50 && straight > 50,
-            "both kinds tried: {bent} bent, {straight} straight"
-        );
     }
 }
