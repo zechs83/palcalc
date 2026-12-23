@@ -2,7 +2,7 @@
 
 Rusty PalCalc is a Rust rewrite of PalCalc. The original PalCalc is by Tyler Camp (MIT License). Game data still comes from upstream's `PalCalc.Model/db.json` and `breeding.json`, so Palworld updates can be synced from upstream and then checked against the C# engine.
 
-The program version is 0.1.0 beta. What it does for players is in the [main README](../README.md).
+The program version is 0.1.0-beta. What it does for players is in the [main README](../README.md).
 
 ## What's here
 
@@ -38,6 +38,7 @@ Settings go in `target/release/data/`. Other options:
 `.github/workflows/release-rusty-palcalc.yml` builds the downloads: `rusty-palcalc-<version>-linux-x86_64.tar.gz`, `rusty-palcalc-<version>-windows-x86_64.zip`, and `SHA256SUMS.txt`. Each archive holds a `rusty-palcalc-<version>/` folder with the program, `packaging/rusty-palcalc/README.txt`, and the license files. Linux is built on Ubuntu 22.04 (glibc 2.35 and newer); Windows is cross-built with MinGW-w64 and then run on a Windows machine. Both must pass `--self-check`.
 
 - **To try a build,** run the workflow by hand from the Actions tab (Rusty PalCalc downloads → Run workflow), or push a change to the workflow or `packaging/rusty-palcalc/`. The files are kept as workflow artifacts for 14 days and nothing is published.
+- **Versions follow [semver](https://semver.org/).** A published version is never changed or re-tagged; a fix ships as a new version. Pre-releases count up as `0.1.0-beta.2`, `0.1.0-beta.3`, and so on.
 - **To release,** set `version` in `crates/rusty-palcalc/Cargo.toml`, add the version to `CHANGELOG.md`, then publish a GitHub release tagged `v<version>` (for example `v0.1.0-beta`). The workflow refuses any other tag, then attaches the files to the release.
 
 The upstream WPF workflow (`publish-on-release.yml`) is turned off in this fork's Actions settings, so it doesn't attach the original PalCalc to these releases.
@@ -90,14 +91,13 @@ The Rust code copies the C# engine closely, including some odd behavior, so test
 - **Element names.** C# leaves element English names empty (a constructor parameter name doesn't match the JSON field). Rust reads them, so attack details show the element.
 - **Times.** Rust writes times in `data/*.json` and reads save times in UTC; C# uses local time. Only the order of saves depends on this.
 - **Error text.** Folder errors use the system's own message, and the Rust save reader words its failure reasons differently. Messages that start the same way ("couldn't finish reading this save.") still match.
-- **Surgery gold.** When optional surgery is added on top of required surgery, C# counts the required surgery's gold twice. Rust copies this on purpose so the results match. It may be a C# bug; if so, it should be fixed in both at once.
 - **Damaged Oodle data.** On some damaged data libooz carries on and fills the output with whatever memory follows its buffer. `palcalc-ooz` returns an error instead. When both accept the data, they give the same bytes.
 - **Sorting non-English text.** C# sorts some names (player files, presets) by culture rules; Rust uses the .NET en-US order measured for ASCII and falls back to code-point order for other characters.
 
 ## Licenses
 
-The code in this workspace is MIT, except `crates/palcalc-ooz`, which is **GPL-3.0-or-later** because it's translated from ooz, and `crates/rusty-palcalc`, which is **GPL-3.0-or-later** because it includes both and uses Slint under its GPL option. A Rusty PalCalc build is covered by the GPL-3.0 as a whole.
+The code in this workspace is MIT ([LICENSE-MIT.txt](LICENSE-MIT.txt)), except `crates/palcalc-ooz`, which is **GPL-3.0-or-later** because it's translated from ooz, and `crates/rusty-palcalc`, which is **GPL-3.0-or-later** because it includes both and uses Slint under its GPL option. Slint's GPL option is version 3 only, so a Rusty PalCalc build is shared under GPL version 3 as a whole.
 
 - **Save files** use `flate2` and related crates, all usable under the MIT License.
 - **Slint** is used under its GPL-3.0 option. About carries the "Made with Slint" credit.
-- The full crate list is in `crates/rusty-palcalc/Licenses/THIRD-PARTY-NOTICES.txt`.
+- **Notices:** `crates/rusty-palcalc/Licenses/THIRD-PARTY-NOTICES.txt` holds the copyright notice and license text of every crate in the Linux and Windows builds, plus the Rust standard library and the MinGW-w64 runtime. It ships in each download and shows in the Licenses window. Whenever `Cargo.lock` changes, it must be rebuilt from `cargo tree -e normal` for both targets, with each crate's license files from Cargo's cache.

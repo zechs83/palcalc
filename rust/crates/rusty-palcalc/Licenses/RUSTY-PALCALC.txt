@@ -17,13 +17,19 @@ You should have received a copy of the GNU General Public License along
 with this program. If not, see <https://www.gnu.org/licenses/>.
 
 The full license text is shown in the Licenses window and is the file
-GPL-3.0.txt in the source.
+GPL-3.0.txt in the download.
+
+In plain words: Rusty PalCalc is free, provided as is, and you use it at
+your own risk. The authors aren't liable for any damage or loss from
+using it, including lost or damaged save files. It only reads your saves
+and never changes them, but keep backups anyway. Sections 15 and 16 of
+the GPL give the exact terms.
 
 Rusty PalCalc is based on the original PalCalc by Tyler Camp
-(https://github.com/tylercamp/palcalc). The original PalCalc, its game
-data, and the Pal portraits are under the MIT License, Copyright (c)
-2024 Tyler Camp. The third-party notices list the other software built
-into this program.
+(https://github.com/tylercamp/palcalc). The original PalCalc and its game
+data file are under the MIT License, Copyright (c) 2024 Tyler Camp. The
+Pal portraits and other Palworld assets are owned by Pocket Pair, Inc.
+The third-party notices list everything else built into this program.
 
 Source code for a release is the matching tag of
 https://github.com/zechs83/palcalc

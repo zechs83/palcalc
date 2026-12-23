@@ -38,7 +38,7 @@ fn about_and_licenses() {
     let about = app.ui.global::<About>();
     assert!(!about.get_visible());
     assert_eq!(about.get_title(), "Rusty PalCalc");
-    assert_eq!(about.get_version_label(), "Version 0.1.0 beta");
+    assert_eq!(about.get_version_label(), "Version 0.1.0-beta");
     assert_eq!(about.get_edition_author(), "by zechs83");
     assert_eq!(
         about.get_author(),
@@ -61,6 +61,18 @@ fn about_and_licenses() {
             .contains("GNU General Public License"),
         "the first license text is the program's GPL notice"
     );
+
+    about.invoke_pick_license(1);
+    screen.advance(50);
+    let notices = about.get_license_text();
+    for part in [
+        "Rust standard library",
+        "MinGW-w64 runtime",
+        "owned by Pocket Pair, Inc.",
+        "Copyright (c) 2024 Jun Siang Cheah",
+    ] {
+        assert!(notices.contains(part), "the notices include {part:?}");
+    }
 
     about.invoke_pick_license(2);
     screen.advance(50);
