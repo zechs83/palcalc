@@ -8,7 +8,7 @@ What changed in each version of Rusty PalCalc, newest first.
   Write it for players, not programmers.
 -->
 
-## Unreleased
+## 0.1.0-beta.3 - Dec 23, 2026
 
 - The Target tab's passive and attack lists now check whether each skill can actually reach the chosen Pal: your Pals that have it must be close enough within Max Breeding Steps, wild Pals must be allowed and close enough, and surgery must be allowed and within Max gold.
 - Skills that can't be used are greyed out and can't be picked. Hovering the warning sign lists each reason.
