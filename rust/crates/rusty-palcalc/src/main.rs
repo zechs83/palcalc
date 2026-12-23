@@ -109,6 +109,7 @@ fn screenshots(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         home: palcalc_app::saves::home_folder(),
         detect: Arc::new(Vec::new),
         pick: Arc::new(|| None),
+        pick_csv: Arc::new(|| None),
         background: Background::Inline,
         save_delay: std::time::Duration::ZERO,
     })?;

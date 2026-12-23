@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use palcalc_app::saves::load_save;
-use palcalc_app::target::Catalogs;
+use palcalc_app::target::{Catalogs, picker_matches};
 use palcalc_data::GameData;
 use rusty_palcalc::app::{App, Background, Options, SAVE_DELAY};
 use rusty_palcalc::headless::{self, Screen};
@@ -61,6 +61,7 @@ fn open(data: &Path, screen: &Screen) -> App {
         home: String::new(),
         detect: Arc::new(Vec::new),
         pick: Arc::new(|| None),
+        pick_csv: Arc::new(|| None),
         background: Background::Inline,
         save_delay: SAVE_DELAY,
     })
@@ -134,6 +135,23 @@ fn target_tab() {
         full,
         "the search field starts empty"
     );
+    // A near miss still finds the Pal, as in the original's pickers.
+    screen.type_text("lmaball");
+    let found: Vec<String> = (0..t.get_picker_items().row_count())
+        .map(|i| t.get_picker_items().row_data(i).unwrap().label.to_string())
+        .collect();
+    assert!(
+        found.iter().any(|l| l.ends_with(" Lamball")) && found.len() < full,
+        "typing lmaball finds Lamball: {found:?}"
+    );
+    for _ in 0.."lmaball".len() {
+        screen.press_backspace();
+    }
+    assert_eq!(
+        t.get_picker_items().row_count(),
+        full,
+        "clearing the search lists every Pal"
+    );
     let click_name = sole_name(
         &catalogs
             .species
@@ -143,7 +161,7 @@ fn target_tab() {
         &catalogs
             .species
             .iter()
-            .map(|s| s.display.clone())
+            .map(|s| s.search_text())
             .collect::<Vec<_>>(),
         &catalogs.species[0].display,
     );
@@ -380,8 +398,9 @@ fn open_picker(screen: &Screen, target: &Target, which: i32, y0: i32, y1: i32, x
     panic!("no click opened picker {which} between y {y0} and {y1} at x {x}");
 }
 
-/// A name that matches only one row, and is not already the first row of the full list.
-/// Typing it then clicking the first row fails if the search box doesn't filter.
+/// A name that lists only one row under the pickers' rule (`picker_matches`, fuzzy
+/// included), and is not already the first row of the full list. Typing it then clicking
+/// the first row fails if the search box doesn't filter.
 fn sole_name(names: &[String], haystacks: &[String], skip_if_in: &str) -> String {
     names
         .iter()
@@ -391,7 +410,7 @@ fn sole_name(names: &[String], haystacks: &[String], skip_if_in: &str) -> String
                 && !skip_if_in.to_lowercase().contains(&needle)
                 && haystacks
                     .iter()
-                    .filter(|hay| hay.to_lowercase().contains(&needle))
+                    .filter(|hay| picker_matches(hay, name))
                     .count()
                     == 1
         })
@@ -399,12 +418,14 @@ fn sole_name(names: &[String], haystacks: &[String], skip_if_in: &str) -> String
         .expect("a name that matches only one row")
 }
 
+/// The list shrank to a few rows and one holds the query. Not every row has to: fuzzy
+/// matching also lists near names, as the original does ("Lamball" also finds Flambelle).
 fn narrowed(target: &Target, query: &str) -> bool {
     let items = target.get_picker_items();
     let n = items.row_count();
     let needle = query.to_lowercase();
     (1..8).contains(&n)
-        && (0..n).all(|i| {
+        && (0..n).any(|i| {
             items
                 .row_data(i)
                 .unwrap()

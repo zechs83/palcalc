@@ -79,6 +79,14 @@ static class WorldLoad
         return ReadData(game, worldFolder, db).Pals;
     }
 
+    /// <summary>Everything one world folder holds, loaded as the app loads it (for CsvDump).</summary>
+    public static LevelSaveData Data(string worldFolder, PalDB db)
+    {
+        using var game = new StandardSaveGame(worldFolder);
+        if (!game.IsValid) throw new InvalidOperationException($"{worldFolder} isn't a valid world.");
+        return ReadData(game, worldFolder, db);
+    }
+
     // The players' files and Global Pal Storage (in the folder above) go to ReadCharacterData.
     static LevelSaveData ReadData(StandardSaveGame game, string worldFolder, PalDB db)
     {

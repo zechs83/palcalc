@@ -36,6 +36,7 @@ use std::time::{Duration, Instant};
 
 use palcalc_app::Grids;
 use palcalc_app::about::{self, AboutContent, AboutLine};
+use palcalc_app::csv_export;
 use palcalc_app::dashboard::{
     EMPTY_MESSAGE, EMPTY_TITLE, RESET_CONFIRM, RESET_MESSAGE, RESET_TITLE, SEARCH_STOPPED_DELETED,
     TargetPals, card_view, reset_all_settings,
@@ -100,7 +101,7 @@ pub const SAVE_DELAY: Duration = Duration::from_millis(500);
 
 /// Finds Steam saves on this computer.
 pub type Detect = Arc<dyn Fn() -> Vec<DetectedSave> + Send + Sync>;
-/// Opens the file dialog; `None` when nothing was picked.
+/// Opens a file dialog; `None` when nothing was picked.
 pub type Pick = Arc<dyn Fn() -> Option<PathBuf> + Send + Sync>;
 
 /// How slow work (reading a save, finding saves, the file dialog) runs.
@@ -121,6 +122,8 @@ pub struct Options {
     pub home: String,
     pub detect: Detect,
     pub pick: Pick,
+    /// Asks where to write Export Save CSV's file.
+    pub pick_csv: Pick,
     pub background: Background,
     /// [`SAVE_DELAY`]; zero writes at once.
     pub save_delay: Duration,
@@ -139,6 +142,13 @@ impl Options {
                     .add_filter("Palworld save", &["sav"])
                     .add_filter("All files", &["*"])
                     .pick_file()
+            }),
+            pick_csv: Arc::new(|| {
+                rfd::FileDialog::new()
+                    .set_title("Export Save CSV")
+                    .set_file_name(csv_export::DEFAULT_FILE_NAME)
+                    .add_filter("CSV", &["csv"])
+                    .save_file()
             }),
             background: Background::Threads,
             save_delay: SAVE_DELAY,
@@ -162,6 +172,9 @@ struct State {
     loading: bool,
     error: String,
     world: Option<Rc<LoadedWorld>>,
+    /// What the last Export Save CSV did, and whether it failed. Cleared by the next load.
+    export_note: String,
+    export_failed: bool,
     summary: Summary,
     /// The cleaned-up path the shown save was read from.
     loaded_path: String,
@@ -376,6 +389,8 @@ impl App {
                 loading: false,
                 error: String::new(),
                 world: None,
+                export_note: String::new(),
+                export_failed: false,
                 summary: Summary::default(),
                 loaded_path: String::new(),
                 rows: Vec::new(),
@@ -565,6 +580,7 @@ fn connect(ui: &MainWindow, inner: &Rc<Inner>) {
     on!(ls, on_choose, |me, index| me.choose(index));
     on!(ls, on_browse, |me| me.browse());
     on!(ls, on_load, |me| me.start_load());
+    on!(ls, on_export_csv, |me| me.export_csv());
     on!(ls, on_game_text_edited, |me, which, text| me
         .game_text_edited(which, &text));
     on!(ls, on_farms_toggled, |me, checked| me
@@ -1006,6 +1022,8 @@ impl Inner {
             s.loading = true;
             s.error.clear();
             s.world = None;
+            s.export_note.clear();
+            s.export_failed = false;
             s.rows.clear();
             s.tree.clear();
             s.summary = Summary::default();
@@ -1130,6 +1148,48 @@ impl Inner {
                 me.state.borrow_mut().remembered.save_path = folder;
                 me.push();
                 me.start_load();
+            },
+        );
+    }
+
+    /// Export Save CSV: every Pal in the loaded save, written where the user picks (".csv"
+    /// added when the name has no extension, as the original's dialog does). The text is
+    /// made here, since the world stays on this thread; the dialog and the write run in
+    /// the background.
+    fn export_csv(self: &Rc<Self>) {
+        let (text, count) = {
+            let s = self.state.borrow();
+            let Some(world) = s.world.as_ref().filter(|_| !s.loading) else {
+                return;
+            };
+            let grids = grids(&s.remembered.game);
+            let text = csv_export::export(&world.contents, self.db, &grids, csv_export::NEWLINE);
+            (text, world.contents.pals.len())
+        };
+        let pick = self.options.pick_csv.clone();
+        self.spawn(
+            move || {
+                let mut path = catch_unwind(AssertUnwindSafe(|| pick())).ok().flatten()?;
+                if path.extension().is_none() {
+                    path.set_extension("csv");
+                }
+                Some(match std::fs::write(&path, text) {
+                    Ok(()) => Ok(path),
+                    Err(e) => Err((path, e.to_string())),
+                })
+            },
+            move |me, outcome| {
+                let Some(outcome) = outcome else {
+                    return;
+                };
+                {
+                    let mut s = me.state.borrow_mut();
+                    (s.export_note, s.export_failed) = match outcome {
+                        Ok(path) => (csv_export::done_note(count, &path), false),
+                        Err((path, e)) => (format!("Couldn't write {}: {e}", path.display()), true),
+                    };
+                }
+                me.push();
             },
         );
     }
@@ -2906,6 +2966,9 @@ impl Inner {
         ls.set_world_folder(sm.world_folder.as_str().into());
         ls.set_modified_line(sm.modified_line.as_str().into());
         ls.set_can_filter(has_save && !s.loading);
+        ls.set_can_export(has_save && !s.loading);
+        ls.set_export_note(s.export_note.as_str().into());
+        ls.set_export_failed(s.export_failed);
 
         let nav = ui.global::<Nav>();
         let buttons = navigation::buttons(&nav_state(&s, &self.catalogs));
@@ -3534,16 +3597,18 @@ fn picker_rows(s: &State, catalogs: &Catalogs, db: &GameData) -> Vec<DropItem> {
         return Vec::new();
     }
     let skills = skills_now(s, catalogs, db);
-    let filter = s.picker_query.trim();
+    // The original's picker rule (palcalc-app `target::picker_matches`): untrimmed, and an
+    // empty search lists everything.
+    let filter = s.picker_query.as_str();
     if which == 0 {
         return catalogs
             .species
             .iter()
             .enumerate()
+            // Also the row's own text ("#1  Lamball"), so typing what the list shows works.
             .filter(|(_, o)| {
-                filter.is_empty()
+                o.matches(filter)
                     || palcalc_app::load_save::contains_ignore_case(&o.display, filter)
-                    || palcalc_app::load_save::contains_ignore_case(&o.name, filter)
             })
             .map(|(i, o)| DropItem {
                 index: i as i32,
@@ -3559,9 +3624,7 @@ fn picker_rows(s: &State, catalogs: &Catalogs, db: &GameData) -> Vec<DropItem> {
             .passives
             .iter()
             .enumerate()
-            .filter(|(_, o)| {
-                filter.is_empty() || palcalc_app::load_save::contains_ignore_case(&o.name, filter)
-            })
+            .filter(|(_, o)| o.matches(filter))
             .map(|(i, o)| {
                 let warnings = skills.passive_warnings(o.skill);
                 let warning = !warnings.is_empty();
@@ -3580,11 +3643,7 @@ fn picker_rows(s: &State, catalogs: &Catalogs, db: &GameData) -> Vec<DropItem> {
             .attacks
             .iter()
             .enumerate()
-            .filter(|(_, o)| {
-                filter.is_empty()
-                    || palcalc_app::load_save::contains_ignore_case(&o.name, filter)
-                    || palcalc_app::load_save::contains_ignore_case(&o.element, filter)
-            })
+            .filter(|(_, o)| o.matches(filter))
             .map(|(i, o)| {
                 let warnings = skills.attack_warnings(o.skill);
                 let warning = !warnings.is_empty();

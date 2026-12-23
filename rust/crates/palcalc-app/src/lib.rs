@@ -26,9 +26,11 @@
 //! - the Breeding Dashboard & Tree workspace ([`dashboard`], `tests/dashboard_parity.rs`):
 //!   Target Pals cards, their labels, Reset All Settings, and Start here next time;
 //! - the breeding tree ([`tree`], `tests/tree_parity.rs`): cards, connectors, and zoom;
-//! - the About overlay's credits and the license titles ([`about`]).
+//! - the About overlay's credits and the license titles ([`about`]);
+//! - Export Save CSV ([`csv_export`], `tests/csv_export_parity.rs`).
 
 pub mod about;
+pub mod csv_export;
 pub mod dashboard;
 pub mod dotnet_path;
 pub mod english;

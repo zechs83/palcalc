@@ -1,5 +1,6 @@
 // fuzzy-scores <pairs.json> <out> and passive-search <queries.json> <out>, for
-// rust/crates/palcalc-app/tests/passive_search_parity.rs.
+// rust/crates/palcalc-app/tests/passive_search_parity.rs, and picker-search
+// <queries.json> <out> for rust/crates/palcalc-app/tests/picker_search_parity.rs.
 //
 // fuzzy-scores: for each [a, b] pair, FuzzySharp's own scores (the package the original app
 // uses, at the same version): [Ratio, PartialRatio, TokenSortRatio, TokenSetRatio,
@@ -10,6 +11,12 @@
 // order. The rows and the match rule are copied from PassiveSkillViewModel (English names
 // and descriptions) and PassivesSearchWindow.Matches. A missing description is searched as
 // empty text, as the Rust side does (the original would fail on one).
+//
+// picker-search: for each query, the internal names the original's Target pickers list:
+// {"species": [...], "passives": [...], "attacks": [...]}. The rule is copied from
+// AutoCompleteComboBoxSearchSettings, and the searched texts from the pickers'
+// TextSearch.TextPath: the Pal's label "Name (#12.1)" (PalViewModel.Label), the passive's
+// name, and the inheritable attack's name, each in English.
 //
 // Both use en-US, the culture the original's sorting and lowercasing assume here.
 using System.Globalization;
@@ -65,6 +72,42 @@ static class FuzzyDump
             foreach (var p in all.Where(p => string.IsNullOrEmpty(searchText) || Matches(p.Name) || Matches(p.Description)))
                 w.WriteStringValue(p.Passive.InternalName);
             w.WriteEndArray();
+        }
+        w.WriteEndArray();
+    }
+
+    public static void WritePickers(Utf8JsonWriter w, string queriesPath)
+    {
+        CultureInfo.CurrentCulture = new CultureInfo("en-US");
+        var db = PalDB.LoadEmbedded();
+        var species = db.Pals
+            .Select(p => (p.InternalName, Text: $"{p.LocalizedNames?.GetValueOrElse("en", p.Name) ?? p.Name} (#{p.Id})"))
+            .ToList();
+        var passives = db.StandardPassiveSkills
+            .Select(p => (p.InternalName, Text: p.LocalizedNames?.GetValueOrElse("en", p.Name) ?? p.Name))
+            .ToList();
+        var attacks = db.ActiveSkills
+            .Where(a => a.CanInherit)
+            .Select(a => (a.InternalName, Text: a.LocalizedNames?.GetValueOrElse("en", a.Name) ?? a.Name))
+            .ToList();
+
+        using var queries = JsonDocument.Parse(File.ReadAllBytes(queriesPath));
+        w.WriteStartArray();
+        foreach (var query in queries.RootElement.EnumerateArray())
+        {
+            var q = query.GetString()!;
+            // AutoCompleteComboBoxSearchSettings.GetFilter.
+            bool Matches(string text) =>
+                text.Contains(q, StringComparison.InvariantCultureIgnoreCase) || Fuzz.PartialRatio(q.ToLower(), text.ToLower()) > 80;
+            w.WriteStartObject();
+            foreach (var (key, list) in new[] { ("species", species), ("passives", passives), ("attacks", attacks) })
+            {
+                w.WriteStartArray(key);
+                foreach (var item in list.Where(i => Matches(i.Text)))
+                    w.WriteStringValue(item.InternalName);
+                w.WriteEndArray();
+            }
+            w.WriteEndObject();
         }
         w.WriteEndArray();
     }

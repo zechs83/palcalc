@@ -17,6 +17,8 @@ What changed in each version of Rusty PalCalc, newest first.
 - Passive skill rank icons on the breeding tree are now the game's own icons, so the higher ranks are no longer squashed or overlapped.
 - Hovering a greyed-out skill in the Target pickers now shows why it can't be used (the reasons didn't appear before).
 - Fixed the Target editor staying locked after a search finished or was canceled, if a skills tab was clicked while it ran.
+- The Pal, passive, and attack pickers on the Target editor now also find near matches, so a small typo like "lmaball" still finds Lamball. Typing a Paldeck number lists every Pal whose number contains it.
+- New Export Save CSV button on the Load save tab and in the dashboard's Save pane. It writes every Pal in your save to a spreadsheet file: species, gender, level, owner, location, map coordinates of its base, IVs, passives, and attacks.
 
 ## 0.1.0-beta.2 - Dec 23, 2026
 
