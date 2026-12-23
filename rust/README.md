@@ -2,7 +2,7 @@
 
 Rusty PalCalc is a Rust rewrite of PalCalc. The original PalCalc is by Tyler Camp (MIT License). Game data still comes from upstream's `PalCalc.Model/db.json` and `breeding.json`, so Palworld updates can be synced from upstream and then checked against the C# engine.
 
-The program version is 0.1.0-beta. What it does for players is in the [main README](../README.md).
+The program version is 0.1.0-beta.2. What it does for players is in the [main README](../README.md).
 
 ## What's here
 
