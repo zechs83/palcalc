@@ -1,0 +1,146 @@
+// The Help menu in the tab bar, in the original's order: Debug Logging, Export Crash Log,
+// Check for Updates (shown but not working yet), and About. Rust (src/app.rs) answers
+// the callbacks; palcalc-app's log_file and crash_log modules do the work.
+import { Button, Palette } from "std-widgets.slint";
+import { Theme, Check, InvalidText, Card } from "widgets.slint";
+import { About } from "about.slint";
+
+export global HelpMenu {
+    in property <bool> debug-logging;
+    // True while a crash log is being written.
+    in property <bool> exporting;
+    // What the last Export Crash Log did, shown in a box until OK; red when it failed.
+    in property <string> notice;
+    in property <bool> notice-failed;
+    callback debug-logging-toggled();
+    callback export-crash-log();
+    callback notice-closed();
+}
+
+// One menu line. A disabled line keeps its tooltip, so it can say why.
+component MenuRow inherits Rectangle {
+    in property <string> text;
+    in property <string> help;
+    in property <bool> enabled: true;
+    callback clicked;
+
+    height: 32px;
+    border-radius: 4px;
+    background: area.has-hover && root.enabled ? Palette.accent-background.transparentize(0.7) : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+
+    Text {
+        x: 10px;
+        height: parent.height;
+        text: root.text;
+        vertical-alignment: center;
+        color: root.enabled ? Palette.foreground : Theme.muted;
+    }
+    area := TouchArea {
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            if (root.enabled) { root.clicked(); }
+        }
+        if root.help != "": Tooltip { text: @markdown("\{root.help}"); }
+    }
+}
+
+// The Help button and its menu, which opens below it, lined up on its right edge.
+export component HelpButton inherits Rectangle {
+    width: button.preferred-width;
+    height: button.preferred-height;
+
+    button := Button {
+        width: parent.width;
+        height: parent.height;
+        text: "Help";
+        clicked => { menu.show(); }
+    }
+
+    menu := PopupWindow {
+        x: root.width - 260px;
+        y: root.height + 4px;
+        width: 260px;
+        height: rows.preferred-height;
+
+        Rectangle {
+            background: Palette.alternate-background;
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: Palette.border;
+            drop-shadow-blur: 12px;
+            drop-shadow-color: #0008;
+
+            rows := VerticalLayout {
+                padding: 6px;
+                spacing: 2px;
+                Rectangle {
+                    height: 32px;
+                    Check {
+                        x: 10px;
+                        width: parent.width - 20px;
+                        y: (parent.height - self.height) / 2;
+                        text: "Debug Logging";
+                        state: HelpMenu.debug-logging ? 1 : 0;
+                        help: "Add more detail to the log file until the app closes. Turn it on, then repeat the problem you want to report.";
+                        clicked => { HelpMenu.debug-logging-toggled(); }
+                    }
+                }
+                MenuRow {
+                    text: "Export Crash Log…";
+                    enabled: !HelpMenu.exporting;
+                    help: "Save a ZIP to attach to a bug report: your settings, Target Pals, presets, saved paths, log files, and the last two saves you loaded. It includes your save files, so share it only with people you trust.";
+                    clicked => { HelpMenu.export-crash-log(); }
+                }
+                MenuRow {
+                    text: "Check for Updates";
+                    enabled: false;
+                    help: "Not available yet.";
+                }
+                MenuRow {
+                    text: "About";
+                    help: "Who wrote Rusty PalCalc, and the licenses.";
+                    clicked => { About.open(); }
+                }
+            }
+        }
+    }
+}
+
+// What Export Crash Log did, until OK.
+export component CrashLogNotice inherits Rectangle {
+    background: #000a;
+    TouchArea { }
+    Card {
+        width: min(460px, parent.width - 40px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        height: box.preferred-height;
+        box := VerticalLayout {
+            padding: 20px;
+            spacing: 16px;
+            Text {
+                text: "Export Crash Log";
+                font-size: 18px;
+                font-weight: 600;
+            }
+            if !HelpMenu.notice-failed: Text {
+                text: HelpMenu.notice;
+                wrap: word-wrap;
+            }
+            if HelpMenu.notice-failed: InvalidText { text: HelpMenu.notice; }
+            HorizontalLayout {
+                alignment: end;
+                Button {
+                    text: "OK";
+                    primary: true;
+                    min-width: 96px;
+                    clicked => { HelpMenu.notice-closed(); }
+                }
+            }
+        }
+    }
+}

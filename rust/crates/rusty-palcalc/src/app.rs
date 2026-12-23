@@ -75,6 +75,7 @@ use palcalc_app::target::{
 use palcalc_app::tree::{
     self, PassiveRole, PassiveTier, TreeInput, TreeLayout, TreeSource, ViewState,
 };
+use palcalc_app::{crash_log, log_file};
 use palcalc_data::{AttackIdx, GameData, Gender, PassiveIdx};
 use palcalc_savegame::LoadedWorld;
 use palcalc_solver::native::{Prepared, SolverData};
@@ -84,9 +85,10 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, Vec
 use crate::portraits::portrait;
 use crate::{
     About, AboutLineItem, AboutPartItem, AboutTranslationItem, ContainerItem, Crash, Dashboard,
-    Dialog, DropItem, Filters, LicenseItem, LoadSave, MainWindow, Nav, PalCheckItem, PalRowItem,
-    PassiveSearch, PassiveSearchRow, PathItem, PresetItem, ResultTableItem, SaveChoiceItem, Solve,
-    SurgeryItem, Target, TargetCardItem, TreeCardItem, TreePassiveItem, TreeRowItem,
+    Dialog, DropItem, Filters, HelpMenu, LicenseItem, LoadSave, MainWindow, Nav, PalCheckItem,
+    PalRowItem, PassiveSearch, PassiveSearchRow, PathItem, PresetItem, ResultTableItem,
+    SaveChoiceItem, Solve, SurgeryItem, Target, TargetCardItem, TreeCardItem, TreePairItem,
+    TreePassiveItem, TreeRowItem,
 };
 
 const LICENSE_PROGRAM: &str = include_str!("../Licenses/RUSTY-PALCALC.txt");
@@ -124,6 +126,8 @@ pub struct Options {
     pub pick: Pick,
     /// Asks where to write Export Save CSV's file.
     pub pick_csv: Pick,
+    /// Asks where to write Export Crash Log's ZIP.
+    pub pick_crash_log: Pick,
     pub background: Background,
     /// [`SAVE_DELAY`]; zero writes at once.
     pub save_delay: Duration,
@@ -148,6 +152,13 @@ impl Options {
                     .set_title("Export Save CSV")
                     .set_file_name(csv_export::DEFAULT_FILE_NAME)
                     .add_filter("CSV", &["csv"])
+                    .save_file()
+            }),
+            pick_crash_log: Arc::new(|| {
+                rfd::FileDialog::new()
+                    .set_title("Export Crash Log")
+                    .set_file_name(crash_log::DEFAULT_FILE_NAME)
+                    .add_filter("ZIP", &["zip"])
                     .save_file()
             }),
             background: Background::Threads,
@@ -200,6 +211,12 @@ struct State {
     open_dashboard_after_load: bool,
     settings_dirty: bool,
     crash_showing: bool,
+    /// The saves loaded this session, for Export Crash Log. Not saved.
+    recent_saves: crash_log::RecentSaves,
+    /// Export Crash Log: running, and what the last one did (red when it failed).
+    crash_log_exporting: bool,
+    crash_log_notice: String,
+    crash_log_failed: bool,
     /// The surgery list's search box. Not saved.
     surgery_query: String,
     /// A search is running or paused. Option boxes stay locked until it ends.
@@ -373,7 +390,7 @@ impl App {
         let (settings, targets, presets, paths) = (
             store.load_settings(),
             store.load_targets(),
-            store.load_presets(),
+            store.load_presets_or_builtin(),
             store.load_paths(),
         );
         remembered.restore(db, &settings, &targets, &presets);
@@ -408,6 +425,10 @@ impl App {
                 open_dashboard_after_load: false,
                 settings_dirty: false,
                 crash_showing: false,
+                recent_saves: crash_log::RecentSaves::default(),
+                crash_log_exporting: false,
+                crash_log_notice: String::new(),
+                crash_log_failed: false,
                 surgery_query: String::new(),
                 solve_running: false,
                 solve_paused: false,
@@ -696,6 +717,14 @@ fn connect(ui: &MainWindow, inner: &Rc<Inner>) {
         .select_tab(navigation::DASHBOARD_TAB as i32));
     on!(crash, on_open_log_folder, |me| {
         let _ = open::that_detached(&me.options.data_folder);
+    });
+    let help = ui.global::<HelpMenu>();
+    on!(help, on_debug_logging_toggled, |me| me
+        .toggle_debug_logging());
+    on!(help, on_export_crash_log, |me| me.export_crash_log());
+    on!(help, on_notice_closed, |me| {
+        me.state.borrow_mut().crash_log_notice.clear();
+        me.push();
     });
     on!(crash, on_report, |_me| {
         let _ = open::that_detached(ISSUES_URL);
@@ -1080,6 +1109,7 @@ impl Inner {
                         &s.remembered.recent_saves,
                         recent_entry(&world, DateTime::now_utc()),
                     );
+                    s.recent_saves.note(&world.world_folder);
                     s.world = Some(Rc::new(world));
                     Self::restore_saved_sessions(self.db, &mut s);
                     true
@@ -1156,6 +1186,64 @@ impl Inner {
     /// added when the name has no extension, as the original's dialog does). The text is
     /// made here, since the world stays on this thread; the dialog and the write run in
     /// the background.
+    /// Help > Debug Logging. Only the log changes; the window shows the new state.
+    fn toggle_debug_logging(self: &Rc<Self>) {
+        let on = !log_file::debug_logging();
+        log::info!("Debug logging turned {}", if on { "on" } else { "off" });
+        log_file::set_debug_logging(on);
+        self.push();
+    }
+
+    /// Help > Export Crash Log (also on the crash box): asks where, then writes the ZIP
+    /// in the background, since a save folder can be big.
+    fn export_crash_log(self: &Rc<Self>) {
+        let saves = {
+            let mut s = self.state.borrow_mut();
+            if s.crash_log_exporting {
+                return;
+            }
+            s.crash_log_exporting = true;
+            s.recent_saves.folders().to_vec()
+        };
+        self.push();
+        let pick = self.options.pick_crash_log.clone();
+        let data_folder = self.options.data_folder.clone();
+        self.spawn(
+            move || {
+                let mut out = catch_unwind(AssertUnwindSafe(|| pick())).ok().flatten()?;
+                if out.extension().is_none() {
+                    out.set_extension("zip");
+                }
+                let entries = crash_log::entries(&data_folder, &saves, &out);
+                log::debug!(
+                    "Writing a crash log with {} files to {}",
+                    entries.len(),
+                    out.display()
+                );
+                Some(crash_log::write_zip(&out, &entries).map(|()| out))
+            },
+            |me, outcome| {
+                {
+                    let mut s = me.state.borrow_mut();
+                    s.crash_log_exporting = false;
+                    match outcome {
+                        None => {}
+                        Some(Ok(path)) => {
+                            s.crash_log_notice = format!("Crash log saved to {}.", path.display());
+                            s.crash_log_failed = false;
+                        }
+                        Some(Err(e)) => {
+                            log::warn!("Couldn't write the crash log: {e}");
+                            s.crash_log_notice = format!("{} {e}", crash_log::FAILED);
+                            s.crash_log_failed = true;
+                        }
+                    }
+                }
+                me.push();
+            },
+        );
+    }
+
     fn export_csv(self: &Rc<Self>) {
         let (text, count) = {
             let s = self.state.borrow();
@@ -2522,6 +2610,16 @@ impl Inner {
             .map(|&i| world.contents.pals[i].clone())
             .collect();
         let sources = palcalc_app::source_pals(&pals);
+        log::debug!(
+            "Search starting for {} ({:?}): {} required and {} optional passives, {} attacks; {} source Pals; limits {:?}",
+            self.db.pal(target.pal).name,
+            target.gender,
+            target.required_passives.len(),
+            target.optional_passives.len(),
+            target.required_attacks.len(),
+            pals.len(),
+            limits
+        );
         let prepared = match solver.request(
             self.db,
             &target,
@@ -2717,6 +2815,19 @@ impl Inner {
             s.solve_captured = None;
             s.solve_show_step = false;
             s.solve_step_detail.clear();
+            match &result {
+                Ok(solution) => log::debug!(
+                    "Search {} after {}: {} paths",
+                    if solution.is_canceled {
+                        "canceled"
+                    } else {
+                        "finished"
+                    },
+                    s.solve_elapsed,
+                    solution.paths.len()
+                ),
+                Err(error) => log::debug!("Search failed after {}: {error}", s.solve_elapsed),
+            }
             let scroll = match result {
                 Ok(solution) if solution.is_canceled => {
                     s.solve_rows.clear();
@@ -2985,6 +3096,11 @@ impl Inner {
         ui.global::<Target>().set_can_edit(!s.solve_running);
 
         ui.global::<Crash>().set_visible(s.crash_showing);
+        let help = ui.global::<HelpMenu>();
+        help.set_debug_logging(log_file::debug_logging());
+        help.set_exporting(s.crash_log_exporting);
+        help.set_notice(s.crash_log_notice.as_str().into());
+        help.set_notice_failed(s.crash_log_failed);
         drop(s);
         self.push_slot_warnings();
         self.push_about();
@@ -3739,6 +3855,17 @@ fn tree_card_item(node: &tree::TreeNode) -> TreeCardItem {
         checked: false,
         complete: false,
         pills_top: node.pills_top as f32,
+        pair: ModelRc::new(VecModel::from(
+            node.pair
+                .iter()
+                .map(|side| TreePairItem {
+                    gender_label: side.gender_label.as_str().into(),
+                    gender_symbol: side.gender_symbol.as_str().into(),
+                    owner: side.owner_text.as_str().into(),
+                    location: side.location_text.as_str().into(),
+                })
+                .collect::<Vec<_>>(),
+        )),
     }
 }
 

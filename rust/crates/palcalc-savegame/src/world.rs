@@ -527,8 +527,8 @@ fn is_part_of(name: &str, base: &str) -> bool {
 
 /// The files in `folder` making up `base`, in order of their names (by character code; C#
 /// sorts by the language's rules, which can order `-` and `_` the other way). Empty if the
-/// folder can't be read.
-fn parts(folder: &Path, base: &str) -> Vec<PathBuf> {
+/// folder can't be read. Also used for Export Crash Log, to copy the same files.
+pub fn parts(folder: &Path, base: &str) -> Vec<PathBuf> {
     let mut found: Vec<(String, PathBuf)> = std::fs::read_dir(folder)
         .into_iter()
         .flatten()
