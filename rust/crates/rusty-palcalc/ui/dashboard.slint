@@ -972,10 +972,11 @@ export component DashboardPage inherits Rectangle {
                                 horizontal-stretch: 1;
                             }
                             Button {
-                                text: "Reset";
+                                text: "Reset All";
                                 enabled: Target.can-edit;
                                 min-width: 72px;
                                 clicked => { Target.reset(); }
+                                Tooltip { text: @markdown("Clear the whole Target: Pal, gender, skills, and IVs."); }
                             }
                         }
                         TargetEditorForm { narrow: true; }

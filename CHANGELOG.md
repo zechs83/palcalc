@@ -24,6 +24,8 @@ What changed in each version of Rusty PalCalc, newest first.
 - The **About** button is now a **Help** menu with Debug Logging, Export Crash Log, Check for Updates (not working yet), and About.
 - **Debug Logging** adds more detail to the log until the app closes. Turn it on, then repeat a problem before reporting it.
 - **Export Crash Log** saves a ZIP to attach to a bug report: your settings, Target Pals, presets, saved paths, log files, and the last two saves you loaded. It includes your save files, so share it only with people you trust. It's also on the "Something went wrong" box.
+- The Target editor's Minimum IVs box and skills box each have their own **Reset** button, which clears only that box. The Reset button at the top is now **Reset All** and clears the whole Target.
+- Fixed a minimum IV box keeping its number after Reset when you had typed in it.
 
 ## 0.1.0-beta.2 - Dec 23, 2026
 
