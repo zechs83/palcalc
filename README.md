@@ -4,7 +4,7 @@
 
 Rusty PalCalc was written by [zechs83](https://github.com/zechs83), based on the original [PalCalc by Tyler Camp](https://github.com/tylercamp/palcalc). It reads a Palworld save, searches for breeding paths from the Pals you already own, and shows those paths as a breeding tree.
 
-This is the first version, **0.1.0-beta**. Expect rough edges, and please [report problems](https://github.com/zechs83/palcalc/issues).
+The current version is **0.1.0-beta.2**. Expect rough edges, and please [report problems](https://github.com/zechs83/palcalc/issues).
 
 The program runs on your computer and reads save files directly. It never changes a save.
 
