@@ -175,6 +175,7 @@ impl Remembered {
                     t.clone_into(target);
                 }
             }
+            solver.note_numbers();
             if let Some(cakes) = x.allow_special_cakes_for_passives {
                 solver.allow_special_cakes_for_passives = cakes;
             }
@@ -560,6 +561,13 @@ pub struct SolverBoxes {
     pub max_input_irrelevant_passives: String,
     pub max_bred_irrelevant_passives: String,
     pub allow_special_cakes_for_passives: bool,
+    /// The last numbers the Breeding steps and Wild pals boxes held, kept the way the
+    /// original's number boxes keep them: text that isn't a number leaves the value as it
+    /// was, and a number below the minimum counts as the minimum (1 step, 0 wild Pals).
+    /// The Target pickers' skill warnings use these; the search reads the text. Change
+    /// the two boxes with the setters below so these follow.
+    pub last_breeding_steps: i32,
+    pub last_wild_pals: i32,
     /// The C# app's solver choice, kept for the file (see `SolverSettingsState::solver`).
     pub use_rust_solver: bool,
 }
@@ -579,6 +587,8 @@ impl Default for SolverBoxes {
             max_input_irrelevant_passives: "3".into(),
             max_bred_irrelevant_passives: "1".into(),
             allow_special_cakes_for_passives: false,
+            last_breeding_steps: 10,
+            last_wild_pals: 1,
             use_rust_solver: true,
         }
     }
@@ -591,6 +601,7 @@ impl SolverBoxes {
             return;
         }
         text.clone_into(&mut self.max_breeding_steps);
+        self.note_numbers();
         let in_range = |t: &str, max| parse_int(t).filter(|v| (1..=max).contains(v));
         if let (Some(steps), Some(iterations)) = (
             in_range(text, MAX_BREEDING_STEPS),
@@ -598,6 +609,22 @@ impl SolverBoxes {
         ) && iterations < steps
         {
             self.max_solver_iterations = steps.to_string();
+        }
+    }
+
+    /// Typing in Wild pals.
+    pub fn set_max_wild_pals(&mut self, text: &str) {
+        text.clone_into(&mut self.max_wild_pals);
+        self.note_numbers();
+    }
+
+    /// Updates [`Self::last_breeding_steps`] and [`Self::last_wild_pals`] from the boxes.
+    pub fn note_numbers(&mut self) {
+        if let Some(steps) = parse_int(&self.max_breeding_steps) {
+            self.last_breeding_steps = steps.max(1);
+        }
+        if let Some(wild) = parse_int(&self.max_wild_pals) {
+            self.last_wild_pals = wild.max(0);
         }
     }
 }
@@ -1015,6 +1042,22 @@ fn culture_weight(c: char) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn solver_boxes_keep_the_last_number() {
+        let mut b = SolverBoxes::default();
+        assert_eq!((b.last_breeding_steps, b.last_wild_pals), (10, 1));
+        b.set_max_breeding_steps("4");
+        b.set_max_wild_pals("0");
+        assert_eq!((b.last_breeding_steps, b.last_wild_pals), (4, 0));
+        // Text that isn't a number keeps the last one; below the minimum counts as it.
+        b.set_max_breeding_steps("x");
+        b.set_max_wild_pals("");
+        assert_eq!((b.last_breeding_steps, b.last_wild_pals), (4, 0));
+        b.set_max_breeding_steps("0");
+        b.set_max_wild_pals("-3");
+        assert_eq!((b.last_breeding_steps, b.last_wild_pals), (1, 0));
+    }
 
     #[test]
     fn whole_numbers_like_csharp() {

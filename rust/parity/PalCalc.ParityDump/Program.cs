@@ -7,6 +7,7 @@
 //   PalCalc.ParityDump save-parts <folder> <out.json>
 //   PalCalc.ParityDump load-world <folder> <out.json>
 //   PalCalc.ParityDump csharp-solve <scenarios.json> <out.json>
+//   PalCalc.ParityDump skill-availability <scenarios.json> <out.json>
 //
 // game-data: everything PalCalc.Model reads from db.json and breeding.json, plus the answers
 // its lookups give (PalDB, PalBreedingDB, PalExtensions), in the same layout
@@ -30,6 +31,9 @@
 //
 // csharp-solve: the C# solver's best path for each scenario, on one thread, for
 // rust/crates/palcalc-solver and palcalc-app (see CsharpSolve.cs).
+//
+// skill-availability: which passives and attacks the Target tab marks as unavailable, and
+// why, for rust/crates/palcalc-app (see SkillAvailability.cs).
 
 using System.Text;
 using System.Text.Json;
@@ -97,6 +101,14 @@ switch (args)
             return 0;
         }
 
+    case ["skill-availability", var scenarios, var outPath]:
+        {
+            using var file = File.Create(outPath);
+            using var w = new Utf8JsonWriter(file, new JsonWriterOptions { Indented = false });
+            SkillAvailability.Write(w, scenarios);
+            return 0;
+        }
+
     default:
         Console.Error.WriteLine("usage: PalCalc.ParityDump game-data <out.json>");
         Console.Error.WriteLine("       PalCalc.ParityDump save-hashes <folder> <out.json>");
@@ -105,6 +117,7 @@ switch (args)
         Console.Error.WriteLine("       PalCalc.ParityDump save-parts <folder> <out.json>");
         Console.Error.WriteLine("       PalCalc.ParityDump load-world <folder> <out.json>");
         Console.Error.WriteLine("       PalCalc.ParityDump csharp-solve <scenarios.json> <out.json>");
+        Console.Error.WriteLine("       PalCalc.ParityDump skill-availability <scenarios.json> <out.json>");
         return 2;
 }
 
