@@ -76,6 +76,9 @@ export struct TreeCardItem {
     pills-top: float,
     // A combined owned card's male and female Pals; empty on other cards.
     pair: [TreePairItem],
+    // How many different breedings use this Pal as a parent; "Used 3×" shows when
+    // it's more than one.
+    uses: int,
 }
 
 export global Dashboard {
@@ -224,9 +227,11 @@ component TreeCardView inherits Rectangle {
                 horizontal-stretch: 1;
                 spacing: 1px * root.zoom;
                 alignment: start;
+                // The title row keeps clear of the completion circle in the corner.
                 HorizontalLayout {
                     spacing: 4px * root.zoom;
                     alignment: start;
+                    padding-right: card.checkable ? 18px * root.zoom : 0px;
                     Text {
                         text: card.title;
                         font-size: 14px * root.zoom;
@@ -247,6 +252,27 @@ component TreeCardView inherits Rectangle {
                         font-size: 14px * root.zoom;
                         color: #C084FC;
                         vertical-alignment: center;
+                    }
+                    // The same Pal feeds several breedings: one card per use, as in
+                    // the original, each saying how many there are.
+                    if card.uses > 1: VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            height: 16px * root.zoom;
+                            width: uses-text.preferred-width + 10px * root.zoom;
+                            border-radius: 8px * root.zoom;
+                            background: #F59E0B33;
+                            border-width: 1px * root.zoom;
+                            border-color: #F59E0B;
+                            uses-text := Text {
+                                text: "Used \{card.uses}×";
+                                font-size: 10px * root.zoom;
+                                font-weight: 600;
+                                color: #FCD34D;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
                     }
                 }
                 if card.owner != "": Text {
@@ -972,10 +998,11 @@ export component DashboardPage inherits Rectangle {
                                 horizontal-stretch: 1;
                             }
                             Button {
-                                text: "Reset";
+                                text: "Reset All";
                                 enabled: Target.can-edit;
                                 min-width: 72px;
                                 clicked => { Target.reset(); }
+                                Tooltip { text: @markdown("Clear the whole Target: Pal, gender, skills, and IVs."); }
                             }
                         }
                         TargetEditorForm { narrow: true; }

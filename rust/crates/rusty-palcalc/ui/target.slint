@@ -22,9 +22,11 @@ export global Target {
     in property <[string]> required-warnings;
     in property <[string]> optional-warnings;
     in property <[string]> attack-warnings;
-    in property <string> min-hp;
-    in property <string> min-attack;
-    in property <string> min-defense;
+    // In-out so the IV boxes bind both ways: a one-way binding stops following once
+    // someone types, and the Reset buttons couldn't empty the box.
+    in-out property <string> min-hp;
+    in-out property <string> min-attack;
+    in-out property <string> min-defense;
     in property <bool> hp-ok: true;
     in property <bool> attack-ok: true;
     in property <bool> defense-ok: true;
@@ -59,7 +61,10 @@ export global Target {
     callback slot-cleared(which: int);
     callback gender-picked(index: int);
     callback iv-edited(which: int, text: string);
+    // Reset All, and the Minimum IVs and skills boxes' own Reset buttons.
     callback reset();
+    callback ivs-reset();
+    callback skills-reset();
     callback skills-tab-picked(index: int);
     callback presets-toggled();
     callback preset-apply(index: int);
@@ -296,6 +301,16 @@ export component TargetEditorForm inherits VerticalLayout {
                                 clicked => { Target.skills-tab-picked(2); }
                             }
                             Rectangle { horizontal-stretch: 1; }
+                            VerticalLayout {
+                                alignment: center;
+                                Button {
+                                    text: "Reset";
+                                    enabled: Target.can-edit;
+                                    accessible-label: "Reset skills";
+                                    clicked => { Target.skills-reset(); }
+                                    Tooltip { text: @markdown("Clear every required, optional, and attack skill."); }
+                                }
+                            }
                         }
                         if Target.skills-tab == 0: VerticalLayout {
                             spacing: 6px;
@@ -389,7 +404,22 @@ export component TargetEditorForm inherits VerticalLayout {
                     VerticalLayout {
                         padding: 10px;
                         spacing: 8px;
-                        Text { text: "Minimum IVs"; font-weight: 600; }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Text {
+                                text: "Minimum IVs";
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            Button {
+                                text: "Reset";
+                                enabled: Target.can-edit;
+                                accessible-label: "Reset minimum IVs";
+                                clicked => { Target.ivs-reset(); }
+                                Tooltip { text: @markdown("Clear the three minimum IV boxes."); }
+                            }
+                        }
                         MutedText {
                             text: "Enter the lowest IV you want for each stat, from 0 to 100. Leave a box blank (or 0) to accept any value.";
                         }
@@ -403,7 +433,7 @@ export component TargetEditorForm inherits VerticalLayout {
                                 LineEdit {
                                     width: 64px;
                                     enabled: Target.can-edit;
-                                    text: Target.min-hp;
+                                    text <=> Target.min-hp;
                                     placeholder-text: "Any";
                                     accessible-label: "Minimum HP IV";
                                     edited(text) => { Target.iv-edited(0, text); }
@@ -416,7 +446,7 @@ export component TargetEditorForm inherits VerticalLayout {
                                 LineEdit {
                                     width: 64px;
                                     enabled: Target.can-edit;
-                                    text: Target.min-attack;
+                                    text <=> Target.min-attack;
                                     placeholder-text: "Any";
                                     accessible-label: "Minimum Attack IV";
                                     edited(text) => { Target.iv-edited(1, text); }
@@ -429,7 +459,7 @@ export component TargetEditorForm inherits VerticalLayout {
                                 LineEdit {
                                     width: 64px;
                                     enabled: Target.can-edit;
-                                    text: Target.min-defense;
+                                    text <=> Target.min-defense;
                                     placeholder-text: "Any";
                                     accessible-label: "Minimum Defense IV";
                                     edited(text) => { Target.iv-edited(2, text); }
@@ -446,7 +476,7 @@ export component TargetEditorForm inherits VerticalLayout {
                                 LineEdit {
                                     width: 64px;
                                     enabled: Target.can-edit;
-                                    text: Target.min-hp;
+                                    text <=> Target.min-hp;
                                     placeholder-text: "Any";
                                     accessible-label: "Minimum HP IV";
                                     edited(text) => { Target.iv-edited(0, text); }
@@ -459,7 +489,7 @@ export component TargetEditorForm inherits VerticalLayout {
                                 LineEdit {
                                     width: 64px;
                                     enabled: Target.can-edit;
-                                    text: Target.min-attack;
+                                    text <=> Target.min-attack;
                                     placeholder-text: "Any";
                                     accessible-label: "Minimum Attack IV";
                                     edited(text) => { Target.iv-edited(1, text); }
@@ -472,7 +502,7 @@ export component TargetEditorForm inherits VerticalLayout {
                                 LineEdit {
                                     width: 64px;
                                     enabled: Target.can-edit;
-                                    text: Target.min-defense;
+                                    text <=> Target.min-defense;
                                     placeholder-text: "Any";
                                     accessible-label: "Minimum Defense IV";
                                     edited(text) => { Target.iv-edited(2, text); }
@@ -524,10 +554,11 @@ export component TargetPage inherits Rectangle {
                         horizontal-stretch: 1;
                     }
                     Button {
-                        text: "Reset";
+                        text: "Reset All";
                         enabled: Target.can-edit;
                         min-width: 72px;
                         clicked => { Target.reset(); }
+                        Tooltip { text: @markdown("Clear the whole Target: Pal, gender, skills, and IVs."); }
                     }
                 }
                 Text {
