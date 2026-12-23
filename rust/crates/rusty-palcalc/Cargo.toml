@@ -3,7 +3,7 @@
 # Oodle decoder (palcalc-ooz); the other crates stay MIT.
 [package]
 name = "rusty-palcalc"
-version = "0.1.0-beta.2"
+version = "0.1.0-beta.3"
 edition.workspace = true
 license = "GPL-3.0-or-later"
 publish.workspace = true
