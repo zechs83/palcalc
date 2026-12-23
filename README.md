@@ -4,7 +4,7 @@
 
 Rusty PalCalc was written by [zechs83](https://github.com/zechs83), based on the original [PalCalc by Tyler Camp](https://github.com/tylercamp/palcalc). It reads a Palworld save, searches for breeding paths from the Pals you already own, and shows those paths as a breeding tree.
 
-This is the first version, **0.1.0 beta**. Expect rough edges, and please [report problems](https://github.com/zechs83/palcalc/issues).
+This is the first version, **0.1.0-beta**. Expect rough edges, and please [report problems](https://github.com/zechs83/palcalc/issues).
 
 The program runs on your computer and reads save files directly. It never changes a save.
 
@@ -80,6 +80,12 @@ The **Target** tab starts empty every time. Each Target Pal card keeps its last 
 
 The Rust workspace, its crates, and the test commands are described in [rust/README.md](rust/README.md). The original Windows PalCalc projects stay in this repository, so game-data updates can be synced from upstream and the C# engine can stay the reference for tests.
 
+## Disclaimer
+
+Rusty PalCalc is free software, provided as is, with no warranty of any kind. You use it at your own risk. The authors aren't liable for any damage or loss from using it, including lost or damaged save files. It only reads your saves and never changes them, but keep backups anyway. The exact terms are in sections 15 and 16 of the [GPL-3.0](rust/crates/palcalc-ooz/COPYING).
+
+Rusty PalCalc is an independent project and is not affiliated with Palworld or Pocket Pair, Inc. All Palworld assets, including the Pal portraits, are owned by Pocket Pair, Inc.
+
 ## License
 
-Rusty PalCalc as a whole is covered by the GPL-3.0 (it includes a GPL Oodle decoder and uses Slint under its GPL option). Most of the Rust crates and the original PalCalc code are MIT. See [rust/README.md](rust/README.md#licenses) and [LICENSE.txt](LICENSE.txt).
+Rusty PalCalc is free software under the GPL-3.0-or-later. It includes a GPL Oodle decoder and uses Slint under its GPL-3.0 option, so copies of the whole program are shared under GPL version 3. Its libraries and the original PalCalc code are MIT. Everything built into the program, with its license, is listed in [THIRD-PARTY-NOTICES.txt](rust/crates/rusty-palcalc/Licenses/THIRD-PARTY-NOTICES.txt). See also [rust/README.md](rust/README.md#licenses) and [LICENSE.txt](LICENSE.txt).

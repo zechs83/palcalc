@@ -21,6 +21,17 @@ Help and source code
 --------------------
 https://github.com/zechs83/palcalc
 
+Disclaimer
+----------
+Rusty PalCalc is free software, provided as is, with no warranty of any kind.
+You use it at your own risk. The authors aren't liable for any damage or loss
+from using it, including lost or damaged save files. It only reads your saves
+and never changes them, but keep backups anyway. The exact terms are in
+sections 15 and 16 of GPL-3.0.txt.
+
+Rusty PalCalc is not affiliated with Palworld or Pocket Pair, Inc. All
+Palworld assets, including the Pal portraits, are owned by Pocket Pair, Inc.
+
 Licenses
 --------
 Rusty PalCalc is free software under the GNU General Public License, version 3

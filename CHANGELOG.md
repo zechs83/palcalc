@@ -4,11 +4,18 @@ What changed in each version of Rusty PalCalc, newest first.
 
 <!--
   When a version is released, add a section for it at the top, headed with the
-  version and an optional date (for example "## 0.1.0 beta - Jan 5, 2027").
+  version and an optional date (for example "## 0.1.0-beta - Jan 5, 2027"). Versions follow semver.org.
   Write it for players, not programmers.
 -->
 
-## 0.1.0 beta - Dec 22, 2026
+## Unreleased
+
+- Surgery gold is no longer counted twice when optional surgery is added on top of required surgery. The original PalCalc has the same fix.
+- The version is shown exactly as tagged, for example 0.1.0-beta.
+- About and the README now say plainly that Rusty PalCalc is free, comes with no warranty, and is used at your own risk.
+- The Licenses window and the downloads now carry the full copyright notice and license text of everything built into the program.
+
+## 0.1.0-beta - Dec 22, 2026
 
 The first version of Rusty PalCalc, a Palworld breeding calculator for Linux and Windows based on the original PalCalc by Tyler Camp.
 

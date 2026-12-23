@@ -394,9 +394,9 @@ impl Search<'_> {
     }
 
     /// C# `new SurgeryTablePalReference(base, ops)`. Surgery on a surgery Pal becomes one
-    /// surgery on the first Pal with both sets of operations. Gold is `base`'s plus every
-    /// operation's, so (as in C#) surgery on a surgery Pal counts the first surgery's gold
-    /// twice; `base` is kept so C# rebuilds exactly this Pal.
+    /// surgery on the first Pal with both sets of operations. Gold is the first Pal's plus
+    /// every operation's, so each operation is paid for once (upstream #264). `base` is
+    /// kept so C# rebuilds exactly this Pal.
     pub(super) fn surgery_node(&mut self, base: NodeId, new_ops: Vec<SurgeryOp>) -> NodeId {
         let b = self.arena.get(base);
         let (input, mut ops) = match &b.kind {
@@ -405,7 +405,8 @@ impl Search<'_> {
         };
         ops.extend(new_ops);
         // C# adds in `int` without overflow checks.
-        let gold = ops.iter().fold(b.gold, |g, op| {
+        let start = self.arena.get(input).gold;
+        let gold = ops.iter().fold(start, |g, op| {
             g.wrapping_add(self.data.passives[op.added() as usize].surgery_cost)
         });
         let (effective, actual) = self.applied(input, &ops);
@@ -494,6 +495,43 @@ fn slots_of(passives: &[Passive]) -> Tracked {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::candidates::owned_candidate;
+    use crate::game_data::tests::sample_json;
+    use crate::solve::tests::{ANY_ANUBIS, owned, request};
+
+    /// Upstream's `NestedSurgery_CountsEachOperationOnce`: surgery on a surgery Pal costs
+    /// the same as doing every operation at once.
+    #[test]
+    fn nested_surgery_counts_each_operation_once() {
+        let data = GameData::from_json(&sample_json()).unwrap();
+        let req = request(
+            0,
+            ANY_ANUBIS,
+            &format!("[{}]", owned(0, "male", "[]", 1, (0, 0, 0))),
+        );
+        let mut search = Search::new(&req, &data);
+        let pal = search.owned_node(&owned_candidate(&req, &data, 0));
+        // Swift costs 10,000 gold and Legend nothing, in the sample data.
+        let (swift, legend) = (SurgeryOp::Add(0), SurgeryOp::Add(1));
+
+        let combined = search.surgery_node(pal, vec![swift, legend]);
+        let first = search.surgery_node(pal, vec![swift]);
+        let nested = search.surgery_node(first, vec![legend]);
+
+        let gold = |id| search.arena.get(id).gold;
+        assert_eq!(gold(combined), 10_000);
+        assert_eq!(gold(nested), gold(combined));
+        match (
+            &search.arena.get(nested).kind,
+            &search.arena.get(combined).kind,
+        ) {
+            (Kind::Surgery { input, ops, .. }, Kind::Surgery { ops: all_ops, .. }) => {
+                assert_eq!(*input, pal);
+                assert_eq!(ops, all_ops);
+            }
+            _ => panic!("both should be surgery Pals"),
+        }
+    }
 
     #[test]
     fn combinations_match_csharp_order() {
