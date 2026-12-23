@@ -985,6 +985,17 @@ impl Store {
         loaded
     }
 
+    /// [`Self::load_presets`], except that a missing file gives the built-in presets
+    /// ([`crate::builtin_presets`]). Nothing is written here: the first preset change
+    /// saves them with it, so deleting them all keeps them gone. A file that exists but
+    /// can't be read still gives no presets, as before.
+    pub fn load_presets_or_builtin(&mut self) -> PassivePresetsFile {
+        if matches!(self.folder.join(PRESETS_FILE).try_exists(), Ok(false)) {
+            return crate::builtin_presets::file();
+        }
+        self.load_presets()
+    }
+
     pub fn save_settings(&mut self, settings: &PortableSettings) {
         self.write(SETTINGS_FILE, &settings.to_json());
     }
@@ -1036,7 +1047,10 @@ impl Store {
     fn read_bytes(&mut self, name: &str) -> Option<Vec<u8>> {
         let path = self.folder.join(name);
         match std::fs::read(&path) {
-            Ok(bytes) => Some(bytes),
+            Ok(bytes) => {
+                log::debug!("Read {} ({} bytes)", path.display(), bytes.len());
+                Some(bytes)
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(e) => {
                 log::warn!("Couldn't open {}; using defaults: {e}", path.display());
@@ -1068,7 +1082,10 @@ impl Store {
             .and_then(|()| std::fs::write(&temp, text))
             .and_then(|()| std::fs::rename(&temp, &path));
         match result {
-            Ok(()) => self.write_notice.clear(),
+            Ok(()) => {
+                log::debug!("Wrote {} ({} bytes)", path.display(), text.len());
+                self.write_notice.clear();
+            }
             Err(e) => {
                 log::warn!("Couldn't write {}: {e}", path.display());
                 let _ = std::fs::remove_file(&temp);

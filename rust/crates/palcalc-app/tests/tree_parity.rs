@@ -37,6 +37,50 @@ const SAMPLES: &[&str] = &[
     "attacks",
 ];
 
+/// The combined owned pair is one card, as in the original: no cards feed it, and it
+/// lists the male and the female Pal side by side, which makes it taller.
+fn check_combined_card(layout: &palcalc_app::tree::TreeLayout) {
+    let combined: Vec<_> = layout
+        .nodes
+        .iter()
+        .filter(|n| n.source == TreeSource::Composite)
+        .collect();
+    assert_eq!(combined.len(), 1, "one combined card");
+    let card = combined[0];
+    assert!(
+        layout.edges.iter().all(|e| e.child != card.id),
+        "nothing feeds the combined card"
+    );
+    assert_eq!(
+        layout.nodes.len(),
+        3,
+        "the bred Pal, the pair, and the other parent"
+    );
+    let sides: Vec<_> = card
+        .pair
+        .iter()
+        .map(|s| (s.gender_label.as_str(), s.gender_symbol.as_str()))
+        .collect();
+    assert_eq!(sides, [("Male", "♂"), ("Female", "♀")]);
+    assert!(card.pair.iter().all(|s| s.owner_text == "Owned by Robin"));
+    assert!(
+        card.pair
+            .iter()
+            .all(|s| s.location_text.starts_with("Palbox"))
+    );
+    assert_eq!(card.location_text, "");
+    let other = layout
+        .nodes
+        .iter()
+        .find(|n| n.source == TreeSource::Owned)
+        .unwrap();
+    assert_eq!(
+        card.height - other.height,
+        palcalc_app::tree::pair_block_height(&card.pair),
+        "taller than a plain owned card by the pair block (both headers are the 52px minimum)"
+    );
+}
+
 #[test]
 fn tree_samples_hold() {
     let db = GameData::embedded();
@@ -75,6 +119,9 @@ fn tree_samples_hold() {
             owner_names: &owners,
         });
         assert!(!layout.nodes.is_empty(), "{name}: no cards");
+        if name == "composite" {
+            check_combined_card(&layout);
+        }
         check_connectors(name, &layout);
         layouts.push(layout_json(name, &layout));
 
@@ -144,6 +191,12 @@ fn layout_json(name: &str, layout: &palcalc_app::tree::TreeLayout) -> Value {
             "nickname": node.nickname,
             "ownerText": node.owner_text,
             "locationText": node.location_text,
+            "pair": node.pair.iter().map(|side| json!({
+                "genderLabel": side.gender_label,
+                "genderSymbol": side.gender_symbol,
+                "ownerText": side.owner_text,
+                "locationText": side.location_text,
+            })).collect::<Vec<_>>(),
             "detailText": node.detail_text,
             "ivsText": node.ivs_text,
             "ivHp": node.iv_hp,

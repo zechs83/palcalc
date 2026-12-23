@@ -2,7 +2,8 @@
 //! checks what the Load save tab and the tab bar show after each step: finding saves,
 //! loading from the dropdown, Browse, and Load; the summary and the Pal list; searching;
 //! Game Settings; settings written half a second after the last change; a save that won't
-//! load; Export Save CSV; the start-here checkbox; and the "Something went wrong" box.
+//! load; Export Save CSV; the start-here checkbox; the Help menu's Debug Logging and Export
+//! Crash Log; and the "Something went wrong" box.
 //!
 //! The words themselves are locked by palcalc-app's
 //! `tests/load_save_parity.rs`; this checks that the window shows them at the right time.
@@ -21,10 +22,11 @@ use std::time::Duration;
 use palcalc_app::Grids;
 use palcalc_app::csv_export;
 use palcalc_app::saves::{DetectedSave, load_save};
+use palcalc_app::{crash_log, log_file};
 use palcalc_data::GameData;
 use rusty_palcalc::app::{App, Background, Options, SAVE_DELAY};
 use rusty_palcalc::headless::{self, Screen};
-use rusty_palcalc::{Crash, LoadSave, Nav};
+use rusty_palcalc::{Crash, HelpMenu, LoadSave, Nav};
 use slint::{ComponentHandle, Model};
 
 struct Setup {
@@ -76,6 +78,7 @@ fn options(data: &Path, detected: Vec<DetectedSave>, pick: Option<PathBuf>) -> O
         detect: Arc::new(move || detected.clone()),
         pick: Arc::new(move || pick.lock().unwrap().clone()),
         pick_csv: Arc::new(|| None),
+        pick_crash_log: Arc::new(|| None),
         background: Background::Inline,
         save_delay: SAVE_DELAY,
     }
@@ -109,6 +112,7 @@ fn load_save_tab() {
     a_bad_save_and_browse(&s, &screen, &data);
     export_save_csv(&s, &screen, &data);
     start_here_next_time(&s, &screen, &data);
+    help_menu(&s, &screen, &data);
     something_went_wrong(&s, &screen, &data);
 
     let _ = std::fs::remove_dir_all(&s.root);
@@ -342,6 +346,77 @@ fn export_save_csv(s: &Setup, screen: &Screen, data: &Path) {
     app.load_path(&s.good[0]);
     assert_eq!(ls.get_export_note(), "");
     assert!(!ls.get_export_failed());
+    app.flush();
+}
+
+fn help_menu(s: &Setup, screen: &Screen, data: &Path) {
+    let _ = std::fs::remove_dir_all(data);
+    let out = s.root.join("crash-log");
+    let _ = std::fs::remove_dir_all(&out);
+    std::fs::create_dir_all(&out).unwrap();
+    let picked: Arc<Mutex<Option<PathBuf>>> = Arc::new(Mutex::new(None));
+    let pick = Arc::clone(&picked);
+    let app = App::new(Options {
+        pick_crash_log: Arc::new(move || pick.lock().unwrap().clone()),
+        ..options(data, Vec::new(), None)
+    })
+    .unwrap();
+    app.ui.show().unwrap();
+    screen.advance(100);
+    let help = app.ui.global::<HelpMenu>();
+
+    // Debug Logging starts off and toggles.
+    assert!(!help.get_debug_logging());
+    help.invoke_debug_logging_toggled();
+    assert!(help.get_debug_logging() && log_file::debug_logging());
+    help.invoke_debug_logging_toggled();
+    assert!(!help.get_debug_logging() && !log_file::debug_logging());
+
+    // Cancelling the dialog does nothing.
+    help.invoke_export_crash_log();
+    assert_eq!(help.get_notice(), "");
+    assert!(!help.get_exporting());
+
+    // The last two saves loaded go in, oldest first; ".zip" is added to a bare name.
+    app.load_path(&s.good[1]);
+    app.load_path(&s.good[0]);
+    app.load_path(&s.good[1]);
+    screen.advance(SAVE_DELAY.as_millis() as u64 + 100);
+    *picked.lock().unwrap() = Some(out.join("crash"));
+    help.invoke_export_crash_log();
+    let file = out.join("crash.zip");
+    assert_eq!(
+        help.get_notice(),
+        format!("Crash log saved to {}.", file.display())
+    );
+    assert!(!help.get_notice_failed());
+    let saves = [PathBuf::from(&s.good[0]), PathBuf::from(&s.good[1])];
+    let want: Vec<String> = crash_log::entries(data, &saves, &file)
+        .into_iter()
+        .map(|e| e.name)
+        .collect();
+    let zip = zip::ZipArchive::new(std::fs::File::open(&file).unwrap()).unwrap();
+    let names: Vec<String> = zip.file_names().map(|n| n.unwrap().into_owned()).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    assert_eq!(names.len(), want.len(), "{names:?}");
+    for name in &want {
+        assert!(
+            names.contains(&name.as_str()),
+            "{name} missing from {names:?}"
+        );
+    }
+    for name in ["settings.json", "save-0/Level.sav", "save-1/Level.sav"] {
+        assert!(names.contains(&name), "{name} missing from {names:?}");
+    }
+    help.invoke_notice_closed();
+    assert_eq!(help.get_notice(), "");
+
+    // A folder that isn't there: the original's message, in red.
+    *picked.lock().unwrap() = Some(out.join("missing").join("crash.zip"));
+    help.invoke_export_crash_log();
+    assert!(help.get_notice().starts_with(crash_log::FAILED));
+    assert!(help.get_notice_failed());
+    help.invoke_notice_closed();
     app.flush();
 }
 
