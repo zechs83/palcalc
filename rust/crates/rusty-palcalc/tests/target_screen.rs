@@ -22,7 +22,7 @@ use palcalc_app::target::Catalogs;
 use palcalc_data::GameData;
 use rusty_palcalc::app::{App, Background, Options, SAVE_DELAY};
 use rusty_palcalc::headless::{self, Screen};
-use rusty_palcalc::{Dialog, LoadSave, Nav, Target};
+use rusty_palcalc::{Dialog, LoadSave, Nav, PassiveSearch, Target};
 use slint::{ComponentHandle, Model};
 
 fn world(root: &Path) -> String {
@@ -252,6 +252,42 @@ fn target_tab() {
     assert_eq!(t.get_readiness(), "Ready for the solver.");
     assert_eq!(nav.get_next_label(), "Next: Solve");
     assert!(nav.get_next_ready());
+
+    // Search Passive Skills: opens with every passive in name order and the search box
+    // focused, narrows as you type, sorts by a clicked column, and Escape closes it.
+    let ps = app.ui.global::<PassiveSearch>();
+    ps.invoke_open();
+    assert!(ps.get_visible());
+    let all = ps.get_rows().row_count();
+    assert!(all > 50, "every passive is listed ({all})");
+    let in_order: Vec<String> = palcalc_app::passive_search::rows(GameData::embedded())
+        .into_iter()
+        .map(|r| r.name)
+        .collect();
+    let names: Vec<String> = (0..all)
+        .map(|i| ps.get_rows().row_data(i).unwrap().name.to_string())
+        .collect();
+    assert_eq!(names, in_order, "name order");
+    screen.type_text(&passive);
+    let found = ps.get_rows().row_count();
+    assert!(
+        (1..all).contains(&found),
+        "typing {passive} narrows the list ({found} of {all})"
+    );
+    assert!(
+        (0..found).any(|i| ps.get_rows().row_data(i).unwrap().name == passive.as_str()),
+        "{passive} is listed"
+    );
+    ps.invoke_header_clicked(0);
+    ps.invoke_header_clicked(0);
+    assert_eq!((ps.get_sort_column(), ps.get_descending()), (0, true));
+    screen.press_escape();
+    assert!(!ps.get_visible(), "Escape closes the panel");
+    ps.invoke_open();
+    assert_eq!(ps.get_rows().row_count(), all, "it opens fresh");
+    assert_eq!(ps.get_sort_column(), -1);
+    ps.invoke_close();
+    assert!(!ps.get_visible());
 
     t.invoke_iv_edited(0, "101".into());
     assert!(!t.get_hp_ok());
