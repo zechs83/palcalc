@@ -42,10 +42,9 @@ pub const REPO_URL: &str = "https://github.com/zechs83/palcalc";
 pub const ORIGINAL_URL: &str = "https://github.com/tylercamp/palcalc";
 pub const SLINT_URL: &str = "https://slint.dev";
 
-/// "Version 0.1.0 beta" from the package version `0.1.0-beta`.
+/// "Version 0.1.0-beta": the package version exactly as tagged (semver).
 pub fn version_label(package_version: &str) -> String {
-    let shown = package_version.replace('-', " ");
-    format!("Version {shown}")
+    format!("Version {package_version}")
 }
 
 /// The About overlay's fixed text. `package_version` is the program's Cargo version.
@@ -69,6 +68,7 @@ pub fn content(package_version: &str) -> AboutContent {
         disclaimer: vec![
             "PalCalc is an independent project and is not affiliated with Palworld or Pocket Pair, Inc.".into(),
             "All Palworld assets are owned by Pocket Pair, Inc.".into(),
+            "Rusty PalCalc is free software, provided as is with no warranty. Use it at your own risk.".into(),
         ],
         references: vec![
             line(vec![
@@ -283,15 +283,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn version_label_says_beta_with_a_space() {
-        assert_eq!(version_label("0.1.0-beta"), "Version 0.1.0 beta");
+    fn version_label_shows_the_exact_version() {
+        assert_eq!(version_label("0.1.0-beta"), "Version 0.1.0-beta");
+        assert_eq!(version_label("0.1.0-beta.2"), "Version 0.1.0-beta.2");
     }
 
     #[test]
     fn credits_the_original_author_and_points_here() {
         let about = content("0.1.0-beta");
         assert_eq!(about.title, "Rusty PalCalc");
-        assert_eq!(about.version_label, "Version 0.1.0 beta");
+        assert_eq!(about.version_label, "Version 0.1.0-beta");
         assert_eq!(about.edition_author, "by zechs83");
         assert_eq!(about.author, "Based on the original PalCalc by Tyler Camp");
         let urls: Vec<_> = about
@@ -323,6 +324,7 @@ mod tests {
         let disclaimer = about.disclaimer.join(" ");
         assert!(disclaimer.contains("not affiliated with Palworld or Pocket Pair, Inc."));
         assert!(disclaimer.contains("All Palworld assets are owned by Pocket Pair, Inc."));
+        assert!(disclaimer.contains("provided as is with no warranty. Use it at your own risk."));
         let libraries: Vec<String> = about
             .libraries
             .iter()
