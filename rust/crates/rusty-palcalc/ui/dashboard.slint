@@ -38,6 +38,14 @@ export struct TreePassiveItem {
     description: string,
 }
 
+// One Pal of a combined owned pair, shown side by side on its card.
+export struct TreePairItem {
+    gender-label: string,
+    gender-symbol: string,
+    owner: string,
+    location: string,
+}
+
 // One card in the breeding tree. x and y are unzoomed pixels; the canvas scales them.
 export struct TreeCardItem {
     x: float,
@@ -66,6 +74,8 @@ export struct TreeCardItem {
     checked: bool,
     complete: bool,
     pills-top: float,
+    // A combined owned card's male and female Pals; empty on other cards.
+    pair: [TreePairItem],
 }
 
 export global Dashboard {
@@ -170,7 +180,10 @@ component TreeCardView inherits Rectangle {
     clip: true;
     background: #13141B;
     border-width: 2px * root.zoom;
-    border-color: card.complete ? #4CAF50 : card.source == 3 ? #C9A227 : card.source == 1 ? #6FBF8A : #9EA3B0;
+    border-color: card.complete ? #4CAF50 : card.source == 4 ? #C084FC : card.source == 3 ? #C9A227 : card.source == 1 ? #6FBF8A : #9EA3B0;
+    // A combined owned card (either gender) glows in the ⚤ symbol's purple.
+    drop-shadow-blur: card.source == 4 ? 16px * root.zoom : 0px;
+    drop-shadow-color: card.source == 4 ? #C084FCB0 : transparent;
 
     VerticalLayout {
         // A finished card keeps its green border and dims what it shows.
@@ -253,6 +266,42 @@ component TreeCardView inherits Rectangle {
                     font-size: 11px * root.zoom;
                     color: #F4F4F0;
                     wrap: word-wrap;
+                }
+            }
+        }
+
+        // Both Pals of a combined owned card, male then female, with a line between.
+        if card.pair.length > 0: HorizontalLayout {
+            spacing: 8px * root.zoom;
+            for side[i] in card.pair: HorizontalLayout {
+                horizontal-stretch: 1;
+                spacing: 8px * root.zoom;
+                if i > 0: Rectangle {
+                    width: 1px * root.zoom;
+                    background: #C084FC80;
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 1px * root.zoom;
+                    alignment: start;
+                    Text {
+                        text: side.gender-symbol + " " + side.gender-label;
+                        font-size: 11px * root.zoom;
+                        font-weight: 600;
+                        color: side.gender-label == "Male" ? #38BDF8 : #F472B6;
+                    }
+                    if side.owner != "": Text {
+                        text: side.owner;
+                        font-size: 11px * root.zoom;
+                        color: #C5C9D4;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: side.location;
+                        font-size: 11px * root.zoom;
+                        color: #C5C9D4;
+                        wrap: word-wrap;
+                    }
                 }
             }
         }

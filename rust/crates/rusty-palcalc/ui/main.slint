@@ -10,8 +10,9 @@ import { Solve, SolvePage, SurgeryItem, PathItem } from "solve.slint";
 import { Dashboard, DashboardPage, TargetCardItem, ResultTableItem, TreeCardItem, TreePassiveItem } from "dashboard.slint";
 import { PassiveSearch, PassiveSearchOverlay, PassiveSearchRow } from "passive_search.slint";
 import { About, AboutOverlay, LicensesOverlay, AboutLineItem, AboutPartItem, AboutTranslationItem, LicenseItem } from "about.slint";
+import { HelpMenu, HelpButton, CrashLogNotice } from "help_menu.slint";
 
-export { LoadSave, Help, Filters, Target, Dialog, Solve, Dashboard, About, PassiveSearch }
+export { LoadSave, Help, Filters, Target, Dialog, Solve, Dashboard, About, PassiveSearch, HelpMenu }
 export { PassiveSearchRow }
 export { AboutLineItem, AboutPartItem, AboutTranslationItem, LicenseItem }
 export { SurgeryItem, PathItem, TargetCardItem, ResultTableItem, TreeCardItem, TreePassiveItem }
@@ -124,11 +125,7 @@ export component MainWindow inherits Window {
             Rectangle { horizontal-stretch: 1; }
             VerticalLayout {
                 alignment: center;
-                Button {
-                    text: "About";
-                    clicked => { About.open(); }
-                    Tooltip { text: @markdown("Who wrote Rusty PalCalc, and the licenses."); }
-                }
+                HelpButton { }
             }
             if Nav.show-reset: VerticalLayout {
                 alignment: center;
@@ -314,6 +311,12 @@ export component MainWindow inherits Window {
                         clicked => { Crash.open-log-folder(); }
                     }
                     Button {
+                        text: "Export Crash Log…";
+                        enabled: !HelpMenu.exporting;
+                        clicked => { HelpMenu.export-crash-log(); }
+                        Tooltip { text: @markdown("Save a ZIP to attach to the report: your settings, Target Pals, presets, saved paths, log files, and the last two saves you loaded. It includes your save files, so share it only with people you trust."); }
+                    }
+                    Button {
                         text: "Report a problem";
                         clicked => { Crash.report(); }
                     }
@@ -326,4 +329,7 @@ export component MainWindow inherits Window {
             }
         }
     }
+
+    // Last, so it shows over the crash box, whose Export Crash Log button also opens it.
+    if HelpMenu.notice != "": CrashLogNotice { }
 }

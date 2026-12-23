@@ -1,7 +1,7 @@
 //! Drives the window without a screen and checks what the Target tab shows: an empty form
 //! at first (and after a restart), picking a Pal and a passive with the mouse (type to
-//! search, then a click or Enter), a bad IV, Reset, and a preset saved to
-//! `data/presets.json` and still there after a restart.
+//! search, then a click or Enter), a bad IV, Reset, the built-in presets of a new copy,
+//! and a preset saved to `data/presets.json` and still there after a restart.
 //!
 //! The words and rules are locked by palcalc-app's
 //! `tests/target_parity.rs`; this checks that the window shows them and that the
@@ -62,6 +62,7 @@ fn open(data: &Path, screen: &Screen) -> App {
         detect: Arc::new(Vec::new),
         pick: Arc::new(|| None),
         pick_csv: Arc::new(|| None),
+        pick_crash_log: Arc::new(|| None),
         background: Background::Inline,
         save_delay: SAVE_DELAY,
     })
@@ -339,6 +340,30 @@ fn target_tab() {
     );
     assert_eq!(t.get_required_warnings().row_data(1).unwrap(), "");
 
+    // A new copy lists the built-in presets, in name order, without writing a file.
+    let names = |t: &Target| -> Vec<String> {
+        (0..t.get_presets().row_count())
+            .map(|i| t.get_presets().row_data(i).unwrap().name.to_string())
+            .collect()
+    };
+    let builtin = palcalc_app::builtin_presets::BUILTIN_PRESETS;
+    assert_eq!(names(&t).len(), builtin.len());
+    assert_eq!(names(&t)[0], "Combat Pal");
+    assert!(!data.join("presets.json").exists());
+    // Applying one fills the four required boxes.
+    t.invoke_reset();
+    t.invoke_species_picked(lamball);
+    t.invoke_preset_apply(0);
+    let db = palcalc_data::GameData::embedded();
+    for (slot, internal) in builtin[0].1.iter().enumerate() {
+        let skill = db.passive_by_internal_name(internal).unwrap();
+        assert_eq!(
+            t.get_required_queries().row_data(slot).unwrap(),
+            db.passive(skill).name,
+            "Combat Pal slot {slot}"
+        );
+    }
+
     t.invoke_reset();
     t.invoke_species_picked(lamball);
     t.invoke_slot_picked(1, 0);
@@ -349,12 +374,14 @@ fn target_tab() {
     assert!(d.get_can_save());
     d.invoke_save();
     assert!(!d.get_visible());
-    assert_eq!(t.get_presets().row_count(), 1);
-    assert_eq!(t.get_presets().row_data(0).unwrap().name, "Workers");
-    assert!(data.join("presets.json").is_file());
+    assert_eq!(names(&t).len(), builtin.len() + 1);
+    let workers = names(&t).iter().position(|n| n == "Workers").unwrap() as i32;
+    // Saving writes the built-in presets too, so they stay ordinary presets.
+    let saved = std::fs::read_to_string(data.join("presets.json")).unwrap();
+    assert!(saved.contains("Combat Pal") && saved.contains("Workers"));
 
     t.invoke_reset();
-    t.invoke_preset_apply(0);
+    t.invoke_preset_apply(workers);
     assert_eq!(
         t.get_required_queries().row_data(0).unwrap(),
         catalogs.passives[0].name
@@ -373,8 +400,8 @@ fn target_tab() {
     // The Target tab starts empty; the preset comes back.
     assert_eq!(t.get_species_query(), "");
     assert_eq!(t.get_required_queries().row_data(0).unwrap(), "");
-    assert_eq!(t.get_presets().row_count(), 1);
-    assert_eq!(t.get_presets().row_data(0).unwrap().name, "Workers");
+    assert_eq!(names(&t).len(), builtin.len() + 1);
+    assert!(names(&t).iter().any(|n| n == "Workers"));
 }
 
 /// Clicks down the column until picker `which` is the one that's open. Fonts move the

@@ -1,6 +1,6 @@
 # Rusty PalCalc's app logic without screens: breeding-path text, results-table labels,
-# the files in data/, finding saves, Filters, search settings, the log, and the
-# self-check. The tests in tests/ lock the screen answers and compare searches with
+# the files in data/, finding saves, Filters, search settings, the log, the crash
+# log, and the self-check. The tests in tests/ lock the screen answers and compare searches with
 # the C# solver.
 [package]
 name = "palcalc-app"
@@ -20,6 +20,9 @@ palcalc-solver = { path = "../palcalc-solver" }
 # paths.json (saved breeding results). The other data files keep the C# formats in json.rs.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Export Crash Log's ZIP. Deflate only, through flate2 (already used by the save reader);
+# the default features would add encryption and other compression formats.
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 
 [dev-dependencies]
 # For the made-up saves borrowed from palcalc-savegame's tests.

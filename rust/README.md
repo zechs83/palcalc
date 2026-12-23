@@ -15,7 +15,7 @@ The program version is 0.1.0-beta.2. What it does for players is in the [main RE
 | `crates/palcalc-gvas/` | Reads the GVAS data inside an unpacked save. |
 | `crates/palcalc-savegame/` | Turns save data into Pals, players, and worlds. |
 | `crates/palcalc-solver/` | The breeding solver. |
-| `crates/palcalc-app/` | App logic without screens: path text, settings files, saved breeding paths, save finding, Filters, Target, Solve, dashboard, tree layout, About, the log, and the self-check. |
+| `crates/palcalc-app/` | App logic without screens: path text, settings files, saved breeding paths, save finding, Filters, Target, Solve, dashboard, tree layout, About, the log, the crash log, and the self-check. |
 | `crates/rusty-palcalc/` | The program. Slint screens filled from `palcalc-app`. **GPL-3.0-or-later**. |
 | `parity/PalCalc.ParityDump/` | A C# program that writes what the C# engine reads, the C# solver's best path, the Target tab's skill warnings, the passive search, the Target pickers' search, and Export Save CSV (copied from the original app), and FuzzySharp's match scores as JSON. The Rust tests compare against it. |
 
@@ -90,6 +90,9 @@ The Rust code copies the C# engine closely, including some odd behavior, so test
 - **Same-species parents** can be listed in either order. C# orders them by a per-launch hash.
 - **Element names.** C# leaves element English names empty (a constructor parameter name doesn't match the JSON field). Rust reads them, so attack details show the element.
 - **Attack search.** The Target attack pickers also list attacks whose element matches the search ("fire"). The original searches attack names only.
+- **Built-in presets.** With no `data/presets.json` yet, the Target editor lists eleven ready-made passive presets (`palcalc-app/src/builtin_presets.rs`). The original starts with none.
+- **Crash log.** Help > Export Crash Log (`palcalc-app/src/crash_log.rs`) packs the same kinds of files as the original (all of `data/`, and the last two saves loaded, whole when small or else their main files). The original also writes `CRASHLOG.zip` by itself after a crash or a failed save load; Rusty PalCalc writes nothing outside `data/`, so the "Something went wrong" box has an Export Crash Log button instead. Player files keep their own names (the original adds a second `.sav`), Dimensional Pal Storage files are included, and there's no save cache to add. A short note says where the ZIP went; the original shows nothing on success.
+- **Debug Logging** writes Rusty PalCalc's own debug lines only, so the window libraries' output doesn't bury them. Check for Updates is in the Help menu but not working yet.
 - **Export Save CSV.** Always separates values with commas (the original uses the system's list separator, which is a comma in English), writes one empty column when no Pal has a passive or an attack (the original stops with an error), and says where the file went or why it couldn't be written (the original shows nothing).
 - **Times.** Rust writes times in `data/*.json` and reads save times in UTC; C# uses local time. Only the order of saves depends on this.
 - **Error text.** Folder errors use the system's own message, and the Rust save reader words its failure reasons differently. Messages that start the same way ("couldn't finish reading this save.") still match.

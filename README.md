@@ -51,9 +51,9 @@ The `data` folder beside the program keeps:
 
 - `settings.json`: Game Settings, search limits, Filters (per world), recent saves, and "Start here next time".
 - `targets.json`: the dashboard's Target Pals list.
-- `presets.json`: passive presets.
+- `presets.json`: passive presets. A new copy starts with eleven ready-made ones (Combat Pal, Worker Pal, Mount, and more), which you can change or delete.
 - `paths.json`: each Target Pal card's last breeding paths.
-- `log.txt`: a log of what happened, to attach to a bug report.
+- `log.txt`: a log of what happened. **Help > Export Crash Log** packs it, the files above, and your last two loaded saves into one ZIP to attach to a bug report.
 
 The **Target** tab starts empty every time. Each Target Pal card keeps its last breeding paths until you run that card again. They show when the save they came from is loaded. If the game has saved since, the results say so: run again to use your current Pals. Saved paths are dropped when an update changes the game data.
 
