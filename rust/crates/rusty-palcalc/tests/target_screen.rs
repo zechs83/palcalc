@@ -173,11 +173,20 @@ fn target_tab() {
         (pal_y as i32) + 420,
         70.0,
     );
+    // Rows with a warning can't be picked, so the click test uses one without.
+    let rows: Vec<_> = (0..t.get_picker_items().row_count())
+        .map(|i| t.get_picker_items().row_data(i).unwrap())
+        .collect();
+    let greyed = rows
+        .iter()
+        .find(|r| r.warning)
+        .expect("a passive no source can bring")
+        .clone();
     let passive = sole_name(
-        &catalogs
-            .passives
+        &rows
             .iter()
-            .map(|p| p.name.clone())
+            .filter(|r| !r.warning)
+            .map(|r| r.label.to_string())
             .collect::<Vec<_>>(),
         &catalogs
             .passives
@@ -185,6 +194,13 @@ fn target_tab() {
             .map(|p| p.name.clone())
             .collect::<Vec<_>>(),
         &catalogs.passives[0].name,
+    );
+    // A greyed row says why, one paragraph for each way it can't come.
+    let reasons: Vec<&str> = greyed.warning_text.split("\n\n").collect();
+    assert!(
+        reasons.len() >= 2 && reasons.iter().all(|r| !r.is_empty()),
+        "{:?} explains each way: {reasons:?}",
+        greyed.label
     );
     screen.type_text(&passive);
     assert!(
@@ -212,6 +228,19 @@ fn target_tab() {
         "Backspace clears the skill, not the Pal"
     );
     assert_eq!(t.get_species_query(), species_before_clear);
+
+    // Enter on a greyed row closes the list and leaves the slot empty.
+    open_picker(&screen, &t, 1, skill_y as i32, skill_y as i32, 70.0);
+    screen.type_text(&greyed.label);
+    let first = t.get_picker_items().row_data(0).unwrap();
+    assert!(first.warning, "{} is still greyed out", first.label);
+    screen.press_enter();
+    assert_eq!(t.get_open_picker(), -1, "Enter closes the list");
+    assert_eq!(
+        t.get_required_queries().row_data(0).unwrap().as_str(),
+        "",
+        "a greyed passive can't be picked"
+    );
     let lamball = catalogs
         .species
         .iter()
@@ -233,6 +262,30 @@ fn target_tab() {
     assert_eq!(t.get_species_query(), "");
     assert_eq!(nav.get_next_label(), "Choose a Target Pal");
 
+    // A greyed passive can still arrive another way (a preset, here the callback). Its
+    // closed box then says why it can't be used.
+    t.invoke_species_picked(lamball);
+    let greyed_index = catalogs
+        .passives
+        .iter()
+        .position(|p| p.name == greyed.label.as_str())
+        .unwrap() as i32;
+    t.invoke_slot_picked(1, greyed_index);
+    assert_eq!(
+        t.get_required_queries().row_data(0).unwrap().as_str(),
+        greyed.label.as_str()
+    );
+    // The target is Lamball now, so the reasons can differ from the row's, but there is
+    // still one paragraph for each way.
+    let closed = t.get_required_warnings().row_data(0).unwrap();
+    assert!(
+        closed.split("\n\n").filter(|r| !r.is_empty()).count() >= 2,
+        "the closed box explains {}: {closed:?}",
+        greyed.label
+    );
+    assert_eq!(t.get_required_warnings().row_data(1).unwrap(), "");
+
+    t.invoke_reset();
     t.invoke_species_picked(lamball);
     t.invoke_slot_picked(1, 0);
     t.invoke_preset_save_new();

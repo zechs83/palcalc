@@ -242,7 +242,8 @@ export component SaveDropDown inherits Rectangle {
     }
 }
 
-// One row of a searchable dropdown. `index` is its place in the whole catalog.
+// One row of a searchable dropdown. `index` is its place in the whole catalog. A row with
+// a warning can't be picked: it's greyed out, and the ⚠ tooltip says why.
 export struct DropItem {
     index: int,
     label: string,
@@ -261,6 +262,9 @@ export struct DropItem {
 // so closing the list puts it back on this box instead of on Gender.
 export component SearchDropDown inherits Rectangle {
     in property <string> text;
+    // Why the chosen item can't be used, shown on hover while the list is closed (as the
+    // original's pickers do). Empty for none.
+    in property <string> warning-text;
     in property <string> placeholder;
     in property <[DropItem]> items;
     in property <string> accessible-name;
@@ -410,6 +414,10 @@ export component SearchDropDown inherits Rectangle {
         }
     }
 
+    if root.warning-text != "" && !root.popup-open: Tooltip {
+        text: @markdown("\{root.warning-text}");
+    }
+
     popup := PopupWindow {
         x: 0;
         y: root.height + 2px;
@@ -439,7 +447,7 @@ export component SearchDropDown inherits Rectangle {
                         root.searched(value);
                     }
                     accepted => {
-                        if root.items.length > 0 {
+                        if root.items.length > 0 && !root.items[0].warning {
                             root.choose(root.items[0].index);
                         } else {
                             popup.close();
@@ -467,7 +475,7 @@ export component SearchDropDown inherits Rectangle {
                         for item in root.items: Rectangle {
                             height: 32px;
                             border-radius: 4px;
-                            background: row.has-hover ? Palette.accent-background.transparentize(0.7) : transparent;
+                            background: row.has-hover && !item.warning ? Palette.accent-background.transparentize(0.7) : transparent;
                             HorizontalLayout {
                                 padding-left: 8px;
                                 padding-right: 8px;
@@ -480,6 +488,7 @@ export component SearchDropDown inherits Rectangle {
                                 }
                                 Text {
                                     text: item.label;
+                                    color: item.warning ? Theme.muted : Palette.foreground;
                                     vertical-alignment: center;
                                     horizontal-stretch: 1;
                                     overflow: elide;
@@ -492,9 +501,11 @@ export component SearchDropDown inherits Rectangle {
                                 }
                             }
                             row := TouchArea {
-                                mouse-cursor: pointer;
+                                mouse-cursor: item.warning ? MouseCursor.default : MouseCursor.pointer;
                                 clicked => {
-                                    root.choose(item.index);
+                                    if !item.warning {
+                                        root.choose(item.index);
+                                    }
                                 }
                             }
                         }

@@ -6,9 +6,12 @@
 //! The Target tab's editor is never saved: each launch starts empty. Presets are saved in
 //! `data/presets.json`. The Breeding Dashboard & Tree will use this same editor.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use palcalc_data::{AttackIdx, AttackRef, GameData, Gender, PalIdx, PassiveIdx, PassiveRef};
+use palcalc_data::{
+    AttackIdx, AttackRef, GameData, Gender, NOT_REACHABLE_BREEDING_STEPS, PalIdx, PassiveIdx,
+    PassiveRef,
+};
 use palcalc_savegame::{PalInstance, WorldContents};
 
 use crate::english::with_article;
@@ -19,7 +22,6 @@ use crate::remembered::{
     FilterChoices, MAX_PASSIVES, MAX_REQUIRED_ATTACKS, Preset, SurgeryChoices, culture_compare,
     eq_ignore_case, ordinal_ignore_case,
 };
-use crate::search::read_limits;
 
 /// A Pal the target picker can choose (C# `PalSpeciesOption`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -305,6 +307,8 @@ pub struct TargetView {
 /// Sources the availability warnings look at.
 pub struct Availability<'a> {
     pub db: &'a GameData,
+    /// The Pal being bred, when one is chosen.
+    pub target: Option<PalIdx>,
     pub world: Option<&'a WorldContents>,
     pub tree: &'a [GuildNode],
     pub filters: &'a FilterChoices,
@@ -1011,143 +1015,439 @@ fn describe_ivs(hp: i32, attack: i32, defense: i32) -> String {
     )
 }
 
-fn skill_internal(db: &GameData, skill: &PassiveRef) -> Option<String> {
-    let name = match skill {
-        PassiveRef::Known(i) => db.passive(*i).internal_name.clone(),
-        PassiveRef::Random => palcalc_data::RANDOM_INTERNAL_NAME.into(),
-        PassiveRef::Unrecognized(n) => n.clone(),
-    };
-    if name.trim().is_empty() {
-        None
-    } else {
-        Some(name)
+// ---------------------------------------------------------------------------------------
+// Skill availability (C# `PassiveSkillSourceViewModel`, `AttackSkillSourceViewModel`,
+// `SkillAvailabilityInfo`, `AvailablePassiveSkillViewModel`, `AvailableAttackSkillViewModel`)
+
+pub const PASSIVE_NOT_KNOWN: &str = "None of your Pals have this passive";
+pub const PASSIVE_NOT_REACHABLE: &str =
+    "Your Pals with this passive can't reach this target within the max breeding steps";
+pub const PASSIVE_REQUIRES_SAME_TYPE: &str =
+    "The target Pal can only use other Pals of the same type; none of those Pals have this passive";
+pub const PASSIVE_WILD_DISABLED: &str =
+    "This passive is available from Wild Pals, but Wild Pals are disabled";
+pub const PASSIVE_WILD_NOT_KNOWN: &str = "No available wild Pal has this passive";
+pub const PASSIVE_SURGERY_DISABLED: &str = "Surgery is not allowed for this passive";
+pub const PASSIVE_SURGERY_UNAFFORDABLE: &str = "Surgery for this passive exceeds the max gold cost";
+pub const ATTACK_NOT_INHERITABLE: &str = "Cannot be inherited";
+pub const ATTACK_NOT_KNOWN: &str = "No Pals know this attack";
+pub const ATTACK_NOT_REACHABLE: &str =
+    "Your Pals that know this attack can't reach this target within the max breeding steps";
+pub const ATTACK_REQUIRES_SAME_TYPE: &str =
+    "The target Pal can only use other Pals of the same type; none of those Pals know this attack";
+pub const ATTACK_WILD_DISABLED: &str =
+    "This attack is available from Wild Pals, but Wild Pals are disabled";
+pub const ATTACK_WILD_NOT_KNOWN: &str = "No available wild Pal has this attack";
+
+/// Whether an included source Pal can bring a skill to the target (C#
+/// `OwnedSkillAvailabilityInfo`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OwnedInfo {
+    /// An included Pal has the skill.
+    pub has_carrier: bool,
+    /// One of those Pals' species can breed into the target at all.
+    pub has_compatible_carrier: bool,
+    /// ...within Max Breeding Steps.
+    pub within_breeding_limit: bool,
+    /// The target can only be bred from its own species.
+    pub target_requires_same_type: bool,
+}
+
+impl OwnedInfo {
+    fn from_carriers(carrier_steps: impl Iterator<Item = i32>, limits: &SkillLimits) -> OwnedInfo {
+        let min = carrier_steps.min();
+        let has_carrier = min.is_some();
+        let min = min.unwrap_or(NOT_REACHABLE_BREEDING_STEPS);
+        let has_compatible_carrier = min < NOT_REACHABLE_BREEDING_STEPS;
+        OwnedInfo {
+            has_carrier,
+            has_compatible_carrier,
+            within_breeding_limit: has_compatible_carrier && limits.within_steps(min),
+            target_requires_same_type: limits.target_requires_same_type,
+        }
+    }
+
+    pub fn is_available(&self) -> bool {
+        self.has_carrier && self.has_compatible_carrier && self.within_breeding_limit
+    }
+
+    fn requires_same_type_warning(&self) -> bool {
+        !self.is_available()
+            && (self.target_requires_same_type || self.has_carrier && !self.has_compatible_carrier)
+    }
+
+    fn warning(
+        &self,
+        same_type: &'static str,
+        not_known: &'static str,
+        not_reachable: &'static str,
+    ) -> Option<&'static str> {
+        if self.requires_same_type_warning() {
+            Some(same_type)
+        } else if !self.has_carrier {
+            Some(not_known)
+        } else if !self.within_breeding_limit {
+            Some(not_reachable)
+        } else {
+            None
+        }
     }
 }
 
-fn attack_internal(db: &GameData, skill: &AttackRef) -> Option<String> {
-    let name = match skill {
-        AttackRef::Known(i) => db.attack(*i).internal_name.clone(),
-        AttackRef::Random => palcalc_data::RANDOM_INTERNAL_NAME.into(),
-        AttackRef::Unrecognized(n) => n.clone(),
-    };
-    if name.trim().is_empty() {
-        None
-    } else {
-        Some(name)
+/// Why a skill can or can't come from a wild Pal (C# `WildSkillAvailabilityInfo`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WildInfo {
+    pub has_carrier: bool,
+    /// Max Wild Pals is above 0.
+    pub enabled: bool,
+}
+
+impl WildInfo {
+    pub fn is_available(&self) -> bool {
+        self.has_carrier && self.enabled
+    }
+
+    fn warning(&self, not_known: &'static str, disabled: &'static str) -> Option<&'static str> {
+        if self.is_available() {
+            None
+        } else if !self.has_carrier {
+            Some(not_known)
+        } else {
+            Some(disabled)
+        }
     }
 }
 
-fn add_name(set: &mut HashSet<String>, name: Option<String>) {
-    if let Some(n) = name {
-        set.insert(n.to_ascii_lowercase());
+/// Whether surgery can add a passive (C# `SurgeryPassiveAvailabilityInfo`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SurgeryInfo {
+    /// Checked in the surgery list.
+    pub enabled: bool,
+    /// Costs no more than Max gold.
+    pub affordable: bool,
+}
+
+impl SurgeryInfo {
+    pub fn is_available(&self) -> bool {
+        self.enabled && self.affordable
     }
 }
 
-/// Passives that are on an included source Pal, an allowed wild Pal, or a surgery option.
-/// Before a save loads, every catalog passive counts as available.
-pub fn available_passives(av: &Availability<'_>) -> HashSet<String> {
-    let mut names = HashSet::new();
-    if let Some(world) = av.world {
-        for i in source_pals(Some(world), av.tree, av.filters) {
-            if let Some(pal) = world.pals.get(i) {
-                for skill in &pal.passives {
-                    add_name(&mut names, skill_internal(av.db, skill));
-                }
-            }
-        }
-        let wild_ok = read_limits(av.solver, crate::search::processor_count())
-            .ok()
-            .is_some_and(|l| l.max_wild_pals > 0);
-        if wild_ok {
-            for &(pal, on) in &av.filters.wild_pals {
-                if on {
-                    for skill in av.db.guaranteed_passives(pal) {
-                        add_name(&mut names, skill_internal(av.db, &skill));
-                    }
-                }
-            }
-        }
+/// Every way a passive could reach the target. `surgery` is `None` when the game has no
+/// surgery for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PassiveAvailability {
+    pub owned: OwnedInfo,
+    pub wild: WildInfo,
+    pub surgery: Option<SurgeryInfo>,
+}
+
+impl PassiveAvailability {
+    pub fn is_available(&self) -> bool {
+        self.owned.is_available()
+            || self.wild.is_available()
+            || self.surgery.is_some_and(|s| s.is_available())
     }
-    for &(skill, on) in &av.surgery.passives {
-        if on {
-            add_name(&mut names, Some(av.db.passive(skill).internal_name.clone()));
+
+    /// One line per way that fails, in the original order; empty when available.
+    pub fn warnings(&self) -> Vec<&'static str> {
+        if self.is_available() {
+            return Vec::new();
         }
+        let mut lines = Vec::new();
+        lines.extend(self.owned.warning(
+            PASSIVE_REQUIRES_SAME_TYPE,
+            PASSIVE_NOT_KNOWN,
+            PASSIVE_NOT_REACHABLE,
+        ));
+        lines.extend(
+            self.wild
+                .warning(PASSIVE_WILD_NOT_KNOWN, PASSIVE_WILD_DISABLED),
+        );
+        if let Some(s) = self.surgery
+            && !s.is_available()
+        {
+            lines.push(if s.enabled {
+                PASSIVE_SURGERY_UNAFFORDABLE
+            } else {
+                PASSIVE_SURGERY_DISABLED
+            });
+        }
+        lines
     }
-    if av.world.is_none() {
-        for option in Catalogs::new(av.db).passives {
-            add_name(
-                &mut names,
-                Some(av.db.passive(option.skill).internal_name.clone()),
+}
+
+/// Every way an attack could reach the target (C# `AttackSkillAvailabilityInfo`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AttackAvailability {
+    pub can_inherit: bool,
+    pub owned: OwnedInfo,
+    pub wild: WildInfo,
+}
+
+impl AttackAvailability {
+    pub fn is_available(&self) -> bool {
+        self.can_inherit && (self.owned.is_available() || self.wild.is_available())
+    }
+
+    /// One line per way that fails, in the original order; empty when available.
+    pub fn warnings(&self) -> Vec<&'static str> {
+        if self.is_available() {
+            Vec::new()
+        } else if !self.can_inherit {
+            vec![ATTACK_NOT_INHERITABLE]
+        } else {
+            let mut lines = Vec::new();
+            lines.extend(self.owned.warning(
+                ATTACK_REQUIRES_SAME_TYPE,
+                ATTACK_NOT_KNOWN,
+                ATTACK_NOT_REACHABLE,
+            ));
+            lines.extend(
+                self.wild
+                    .warning(ATTACK_WILD_NOT_KNOWN, ATTACK_WILD_DISABLED),
             );
+            lines
         }
     }
-    names
 }
 
-/// Attacks an included source Pal has or can learn, plus allowed wild Pals' leveling
-/// attacks when wild Pals are allowed. `None` before a save loads (no warnings).
-pub fn available_attacks(av: &Availability<'_>) -> Option<HashSet<String>> {
-    let world = av.world?;
-    let mut names = HashSet::new();
-    let add_pal = |names: &mut HashSet<String>, pal: &PalInstance| {
-        for skill in &pal.attacks {
-            add_name(names, attack_internal(av.db, skill));
-        }
-        for (skill, _) in av.db.attack_leveling(pal.pal) {
-            add_name(names, attack_internal(av.db, &skill));
-        }
-    };
-    for i in source_pals(Some(world), av.tree, av.filters) {
-        if let Some(pal) = world.pals.get(i) {
-            add_pal(&mut names, pal);
+/// The settings every skill is checked against: the target, the Solve tab's limits, the
+/// Filters tab's wild Pals, and the surgery list.
+#[derive(Debug, Clone, Default)]
+pub struct SkillSettings {
+    pub target: Option<PalIdx>,
+    pub max_breeding_steps: i32,
+    /// Max Wild Pals is above 0.
+    pub wild_enabled: bool,
+    pub banned_wild_pals: HashSet<PalIdx>,
+    pub allowed_surgery_passives: HashSet<PassiveIdx>,
+    pub max_gold_cost: i32,
+}
+
+impl SkillSettings {
+    pub fn new(av: &Availability<'_>) -> SkillSettings {
+        SkillSettings {
+            target: av.target,
+            // The last numbers the boxes held, as the original's number boxes keep them.
+            max_breeding_steps: av.solver.last_breeding_steps,
+            wild_enabled: av.solver.last_wild_pals > 0,
+            banned_wild_pals: av
+                .filters
+                .wild_pals
+                .iter()
+                .filter(|(_, on)| !on)
+                .map(|(pal, _)| *pal)
+                .collect(),
+            allowed_surgery_passives: av
+                .surgery
+                .passives
+                .iter()
+                .filter(|(_, on)| *on)
+                .map(|(skill, _)| *skill)
+                .collect(),
+            // The last number the box held, as the solver uses it.
+            max_gold_cost: av.surgery.max_gold_cost,
         }
     }
-    let wild_ok = read_limits(av.solver, crate::search::processor_count())
-        .ok()
-        .is_some_and(|l| l.max_wild_pals > 0);
-    if wild_ok {
-        for &(pal, on) in &av.filters.wild_pals {
-            if on {
-                for (skill, _) in av.db.attack_leveling(pal) {
-                    add_name(&mut names, attack_internal(av.db, &skill));
-                }
+}
+
+/// [`SkillSettings`] plus what follows from the target.
+struct SkillLimits<'a> {
+    settings: &'a SkillSettings,
+    target_requires_same_type: bool,
+}
+
+impl<'a> SkillLimits<'a> {
+    fn new(db: &GameData, settings: &'a SkillSettings) -> SkillLimits<'a> {
+        let mut limits = SkillLimits {
+            settings,
+            target_requires_same_type: false,
+        };
+        limits.target_requires_same_type = settings.target.is_some_and(|target| {
+            db.pal_entries()
+                .filter(|(pal, _)| *pal != target)
+                .all(|(pal, _)| limits.steps(db, pal) == NOT_REACHABLE_BREEDING_STEPS)
+        });
+        limits
+    }
+
+    /// Fewest breedings from `pal` to the target; 0 with no target chosen.
+    fn steps(&self, db: &GameData, pal: PalIdx) -> i32 {
+        match self.settings.target {
+            None => 0,
+            Some(target) => db
+                .min_breeding_steps(pal, target)
+                .unwrap_or(NOT_REACHABLE_BREEDING_STEPS),
+        }
+    }
+
+    fn within_steps(&self, steps: i32) -> bool {
+        steps <= self.settings.max_breeding_steps
+    }
+
+    /// Wild species that may be used: not the target, allowed in Filters, and close enough.
+    fn wild_species<'d>(&'d self, db: &'d GameData) -> impl Iterator<Item = PalIdx> + 'd {
+        db.pal_entries().map(|(pal, _)| pal).filter(move |&pal| {
+            Some(pal) != self.settings.target
+                && !self.settings.banned_wild_pals.contains(&pal)
+                && self.within_steps(self.steps(db, pal))
+        })
+    }
+}
+
+/// Why each skill in the pickers is or isn't available. Empty before a save loads: then
+/// nothing is marked.
+#[derive(Debug, Clone, Default)]
+pub struct SkillAvailability {
+    pub passives: HashMap<PassiveIdx, PassiveAvailability>,
+    pub attacks: HashMap<AttackIdx, AttackAvailability>,
+}
+
+impl SkillAvailability {
+    /// The passive's warning lines; empty when it's available or no save is loaded.
+    pub fn passive_warnings(&self, skill: PassiveIdx) -> Vec<&'static str> {
+        self.passives
+            .get(&skill)
+            .map(PassiveAvailability::warnings)
+            .unwrap_or_default()
+    }
+
+    /// The attack's warning lines; empty when it's available or no save is loaded.
+    pub fn attack_warnings(&self, skill: AttackIdx) -> Vec<&'static str> {
+        self.attacks
+            .get(&skill)
+            .map(AttackAvailability::warnings)
+            .unwrap_or_default()
+    }
+}
+
+/// Checks every passive and attack in the pickers against the included source Pals, the
+/// allowed wild Pals, surgery, and the target.
+pub fn skill_availability(av: &Availability<'_>, catalogs: &Catalogs) -> SkillAvailability {
+    let Some(world) = av.world else {
+        return SkillAvailability::default();
+    };
+    let owned: Vec<&PalInstance> = source_pals(Some(world), av.tree, av.filters)
+        .into_iter()
+        .filter_map(|i| world.pals.get(i))
+        .collect();
+    check_skills(av.db, catalogs, &owned, &SkillSettings::new(av))
+}
+
+/// [`skill_availability`] for a given list of owned Pals.
+pub fn check_skills(
+    db: &GameData,
+    catalogs: &Catalogs,
+    owned: &[&PalInstance],
+    settings: &SkillSettings,
+) -> SkillAvailability {
+    let limits = SkillLimits::new(db, settings);
+
+    // Passives: which species carry each one.
+    let mut passive_carriers: HashMap<PassiveIdx, HashSet<PalIdx>> = HashMap::new();
+    for pal in owned {
+        for skill in &pal.passives {
+            if let PassiveRef::Known(i) = skill {
+                passive_carriers.entry(*i).or_default().insert(pal.pal);
             }
         }
     }
-    Some(names)
-}
+    let wild_passives: HashSet<PassiveIdx> = limits
+        .wild_species(db)
+        .flat_map(|pal| db.guaranteed_passives(pal))
+        .filter_map(|skill| match skill {
+            PassiveRef::Known(i) => Some(i),
+            _ => None,
+        })
+        .collect();
+    let passives = catalogs
+        .passives
+        .iter()
+        .map(|option| {
+            let skill = option.skill;
+            let carriers = passive_carriers.get(&skill);
+            let info = db.passive(skill);
+            let availability = PassiveAvailability {
+                owned: OwnedInfo::from_carriers(
+                    carriers
+                        .into_iter()
+                        .flatten()
+                        .map(|&pal| limits.steps(db, pal)),
+                    &limits,
+                ),
+                wild: WildInfo {
+                    has_carrier: wild_passives.contains(&skill),
+                    enabled: settings.wild_enabled,
+                },
+                surgery: info.supports_surgery.then(|| SurgeryInfo {
+                    enabled: settings.allowed_surgery_passives.contains(&skill),
+                    affordable: info.surgery_cost <= settings.max_gold_cost,
+                }),
+            };
+            (skill, availability)
+        })
+        .collect();
 
-pub const PASSIVE_WARNING: &str =
-    "This passive is not on any included source pal, allowed wild pal, or surgery option.";
-pub const ATTACK_WARNING: &str =
-    "No included source pal or allowed wild pal knows or can learn this attack.";
-
-pub fn passive_warning(
-    db: &GameData,
-    available: &HashSet<String>,
-    skill: PassiveIdx,
-) -> Option<&'static str> {
-    let name = db.passive(skill).internal_name.to_ascii_lowercase();
-    if available.contains(&name) {
-        None
-    } else {
-        Some(PASSIVE_WARNING)
+    // Attacks: an owned Pal knows its own attacks and everything its species learns.
+    let owned_species: HashSet<PalIdx> = owned.iter().map(|pal| pal.pal).collect();
+    let mut attack_carriers: HashMap<AttackIdx, HashSet<PalIdx>> = HashMap::new();
+    for pal in owned {
+        let learned = db
+            .pal(pal.pal)
+            .attack_leveling
+            .iter()
+            .map(|entry| db.attack_by_internal_name(&entry.attack_internal_id));
+        for skill in pal.attacks.iter().cloned().chain(learned) {
+            if let AttackRef::Known(i) = skill {
+                attack_carriers.entry(i).or_default().insert(pal.pal);
+            }
+        }
     }
-}
+    let wild_attacks: HashSet<AttackIdx> = limits
+        .wild_species(db)
+        .filter(|pal| !owned_species.contains(pal))
+        .flat_map(|pal| {
+            let min_level = db.pal(pal).min_wild_level.unwrap_or(1);
+            let later = db
+                .attack_leveling(pal)
+                .into_iter()
+                .filter(move |(_, level)| *level > min_level)
+                .map(|(skill, _)| skill);
+            db.wild_attacks(pal).into_iter().chain(later)
+        })
+        .filter_map(|skill| match skill {
+            AttackRef::Known(i) => Some(i),
+            _ => None,
+        })
+        .collect();
+    let attacks = catalogs
+        .attacks
+        .iter()
+        .map(|option| {
+            let skill = option.skill;
+            let carriers = attack_carriers.get(&skill);
+            (
+                skill,
+                AttackAvailability {
+                    can_inherit: db.attack(skill).can_inherit,
+                    owned: OwnedInfo::from_carriers(
+                        carriers
+                            .into_iter()
+                            .flatten()
+                            .map(|&pal| limits.steps(db, pal)),
+                        &limits,
+                    ),
+                    wild: WildInfo {
+                        has_carrier: wild_attacks.contains(&skill),
+                        enabled: settings.wild_enabled,
+                    },
+                },
+            )
+        })
+        .collect();
 
-pub fn attack_warning(
-    db: &GameData,
-    available: Option<&HashSet<String>>,
-    skill: AttackIdx,
-) -> Option<&'static str> {
-    // No save loaded: every attack is listed without a warning.
-    let available = available?;
-    let name = db.attack(skill).internal_name.to_ascii_lowercase();
-    if available.contains(&name) {
-        None
-    } else {
-        Some(ATTACK_WARNING)
-    }
+    SkillAvailability { passives, attacks }
 }
 
 /// Empty when `name` can be used: not blank, and not another preset's name.
