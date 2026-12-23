@@ -16,6 +16,7 @@ use palcalc_savegame::{PalInstance, WorldContents};
 
 use crate::english::with_article;
 use crate::filters::{GuildNode, source_pals};
+use crate::fuzzy;
 use crate::load_save::contains_ignore_case;
 use crate::remembered::SolverBoxes;
 use crate::remembered::{
@@ -23,7 +24,7 @@ use crate::remembered::{
     eq_ignore_case, ordinal_ignore_case,
 };
 
-/// A Pal the target picker can choose (C# `PalSpeciesOption`).
+/// A Pal the target picker can choose.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpeciesOption {
     pub pal: PalIdx,
@@ -35,51 +36,25 @@ pub struct SpeciesOption {
 }
 
 impl SpeciesOption {
-    /// C# `PalSpeciesOption.Matches`: name contains, or Paldeck prefix / padded number.
-    pub fn matches(&self, query: &str) -> bool {
-        let query = query.trim();
-        if query.is_empty() {
-            return true;
-        }
-        if contains_ignore_case(&self.name, query) {
-            return true;
-        }
-        if self.dex.is_empty() {
-            return false;
-        }
-        let typed = query.strip_prefix('#').unwrap_or(query);
-        if typed.is_empty() {
-            return false;
-        }
-        if self.dex.starts_with(typed) {
-            return true;
-        }
-        let (head, suffix) = match typed.split_once('.') {
-            Some((h, s)) => (h, Some(s)),
-            None => (typed, None),
-        };
-        let Ok(number) = head.parse::<i32>() else {
-            return false;
-        };
-        // NumberStyles.None: no sign, no spaces. parse allows a leading +, so reject that.
-        if head.starts_with('+') || head.starts_with('-') {
-            return false;
-        }
-        let dex_no: i32 = self
-            .dex
-            .split('.')
-            .next()
-            .and_then(|n| n.parse().ok())
-            .unwrap_or(-1);
-        if number != dex_no {
-            return false;
-        }
-        match suffix {
-            None => true,
-            Some("1") => self.dex.ends_with(".1"),
-            Some(_) => false,
-        }
+    /// The text the original's Pal picker searches: its label, "Lamball (#1)".
+    pub fn search_text(&self) -> String {
+        format!("{} (#{})", self.name, self.dex)
     }
+
+    /// The original's picker rule ([`picker_matches`]) on [`Self::search_text`], so typing
+    /// a Paldeck number lists every Pal whose label holds it.
+    pub fn matches(&self, query: &str) -> bool {
+        picker_matches(&self.search_text(), query)
+    }
+}
+
+/// The original's rule for its auto-complete pickers (`AutoCompleteComboBoxSearchSettings`):
+/// the text contains the query, ignoring case, or FuzzySharp's `PartialRatio` of the two in
+/// lower case is over 80, so near misses like "lmaball" still match. The query isn't
+/// trimmed, and an empty one matches everything.
+pub fn picker_matches(text: &str, query: &str) -> bool {
+    contains_ignore_case(text, query)
+        || fuzzy::partial_ratio(&query.to_lowercase(), &text.to_lowercase()) > 80
 }
 
 /// A standard passive the target can ask for (C# `PassiveSkillOption`).
@@ -90,9 +65,9 @@ pub struct PassiveOption {
 }
 
 impl PassiveOption {
+    /// The original's picker rule ([`picker_matches`]) on the passive's name.
     pub fn matches(&self, query: &str) -> bool {
-        let query = query.trim();
-        query.is_empty() || contains_ignore_case(&self.name, query)
+        picker_matches(&self.name, query)
     }
 }
 
@@ -108,11 +83,11 @@ pub struct AttackOption {
 }
 
 impl AttackOption {
+    /// The original's picker rule ([`picker_matches`]) on the attack's name. Rusty PalCalc
+    /// also lists attacks whose element contains the query ("fire"); the original searches
+    /// names only.
     pub fn matches(&self, query: &str) -> bool {
-        let query = query.trim();
-        query.is_empty()
-            || contains_ignore_case(&self.name, query)
-            || contains_ignore_case(&self.element, query)
+        picker_matches(&self.name, query) || contains_ignore_case(&self.element, query)
     }
 }
 
@@ -1611,7 +1586,7 @@ mod tests {
     }
 
     #[test]
-    fn species_search_matches_dex_and_name() {
+    fn species_search_uses_the_label() {
         let db = GameData::embedded();
         let catalogs = Catalogs::new(db);
         let lamball = catalogs
@@ -1619,9 +1594,13 @@ mod tests {
             .iter()
             .find(|s| s.name == "Lamball")
             .unwrap();
+        assert_eq!(lamball.search_text(), format!("Lamball (#{})", lamball.dex));
         assert!(lamball.matches("lamb"));
-        assert!(lamball.matches(&lamball.dex));
+        // FuzzySharp scores these 86 and 80 (checked against the package): over 80 matches.
+        assert!(lamball.matches("lmaball"), "a near miss matches");
+        assert!(!lamball.matches("lmabll zz"), "a far miss doesn't");
         assert!(lamball.matches(&format!("#{}", lamball.dex)));
+        assert!(lamball.matches(""));
         assert!(!lamball.matches("zzzz-no-such"));
     }
 
