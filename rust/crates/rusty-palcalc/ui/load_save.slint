@@ -61,6 +61,10 @@ export global LoadSave {
     in property <string> guilds-line;
     in property <string> world-folder;
     in property <string> modified-line;
+    // Export Save CSV, and what the last export did (red when it failed).
+    in property <bool> can-export;
+    in property <string> export-note;
+    in property <bool> export-failed;
 
     // The Pal list.
     in-out property <string> search;
@@ -71,6 +75,7 @@ export global LoadSave {
     callback choose(index: int);
     callback browse();
     callback load();
+    callback export-csv();
     // A Game Settings box changed: 0 breeding, 1 incubation, 2 Palbox width, 3 height.
     callback game-text-edited(which: int, text: string);
     callback farms-toggled(checked: bool);
@@ -106,6 +111,21 @@ component PalColumns inherits HorizontalLayout {
     Cell { width: Columns.number; text: root.item.defense; color: root.header ? Theme.muted : Palette.foreground; font-weight: root.header ? 600 : 400; }
     Cell { width: Columns.owner; text: root.item.owner; color: root.header ? Theme.muted : Palette.foreground; font-weight: root.header ? 600 : 400; }
     Cell { horizontal-stretch: 2; min-width: 60px; preferred-width: 60px; text: root.item.location; color: root.header ? Theme.muted : Palette.foreground; font-weight: root.header ? 600 : 400; }
+}
+
+// Export Save CSV, shared by this tab and the dashboard's Save pane.
+export component ExportCsvButton inherits Button {
+    text: "Export Save CSV";
+    enabled: LoadSave.can-export;
+    clicked => { LoadSave.export-csv(); }
+    Tooltip { text: @markdown("Exports all pals in your save file to a CSV spreadsheet."); }
+}
+
+// What the last export did; red when it failed.
+export component ExportCsvNote inherits Text {
+    text: LoadSave.export-note;
+    color: LoadSave.export-failed ? Theme.invalid : Theme.muted;
+    wrap: word-wrap;
 }
 
 // A Game Settings label with its help on hover.
@@ -350,6 +370,13 @@ export component LoadSavePage inherits Rectangle {
                         }
                         MutedText { text: LoadSave.world-folder; }
                         MutedText { text: LoadSave.modified-line; }
+                        HorizontalLayout {
+                            padding-top: 8px;
+                            spacing: 12px;
+                            alignment: start;
+                            ExportCsvButton { }
+                            ExportCsvNote { vertical-alignment: center; }
+                        }
                     }
                 }
             }

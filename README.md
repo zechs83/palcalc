@@ -37,7 +37,7 @@ The program ends up at `rust/target/release/rusty-palcalc` (`rusty-palcalc.exe` 
 
 The tabs walk you through a search, one step at a time:
 
-1. **Load save:** pick a Steam save from the list, or browse to a `Level.sav`. Recent saves are remembered. Game Settings (breeding time, multiple breeding farms, and so on) are on this tab too.
+1. **Load save:** pick a Steam save from the list, or browse to a `Level.sav`. Recent saves are remembered. Game Settings (breeding time, multiple breeding farms, and so on) are on this tab too. **Export Save CSV** writes every Pal in the save to a spreadsheet file.
 2. **Filters:** choose which guilds, players, and storage (party, Palbox, bases, Dimensional Pal Storage, Global Palbox) to take Pals from, and which wild and bred Pals the search may use.
 3. **Target:** pick the Pal you want, its gender, its required and optional passives, minimum IVs, and attack skills. Passive presets can be saved and reused.
 4. **Solve:** set the search limits (breeding steps, wild Pals, gold, surgery, gender reversers, Special Cakes) and run the search. The breeding steps show as text.

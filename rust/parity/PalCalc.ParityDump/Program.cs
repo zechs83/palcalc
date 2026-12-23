@@ -10,6 +10,8 @@
 //   PalCalc.ParityDump skill-availability <scenarios.json> <out.json>
 //   PalCalc.ParityDump fuzzy-scores <pairs.json> <out.json>
 //   PalCalc.ParityDump passive-search <queries.json> <out.json>
+//   PalCalc.ParityDump picker-search <queries.json> <out.json>
+//   PalCalc.ParityDump csv-export <world-folder> <coords.json> <out.json>
 //
 // game-data: everything PalCalc.Model reads from db.json and breeding.json, plus the answers
 // its lookups give (PalDB, PalBreedingDB, PalExtensions), in the same layout
@@ -37,8 +39,12 @@
 // skill-availability: which passives and attacks the Target tab marks as unavailable, and
 // why, for rust/crates/palcalc-app (see SkillAvailability.cs).
 //
-// fuzzy-scores and passive-search: FuzzySharp's scores, and what the original's Search
-// Passive Skills window lists, for rust/crates/palcalc-app (see FuzzyDump.cs).
+// fuzzy-scores, passive-search, and picker-search: FuzzySharp's scores, what the
+// original's Search Passive Skills window lists, and what its Target pickers list for a
+// typed search, for rust/crates/palcalc-app (see FuzzyDump.cs).
+//
+// csv-export: the original's "Export Save CSV" text for a world, for
+// rust/crates/palcalc-app (see CsvDump.cs).
 
 using System.Text;
 using System.Text.Json;
@@ -130,6 +136,22 @@ switch (args)
             return 0;
         }
 
+    case ["picker-search", var queries, var outPath]:
+        {
+            using var file = File.Create(outPath);
+            using var w = new Utf8JsonWriter(file, new JsonWriterOptions { Indented = false });
+            FuzzyDump.WritePickers(w, queries);
+            return 0;
+        }
+
+    case ["csv-export", var worldFolder, var coords, var outPath]:
+        {
+            using var file = File.Create(outPath);
+            using var w = new Utf8JsonWriter(file, new JsonWriterOptions { Indented = false });
+            CsvDump.Write(w, worldFolder, coords);
+            return 0;
+        }
+
     default:
         Console.Error.WriteLine("usage: PalCalc.ParityDump game-data <out.json>");
         Console.Error.WriteLine("       PalCalc.ParityDump save-hashes <folder> <out.json>");
@@ -141,6 +163,8 @@ switch (args)
         Console.Error.WriteLine("       PalCalc.ParityDump skill-availability <scenarios.json> <out.json>");
         Console.Error.WriteLine("       PalCalc.ParityDump fuzzy-scores <pairs.json> <out.json>");
         Console.Error.WriteLine("       PalCalc.ParityDump passive-search <queries.json> <out.json>");
+        Console.Error.WriteLine("       PalCalc.ParityDump picker-search <queries.json> <out.json>");
+        Console.Error.WriteLine("       PalCalc.ParityDump csv-export <world-folder> <coords.json> <out.json>");
         return 2;
 }
 

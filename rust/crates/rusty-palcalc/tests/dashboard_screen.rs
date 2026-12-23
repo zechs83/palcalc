@@ -61,6 +61,7 @@ fn open(data: &Path, screen: &Screen) -> App {
         home: String::new(),
         detect: Arc::new(Vec::new),
         pick: Arc::new(|| None),
+        pick_csv: Arc::new(|| None),
         background: Background::Inline,
         save_delay: SAVE_DELAY,
     })
