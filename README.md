@@ -1,27 +1,65 @@
-# Rusty PalCalc
+<p align="center">
+  <img src="docs/rusty-palcalc-icon.png" alt="Rusty PalCalc icon" width="160">
+</p>
 
-**A Palworld breeding calculator for Linux and Windows.**
+<h1 align="center">Rusty PalCalc</h1>
 
-Rusty PalCalc was written by [zechs83](https://github.com/zechs83), based on the original [PalCalc by Tyler Camp](https://github.com/tylercamp/palcalc). It reads a Palworld save, searches for breeding paths from the Pals you already own, and shows those paths as a breeding tree.
+<p align="center"><strong>A Palworld breeding calculator for Linux and Windows.</strong></p>
 
-The current version is **0.1.0-beta.2**. Expect rough edges, and please [report problems](https://github.com/zechs83/palcalc/issues).
+<p align="center">
+  <a href="https://github.com/zechs83/palcalc/actions/workflows/rust.yml"><img src="https://github.com/zechs83/palcalc/actions/workflows/rust.yml/badge.svg?branch=main&event=push" alt="Build status"></a>
+  <a href="https://github.com/zechs83/palcalc/releases"><img src="https://img.shields.io/github/v/release/zechs83/palcalc?include_prereleases&sort=semver&label=release" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20Windows-blue" alt="Platforms: Linux and Windows">
+  <a href="rust/crates/rusty-palcalc/Licenses/RUSTY-PALCALC.txt"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue" alt="License: GPL-3.0-or-later"></a>
+  <a href="https://github.com/zechs83/palcalc/releases"><img src="https://img.shields.io/github/downloads/zechs83/palcalc/total?label=downloads" alt="Total downloads"></a>
+</p>
 
-The program runs on your computer and reads save files directly. It never changes a save.
+<p align="center">
+  <a href="https://github.com/zechs83/palcalc/releases"><strong>Download</strong></a> ·
+  <a href="https://github.com/zechs83/palcalc/issues">Report a problem</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="LIMITATIONS.md">Limitations</a> ·
+  <a href="https://github.com/tylercamp/palcalc">Original PalCalc</a>
+</p>
 
+Rusty PalCalc reads your Palworld save, finds the fastest ways to breed the Pal you want from the Pals you already own, and draws each plan as a breeding tree. It was written by [zechs83](https://github.com/zechs83), based on the original [PalCalc by Tyler Camp](https://github.com/tylercamp/palcalc). It only reads your saves and never changes them.
+
+<p align="center">
+  <img src="docs/screenshot-dashboard.png" alt="The Breeding Dashboard: search options, the breeding tree for a Penking with Legend and Artisan, and the ranked results">
+</p>
+
+> [!WARNING]
 > **Xbox / Game Pass saves are not supported.** If you play on Xbox or Game Pass, use the original [tylercamp/palcalc](https://github.com/tylercamp/palcalc) on Windows.
 
-[Report a problem](https://github.com/zechs83/palcalc/issues) · [Original PalCalc](https://github.com/tylercamp/palcalc) · [Changelog](CHANGELOG.md) · [Limitations](LIMITATIONS.md)
+> [!NOTE]
+> This is a beta. Expect rough edges, and please [report problems](https://github.com/zechs83/palcalc/issues).
 
-## Getting it
+## Features
 
-Download it from the [Releases page](https://github.com/zechs83/palcalc/releases), or build it from source (below).
+- **Finds your Steam saves** on its own, or opens any `Level.sav` you browse to.
+- **Breeds from what you own:** choose which guilds, players, and storage to use, and whether wild Pals, bred Pals, surgery, gender reversers, and Special Cakes are allowed.
+- **Targets passives, IVs, and attacks:** up to 4 required and 4 optional passives, minimum IVs, and attack skills, with ready-made passive presets.
+- **Ranks the plans** by time, with the steps, cakes, and gold each one costs.
+- **Draws the breeding tree**, with where to find each Pal and a circle to tick off each step as you go.
+- **Two ways to work:** step-by-step tabs for a first search, and a Breeding Dashboard with everything on one screen.
+- **Portable:** everything it keeps stays in a `data` folder beside the program. Nothing is installed.
+- **Extras:** export a save's Pals to a spreadsheet (CSV), search passives by name or description, and export a crash log for bug reports.
 
-- **Linux** (x86-64, most distros from 2022 on): `rusty-palcalc-<version>-linux-x86_64.tar.gz`. Unpack it, then double-click `rusty-palcalc` in the folder, or run `./rusty-palcalc` in a terminal.
-- **Windows** (64-bit): `rusty-palcalc-<version>-windows-x86_64.zip`. Unpack it (Extract All), then double-click `rusty-palcalc.exe`. The program isn't signed, so Windows may warn about it: click **More info**, then **Run anyway**.
+## Download
+
+Get the latest version from the [Releases page](https://github.com/zechs83/palcalc/releases).
+
+| System | File | How to start it |
+| --- | --- | --- |
+| **Linux** (x86-64, most distros from 2022 on) | `rusty-palcalc-<version>-linux-x86_64.tar.gz` | Unpack it, then double-click `rusty-palcalc`, or run `./rusty-palcalc` in a terminal. |
+| **Windows** (64-bit) | `rusty-palcalc-<version>-windows-x86_64.zip` | Unpack it (Extract All), then double-click `rusty-palcalc.exe`. |
+
+The Windows program isn't signed, so Windows may warn about it: click **More info**, then **Run anyway**.
 
 Keep the folder somewhere you can write to: the program keeps everything in a `data` folder beside itself. `SHA256SUMS.txt` on the release lets you check a download (`sha256sum -c SHA256SUMS.txt --ignore-missing`).
 
-### Building from source
+<details>
+<summary><strong>Building from source</strong></summary>
 
 You need [Rust](https://rustup.rs/), and the right Rust version is picked automatically from `rust/rust-toolchain.toml`.
 
@@ -33,7 +71,12 @@ cargo run --release -p rusty-palcalc
 
 The program ends up at `rust/target/release/rusty-palcalc` (`rusty-palcalc.exe` on Windows). You can copy it anywhere. It keeps its settings in a `data` folder beside itself.
 
-## What it does
+</details>
+
+## Using it
+
+<details>
+<summary><strong>The tabs, step by step</strong></summary>
 
 The tabs walk you through a search, one step at a time:
 
@@ -45,7 +88,10 @@ The tabs walk you through a search, one step at a time:
 
 The dashboard and the stepped tabs share the same settings, so a change on one shows up on the other.
 
-### What is saved
+</details>
+
+<details>
+<summary><strong>What is saved</strong></summary>
 
 The `data` folder beside the program keeps:
 
@@ -59,7 +105,10 @@ The **Target** tab starts empty every time. Each Target Pal card keeps its last 
 
 **Reset All Settings to Default** (on the dashboard) puts the settings back. It keeps your Target Pals, presets, recent saves, and the loaded save.
 
-## How it differs from original PalCalc
+</details>
+
+<details>
+<summary><strong>How it differs from the original PalCalc</strong></summary>
 
 - **Runs on Linux and Windows.** The original runs on Windows only.
 - **Steam saves only.** No Xbox or Game Pass saves.
@@ -69,12 +118,17 @@ The **Target** tab starts empty every time. Each Target Pal card keeps its last 
 - **The Target tab starts empty.** Each Target Pal card's last paths are saved, as the original keeps solved trees.
 - **New windows start with the original's defaults:** up to 10 breeding steps, 1 wild Pal, 3 irrelevant passives on input Pals, no time limit, and every guild and player checked.
 
-## Known bugs and rough edges
+</details>
+
+<details>
+<summary><strong>Known bugs and rough edges</strong></summary>
 
 - This is a beta. Some screens haven't had much use outside testing yet.
 - **No title-bar icon on Wayland.** Wayland desktops take a window's icon from an installed desktop file, and the program doesn't write one (it writes nothing outside its `data` folder), so the title bar shows a generic icon. Windows and X11 show the Rusty PalCalc icon.
 - **Results can vary a little** between searches with many equal paths. The best path stays the same, but the other paths in a long list can differ from the original app's list.
 - The search has the same limits as the original solver: it can miss a valid or faster plan. See [LIMITATIONS.md](LIMITATIONS.md).
+
+</details>
 
 ## For developers
 
