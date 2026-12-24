@@ -2,6 +2,14 @@
   <img src="docs/rusty-palcalc-icon.png" alt="Rusty PalCalc icon" width="200">
 </p>
 
+<p align="center">
+  <a href="https://github.com/zechs83/palcalc/actions/workflows/rust.yml"><img src="https://github.com/zechs83/palcalc/actions/workflows/rust.yml/badge.svg?branch=main&event=push" alt="Build status"></a>
+  <a href="https://github.com/zechs83/palcalc/releases"><img src="https://img.shields.io/github/v/release/zechs83/palcalc?include_prereleases&sort=semver&label=release" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20Windows-blue" alt="Platforms: Linux and Windows">
+  <a href="rust/crates/rusty-palcalc/Licenses/RUSTY-PALCALC.txt"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue" alt="License: GPL-3.0-or-later"></a>
+  <a href="https://github.com/zechs83/palcalc/releases"><img src="https://img.shields.io/github/downloads/zechs83/palcalc/total?label=downloads" alt="Total downloads"></a>
+</p>
+
 # Rusty PalCalc
 
 **A Palworld breeding calculator for Linux and Windows.**
