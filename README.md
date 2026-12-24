@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/rusty-palcalc-icon.png" alt="Rusty PalCalc icon" width="200">
+</p>
+
 # Rusty PalCalc
 
 **A Palworld breeding calculator for Linux and Windows.**
