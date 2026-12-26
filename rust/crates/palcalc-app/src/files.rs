@@ -100,6 +100,8 @@ pub struct SolverSettingsState {
     pub max_input_irrelevant_passives: Option<String>,
     pub max_bred_irrelevant_passives: Option<String>,
     pub allow_special_cakes_for_passives: Option<bool>,
+    /// Rusty PalCalc only; missing means off.
+    pub avoid_philanthropist: Option<bool>,
     /// An older settings file's solver choice, "Rust" or "CSharp". Rusty PalCalc always
     /// uses its own solver and keeps this field so a saved file still loads.
     pub solver: Option<String>,
@@ -628,6 +630,9 @@ impl PortableSettings {
                         &mut x.allow_special_cakes_for_passives,
                         |v| opt_bool(v, "allowSpecialCakesForPassives"),
                     )?;
+                    field(o, "avoidPhilanthropist", &mut x.avoid_philanthropist, |v| {
+                        opt_bool(v, "avoidPhilanthropist")
+                    })?;
                     field(o, "solver", &mut x.solver, |v| opt_string(v, "solver"))
                 })
             })?;
@@ -743,6 +748,7 @@ impl PortableSettings {
                 "allowSpecialCakesForPassives",
                 x.allow_special_cakes_for_passives,
             );
+            w.opt_bool("avoidPhilanthropist", x.avoid_philanthropist);
             w.opt_string("solver", x.solver.as_deref());
             w.end_object();
         }

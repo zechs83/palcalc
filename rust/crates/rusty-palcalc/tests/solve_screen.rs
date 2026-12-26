@@ -184,6 +184,11 @@ fn solve_tab() {
     assert!(!solve.get_has_paths());
     assert_eq!(solve.get_breeding(), "1");
 
+    // Avoid Philanthropist Pals starts off; it's a setting too.
+    assert!(!solve.get_avoid_philanthropist());
+    solve.invoke_avoid_philanthropist_toggled();
+    assert!(solve.get_avoid_philanthropist());
+
     // The boxes are written once the changes stop. Closing the real window also
     // writes them; this test never closes that way, so wait the delay out.
     screen.advance(u64::try_from(SAVE_DELAY.as_millis()).unwrap() + 100);
@@ -195,6 +200,7 @@ fn solve_tab() {
     assert!(!solve.get_has_outcome(), "paths are not saved");
     assert!(!solve.get_has_paths());
     assert_eq!(solve.get_breeding(), "1", "the number box is a setting");
+    assert!(solve.get_avoid_philanthropist(), "so is the checkbox");
     assert_eq!(solve.get_readiness(), "Choose a species on the Target tab.");
 
     // A long path must open a tall steps card. The card used to stay a few lines

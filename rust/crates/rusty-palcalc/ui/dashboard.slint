@@ -4,7 +4,7 @@
 // shared Target editor, Source Pals, and the results table. Every box binds the same
 // globals the stepped tabs use.
 import { Button, LineEdit, ListView, ScrollView, ProgressIndicator, Palette } from "std-widgets.slint";
-import { Theme, MutedText, InvalidText, Card, ErrorBox, NoticeBox, GlowBorder, ColorButton, ExpanderHeader, Check, RankIcon } from "widgets.slint";
+import { Theme, MutedText, InvalidText, Card, ErrorBox, NoticeBox, GlowBorder, ColorButton, ExpanderHeader, Check, RankIcon, SpecialPassiveBackground } from "widgets.slint";
 import { LoadSave, GameSettingsForm, ExportCsvButton, ExportCsvNote } from "load_save.slint";
 import { Filters, SourcePalsPanel, PalChecklist } from "filters.slint";
 import { Target, TargetEditorForm } from "target.slint";
@@ -373,16 +373,17 @@ component TreeCardView inherits Rectangle {
                 height: 20px * root.zoom;
                 border-radius: 4px * root.zoom;
                 border-width: 1px * root.zoom;
-                background: pill.tier == 2 ? @linear-gradient(90deg, #3D1B3A32 0%, #7A2A2458 100%)
-                    : pill.tier == 1 ? #3A3010
-                    : pill.tier == 3 ? #3A1518
+                // The special background's square corners stay inside the round border.
+                clip: true;
+                background: pill.tier == 3 ? #3A1518
                     : pill.tier == 4 ? #1A1B22
                     : #111217;
-                border-color: pill.tier == 2 ? #68FFD8
+                border-color: pill.tier == 2 ? (pill.rank >= 5 ? #0EFC9D : #68FFD8)
                     : pill.tier == 1 ? #FFDD00
                     : pill.tier == 3 ? #F73F3F
                     : pill.tier == 4 ? #5C6170
                     : #E6E7DF;
+                if pill.tier == 1 || pill.tier == 2: SpecialPassiveBackground { rank: pill.rank; }
                 HorizontalLayout {
                     padding-left: 6px * root.zoom;
                     padding-right: 4px * root.zoom;
@@ -830,6 +831,17 @@ export component DashboardPage inherits Rectangle {
                                             help: SolveHelp.cakes;
                                             state: Solve.cakes ? 1 : 0;
                                             clicked => { Solve.cakes-toggled(); }
+                                        }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        SolverLabel { text: "Avoid Philanthropist Pals"; }
+                                        Check {
+                                            enabled: Solve.can-edit;
+                                            text: "";
+                                            help: SolveHelp.avoid-philanthropist;
+                                            state: Solve.avoid-philanthropist ? 1 : 0;
+                                            clicked => { Solve.avoid-philanthropist-toggled(); }
                                         }
                                     }
                                 }

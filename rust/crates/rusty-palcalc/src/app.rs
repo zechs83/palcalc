@@ -43,9 +43,9 @@ use palcalc_app::dashboard::{
 };
 use palcalc_app::files::{DateTime, Store};
 use palcalc_app::filters::{
-    Bulk, GuildNode, allow_options, allow_status, bulk, container_rows, fresh_tree,
-    has_usable_sources, remember_checked, selection, set_container, source_pals,
-    summary as filters_summary,
+    Bulk, GuildNode, allow_options, allow_status, avoids_philanthropist, bulk, container_rows,
+    fresh_tree, has_usable_sources, remember_checked, search_pals, selection, set_container,
+    source_pals, summary as filters_summary,
 };
 use palcalc_app::load_save::{
     PalRow, Summary, add_recent, fill_from_detected, filter_rows, is_showing_selected_save,
@@ -710,6 +710,8 @@ fn connect(ui: &MainWindow, inner: &Rc<Inner>) {
     on!(solve, on_box_edited, |me, which, text| me
         .box_edited(which, &text));
     on!(solve, on_cakes_toggled, |me| me.cakes_toggled());
+    on!(solve, on_avoid_philanthropist_toggled, |me| me
+        .avoid_philanthropist_toggled());
     on!(solve, on_reversers_toggled, |me| me.reversers_toggled());
     on!(solve, on_skip_toggled, |me| me.skip_toggled());
     on!(solve, on_gold_edited, |me, text| me.gold_edited(&text));
@@ -1352,7 +1354,7 @@ impl Inner {
         let scroll_to_run = {
             let s = self.state.borrow();
             s.tab == navigation::SOLVE_TAB
-                && navigation::buttons(&nav_state(&s, &self.catalogs)).next_label
+                && navigation::buttons(&nav_state(&s, &self.catalogs, self.db)).next_label
                     == "Run Solver First"
         };
         if scroll_to_run {
@@ -1364,7 +1366,7 @@ impl Inner {
         }
         {
             let mut s = self.state.borrow_mut();
-            if let Some(tab) = navigation::next_tab(&nav_state(&s, &self.catalogs)) {
+            if let Some(tab) = navigation::next_tab(&nav_state(&s, &self.catalogs, self.db)) {
                 s.tab = tab;
             }
         }
@@ -2395,8 +2397,7 @@ impl Inner {
     /// Takes the fields it needs so a caller can already be borrowing `state`.
     fn solve_view(db: &GameData, catalogs: &Catalogs, s: &State) -> palcalc_app::solve::SolveView {
         let world = s.world.as_ref();
-        let included =
-            source_pals(world.map(|w| &w.contents), &s.tree, &s.remembered.filters).len();
+        let included = searched_pals(s, catalogs, db).len();
         let target = target_view(&s.target, catalogs);
         let inputs = SolveInputs {
             has_save: world.is_some(),
@@ -2461,6 +2462,19 @@ impl Inner {
                 return;
             }
             let on = &mut s.remembered.solver.allow_special_cakes_for_passives;
+            *on = !*on;
+        }
+        self.mark_settings();
+        self.push();
+    }
+
+    fn avoid_philanthropist_toggled(self: &Rc<Self>) {
+        {
+            let mut s = self.state.borrow_mut();
+            if s.solve_running {
+                return;
+            }
+            let on = &mut s.remembered.solver.avoid_philanthropist;
             *on = !*on;
         }
         self.mark_settings();
@@ -2628,7 +2642,7 @@ impl Inner {
             return None;
         };
         let settings = search_settings(&s.remembered, &limits);
-        let indexes = source_pals(Some(&world.contents), &s.tree, &s.remembered.filters);
+        let indexes = searched_pals(&s, &self.catalogs, self.db);
         let pals: Vec<_> = indexes
             .iter()
             .map(|&i| world.contents.pals[i].clone())
@@ -3069,6 +3083,7 @@ impl Inner {
         g.set_input_passives(solver.max_input_irrelevant_passives.as_str().into());
         g.set_bred_passives(solver.max_bred_irrelevant_passives.as_str().into());
         g.set_cakes(solver.allow_special_cakes_for_passives);
+        g.set_avoid_philanthropist(solver.avoid_philanthropist);
         g.set_reversers(s.remembered.surgery.use_gender_reversers);
         g.set_skip_surgery(s.remembered.surgery.skip_surgery_search);
         g.set_gold(s.remembered.surgery.max_gold_cost_text.as_str().into());
@@ -3173,7 +3188,7 @@ impl Inner {
         ls.set_export_failed(s.export_failed);
 
         let nav = ui.global::<Nav>();
-        let buttons = navigation::buttons(&nav_state(&s, &self.catalogs));
+        let buttons = navigation::buttons(&nav_state(&s, &self.catalogs, self.db));
         nav.set_show_other_tabs(s.show_other_tabs);
         nav.set_current_tab(s.tab as i32);
         nav.set_show_next(buttons.show_next);
@@ -3754,11 +3769,28 @@ struct StartedSearch {
     control: Arc<AtomicI32>,
 }
 
+/// The passives the Target asks for, required then optional.
+fn wanted_passives(s: &State, catalogs: &Catalogs) -> Vec<PassiveIdx> {
+    let mut wanted = s.target.required_passives(catalogs);
+    wanted.extend(s.target.optional_passives(catalogs));
+    wanted
+}
+
+/// The places (in the world's Pals) of the owned Pals the next search uses.
+fn searched_pals(s: &State, catalogs: &Catalogs, db: &GameData) -> Vec<usize> {
+    search_pals(
+        db,
+        s.world.as_ref().map(|w| &w.contents),
+        &s.tree,
+        &s.remembered.filters,
+        avoids_philanthropist(db, &s.remembered.solver, &wanted_passives(s, catalogs)),
+    )
+}
+
 /// What the tab bar depends on.
-fn nav_state(s: &State, catalogs: &Catalogs) -> NavState {
-    let world = s.world.as_ref().map(|w| &w.contents);
+fn nav_state(s: &State, catalogs: &Catalogs, db: &GameData) -> NavState {
     let filters = &s.remembered.filters;
-    let sources = source_pals(world, &s.tree, filters).len();
+    let sources = searched_pals(s, catalogs, db).len();
     let max_wild = read_limits(&s.remembered.solver, processor_count())
         .ok()
         .map(|l| l.max_wild_pals);
@@ -3787,6 +3819,7 @@ fn skills_now(s: &State, catalogs: &Catalogs, db: &GameData) -> SkillAvailabilit
         filters: &s.remembered.filters,
         surgery: &s.remembered.surgery,
         solver: &s.remembered.solver,
+        wanted: &wanted_passives(s, catalogs),
     };
     skill_availability(&av, catalogs)
 }

@@ -179,6 +179,9 @@ impl Remembered {
             if let Some(cakes) = x.allow_special_cakes_for_passives {
                 solver.allow_special_cakes_for_passives = cakes;
             }
+            if let Some(avoid) = x.avoid_philanthropist {
+                solver.avoid_philanthropist = avoid;
+            }
             if let Some(name) = &x.solver {
                 solver.use_rust_solver = !eq_ignore_case(name, "CSharp");
             }
@@ -337,6 +340,8 @@ impl Remembered {
                 max_input_irrelevant_passives: Some(solver.max_input_irrelevant_passives.clone()),
                 max_bred_irrelevant_passives: Some(solver.max_bred_irrelevant_passives.clone()),
                 allow_special_cakes_for_passives: Some(solver.allow_special_cakes_for_passives),
+                // Written only when on, so other settings files stay as the original's.
+                avoid_philanthropist: solver.avoid_philanthropist.then_some(true),
                 solver: Some(
                     if solver.use_rust_solver {
                         "Rust"
@@ -561,6 +566,9 @@ pub struct SolverBoxes {
     pub max_input_irrelevant_passives: String,
     pub max_bred_irrelevant_passives: String,
     pub allow_special_cakes_for_passives: bool,
+    /// Leave Pals with a breeding-speed passive out of the search, unless the target wants
+    /// it (see `filters::search_pals`). Rusty PalCalc only.
+    pub avoid_philanthropist: bool,
     /// The last numbers the Breeding steps and Wild pals boxes held, kept the way the
     /// original's number boxes keep them: text that isn't a number leaves the value as it
     /// was, and a number below the minimum counts as the minimum (1 step, 0 wild Pals).
@@ -587,6 +595,7 @@ impl Default for SolverBoxes {
             max_input_irrelevant_passives: "3".into(),
             max_bred_irrelevant_passives: "1".into(),
             allow_special_cakes_for_passives: false,
+            avoid_philanthropist: false,
             last_breeding_steps: 10,
             last_wild_pals: 1,
             use_rust_solver: true,

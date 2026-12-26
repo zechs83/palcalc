@@ -7,12 +7,12 @@
 //! world) live in [`FilterChoices`]; the guild and player tree is rebuilt from the loaded
 //! world each time with [`build_tree`].
 
-use palcalc_data::{GameData, PalIdx};
+use palcalc_data::{GameData, PalIdx, PassiveEffect, PassiveIdx, PassiveRef};
 use palcalc_savegame::{GuildInstance, LocationType, PlayerInstance, WorldContents};
 
 use crate::load_save::contains_ignore_case;
 use crate::remembered::{
-    CONTAINER_KEYS, FilterChoices, MAX_REMEMBERED_WORLDS, PlayerChecks, dotnet_trim,
+    CONTAINER_KEYS, FilterChoices, MAX_REMEMBERED_WORLDS, PlayerChecks, SolverBoxes, dotnet_trim,
     eq_ignore_case, is_blank, ordinal_ignore_case, same_path, wild_pal_allowed_by_default,
 };
 use crate::sources::{SourceFilter, count_expedition, count_in, included_pals};
@@ -437,6 +437,41 @@ pub fn source_pals(
     included_pals(world, &selection(tree, choices))
 }
 
+/// Whether a passive makes breeding faster (Philanthropist), told by its effect.
+pub fn speeds_breeding(db: &GameData, skill: PassiveIdx) -> bool {
+    db.passive(skill)
+        .tracked_effects
+        .iter()
+        .any(|effect| effect.internal_name == PassiveEffect::BREED_SPEED)
+}
+
+/// Whether this search leaves out Philanthropist Pals: the box is on, and the target
+/// doesn't want the passive itself (`wanted`: its required and optional passives).
+pub fn avoids_philanthropist(db: &GameData, solver: &SolverBoxes, wanted: &[PassiveIdx]) -> bool {
+    solver.avoid_philanthropist && !wanted.iter().any(|&skill| speeds_breeding(db, skill))
+}
+
+/// [`source_pals`], without the Philanthropist Pals when `avoid` is on. The search, the
+/// Solve tab's count, and the skill warnings all use this, so they agree.
+pub fn search_pals(
+    db: &GameData,
+    world: Option<&WorldContents>,
+    tree: &[GuildNode],
+    choices: &FilterChoices,
+    avoid: bool,
+) -> Vec<usize> {
+    let mut places = source_pals(world, tree, choices);
+    if let Some(world) = world.filter(|_| avoid) {
+        places.retain(|&i| {
+            !world.pals[i]
+                .passives
+                .iter()
+                .any(|p| matches!(p, PassiveRef::Known(skill) if speeds_breeding(db, *skill)))
+        });
+    }
+    places
+}
+
 /// Whether the Filters tab's Next button is ready (C# `HasUsableSources`): owned Pals
 /// passed the filters, and a guild or player is checked when there are any; or else
 /// wild Pals may be caught (`max_wild_pals` is the Solve tab's limit, `None` while that
@@ -613,6 +648,79 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn avoiding_philanthropist_pals() {
+        use palcalc_data::Gender;
+        use palcalc_savegame::{PalInstance, PalLocation};
+
+        let db = GameData::embedded();
+        let passive = |name: &str| {
+            db.standard_passives()
+                .find(|&skill| db.passive(skill).name == name)
+                .unwrap()
+        };
+        let philanthropist = passive("Philanthropist");
+        let swift = passive("Swift");
+        assert!(speeds_breeding(db, philanthropist));
+        assert_eq!(
+            db.standard_passives()
+                .filter(|&skill| speeds_breeding(db, skill))
+                .count(),
+            1,
+            "Philanthropist is the only one, as the box says"
+        );
+
+        // The Global Palbox needs no owner to count.
+        let pal = |passives: &[PassiveIdx]| PalInstance {
+            pal: db.pal_entries().next().unwrap().0,
+            instance_id: None,
+            external_container_id: None,
+            nickname: None,
+            level: 1,
+            owner_player_id: None,
+            location: PalLocation {
+                location_type: LocationType::GlobalPalStorage,
+                container_id: String::new(),
+                index: 0,
+            },
+            gender: Gender::Male,
+            passives: passives.iter().map(|&p| PassiveRef::Known(p)).collect(),
+            rank: 1,
+            attacks: Vec::new(),
+            equipped_attacks: Vec::new(),
+            is_on_expedition: false,
+            iv_hp: 0,
+            iv_shot: 0,
+            iv_defense: 0,
+            iv_melee: 0,
+        };
+        let world = WorldContents {
+            pals: vec![
+                pal(&[]),
+                pal(&[philanthropist]),
+                pal(&[swift]),
+                pal(&[swift, philanthropist]),
+            ],
+            ..WorldContents::default()
+        };
+        let remembered = crate::remembered::Remembered::new(db);
+        let mut solver = remembered.solver.clone();
+        let used = |solver: &SolverBoxes, wanted: &[PassiveIdx]| {
+            let avoid = avoids_philanthropist(db, solver, wanted);
+            search_pals(db, Some(&world), &[], &remembered.filters, avoid)
+        };
+        assert_eq!(used(&solver, &[]), [0, 1, 2, 3], "off by default");
+        solver.avoid_philanthropist = true;
+        assert_eq!(used(&solver, &[]), [0, 2]);
+        assert_eq!(used(&solver, &[swift]), [0, 2]);
+        assert_eq!(
+            used(&solver, &[swift, philanthropist]),
+            [0, 1, 2, 3],
+            "a target that wants it gets those Pals back"
+        );
+        assert!(search_pals(db, None, &[], &remembered.filters, true).is_empty());
     }
 
     #[test]

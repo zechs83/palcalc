@@ -15,7 +15,7 @@ use palcalc_data::{
 use palcalc_savegame::{PalInstance, WorldContents};
 
 use crate::english::with_article;
-use crate::filters::{GuildNode, source_pals};
+use crate::filters::{GuildNode, avoids_philanthropist, search_pals, speeds_breeding};
 use crate::fuzzy;
 use crate::load_save::contains_ignore_case;
 use crate::remembered::SolverBoxes;
@@ -289,6 +289,9 @@ pub struct Availability<'a> {
     pub filters: &'a FilterChoices,
     pub surgery: &'a SurgeryChoices,
     pub solver: &'a SolverBoxes,
+    /// The target's required and optional passives: wanting Philanthropist turns off
+    /// Avoid Philanthropist Pals.
+    pub wanted: &'a [PassiveIdx],
 }
 
 impl TargetEditor {
@@ -1321,11 +1324,26 @@ pub fn skill_availability(av: &Availability<'_>, catalogs: &Catalogs) -> SkillAv
     let Some(world) = av.world else {
         return SkillAvailability::default();
     };
-    let owned: Vec<&PalInstance> = source_pals(Some(world), av.tree, av.filters)
-        .into_iter()
-        .filter_map(|i| world.pals.get(i))
-        .collect();
-    check_skills(av.db, catalogs, &owned, &SkillSettings::new(av))
+    let settings = SkillSettings::new(av);
+    let check = |avoid: bool| {
+        let owned: Vec<&PalInstance> = search_pals(av.db, Some(world), av.tree, av.filters, avoid)
+            .into_iter()
+            .filter_map(|i| world.pals.get(i))
+            .collect();
+        check_skills(av.db, catalogs, &owned, &settings)
+    };
+    if !avoids_philanthropist(av.db, av.solver, av.wanted) {
+        return check(false);
+    }
+    // Picking Philanthropist brings its Pals back, so it's judged with them included.
+    let mut skills = check(true);
+    skills.passives.extend(
+        check(false)
+            .passives
+            .into_iter()
+            .filter(|(skill, _)| speeds_breeding(av.db, *skill)),
+    );
+    skills
 }
 
 /// [`skill_availability`] for a given list of owned Pals.
