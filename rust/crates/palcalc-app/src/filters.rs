@@ -498,11 +498,7 @@ pub fn allow_options(db: &GameData, list: &[(PalIdx, bool)], wild: bool) -> Vec<
             } else {
                 dotnet_trim(raw).to_owned()
             };
-            let dex = format!(
-                "{}{}",
-                pal.id.dex_no,
-                if pal.id.is_variant { ".1" } else { "" }
-            );
+            let dex = pal.id.to_string();
             let hint = variant_hint(&pal.internal_name);
             let by_default = !wild || wild_pal_allowed_by_default(&pal.internal_name);
             let mut parts: Vec<&str> = Vec::new();
