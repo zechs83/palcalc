@@ -12,6 +12,7 @@ export global SolveHelp {
     out property <string> input-passives: "The maximum number of irrelevant passive skills allowed for any owned pal used as a parent.\n\nLower values can somewhat reduce processing at risk of missing some useful paths.\n\nHigher values linearly affect computation time.";
     out property <string> bred-passives: "Limits the extra irrelevant-passive variants explored for ordinary breeding. Passives required by Special Cakes are included regardless of this limit.\n\nValues higher than '1' will typically add shorter breeding paths if there are unused passive skill slots in the final pal.\n\nHigher values *exponentially* affect time required.";
     out property <string> cakes: "When disabled, Special Cakes are only used as needed for attack inheritance steps.\n\nIf enabled, Special Cakes will also be considered for passive inheritance, and ensures 4 passives will be added to the child. This can more-than-double the amount of breeding pairs checked by the solver.";
+    out property <string> avoid-philanthropist: "When enabled, your pals with Philanthropist are not used for breeding.\n\nPhilanthropist makes breeding faster, so searches favor pals that have it, but their children can inherit it. Enable this to keep it out of your breeding.\n\nThis has no effect when the target asks for Philanthropist. Other skills found only on those pals won't be available either.";
     out property <string> reversers: "Whether to assume the use of Gender Reversers for breeding effort calculations. This prevents PalCalc from including gender probabilities, and allows PalCalc to force-breed pals with incompatible genders.\n\nEach Gender Reverser is named in the breeding steps.";
     out property <string> gold: "The maximum total gold cost for breeding paths which use the Surgery Table to add or replace passives.\n\nSet this to 0 to prevent using the Surgery Table for passive skills.\n\nHigher values have minimal effect on time required.";
     out property <string> simplify: "If enabled, passive skills from surgery will be skipped during normal searches and only apply at the end.\n\nThis improves performance by ignoring surgery passives until the solver is done.\n\nThis may give less efficient breeding paths if a surgery passive was already available on a nearby Pal.";
@@ -74,6 +75,7 @@ export global Solve {
     in property <string> input-passives;
     in property <string> bred-passives;
     in property <bool> cakes;
+    in property <bool> avoid-philanthropist;
     in property <bool> reversers;
     in property <bool> skip-surgery;
     in property <string> gold;
@@ -88,6 +90,7 @@ export global Solve {
 
     callback box-edited(which: int, text: string);
     callback cakes-toggled();
+    callback avoid-philanthropist-toggled();
     callback reversers-toggled();
     callback skip-toggled();
     callback gold-edited(text: string);
@@ -207,7 +210,14 @@ export component SolvePage inherits Rectangle {
                                 state: Solve.cakes ? 1 : 0;
                                 clicked => { Solve.cakes-toggled(); }
                             }
-                            MutedText { text: "Off by default."; }
+                            Check {
+                                enabled: Solve.can-edit;
+                                text: "Avoid Philanthropist Pals";
+                                help: SolveHelp.avoid-philanthropist;
+                                state: Solve.avoid-philanthropist ? 1 : 0;
+                                clicked => { Solve.avoid-philanthropist-toggled(); }
+                            }
+                            MutedText { text: "Both off by default."; }
                         }
                     }
                 }

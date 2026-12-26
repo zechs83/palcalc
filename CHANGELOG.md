@@ -13,6 +13,8 @@ What changed in each version of Rusty PalCalc, newest first.
 - The Load save tab now lists each player in the save under **Detected Players**, showing whether their player file and Dimensional Pal Storage file were found, plus whether the Global Palbox was found.
 - When player files are missing (for example a server save copied without its Players folder), the Load save tab and the dashboard's Save pane now warn that those players' Dimensional Pal Storage can't be read.
 - When the fastest result is a Pal you already own, an amber note now says so and points you to the other results for ways to breed more. The results list is highlighted for a moment when the search finishes.
+- New **Avoid Philanthropist Pals** checkbox on the Solve tab and the dashboard (off by default). It keeps your Pals with Philanthropist out of a search, so their children can't inherit it, unless your target asks for Philanthropist.
+- Gold and rainbow passives on the breeding tree now have their in-game look, with the triangle pattern behind them. Rainbow ones fade from green to purple instead of being dark red.
 - Hovering a Pal's picture or name on the breeding tree shows its Paldex number. The tooltips there also have a solid dark background now, so they are easier to read.
 - Hovering **Minimum IVs** on the Target editor explains which of your Pals a search picks when several would work equally.
 

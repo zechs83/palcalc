@@ -212,6 +212,7 @@ impl Screen<'_> {
             filters: &self.filters,
             surgery: &self.surgery,
             solver: &self.solver,
+            wanted: &[],
         };
         let skills = skill_availability(&av, &self.catalogs);
         let slot = |s: &palcalc_app::target::Slot, name: Option<String>| {

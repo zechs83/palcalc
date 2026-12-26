@@ -57,9 +57,10 @@ SOFTWARE.
 ===============================================================================
 2. Palworld assets
 ===============================================================================
-The Pal portraits, the passive skill rank icons, and the names and details of
-Pals, passive skills, and attacks, come from Palworld and are
-owned by Pocket Pair, Inc. They are included as in the original PalCalc.
+The Pal portraits, the passive skill rank icons and background pattern, and
+the names and details of Pals, passive skills, and attacks, come from
+Palworld and are owned by Pocket Pair, Inc. They are included as in the
+original PalCalc.
 Rusty PalCalc is an independent project and is not affiliated with Palworld
 or Pocket Pair, Inc.
 
