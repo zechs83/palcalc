@@ -8,6 +8,13 @@ What changed in each version of Rusty PalCalc, newest first.
   Write it for players, not programmers.
 -->
 
+## Unreleased
+
+- The Load save tab now lists each player in the save under **Detected Players**, showing whether their player file and Dimensional Pal Storage file were found, plus whether the Global Palbox was found.
+- When player files are missing (for example a server save copied without its Players folder), the Load save tab and the dashboard's Save pane now warn that those players' Dimensional Pal Storage can't be read.
+- When the fastest result is a Pal you already own, an amber note now says so and points you to the other results for ways to breed more. The results list is highlighted for a moment when the search finishes.
+- Hovering **Minimum IVs** on the Target editor explains which of your Pals a search picks when several would work equally.
+
 ## 0.1.0-beta.3 - Dec 23, 2026
 
 - The Target tab's passive and attack lists now check whether each skill can actually reach the chosen Pal: your Pals that have it must be close enough within Max Breeding Steps, wild Pals must be allowed and close enough, and surgery must be allowed and within Max gold.
