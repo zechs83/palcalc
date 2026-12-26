@@ -7,7 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use palcalc_data::{AttackIdx, AttackRef, Gender, PalIdx, PassiveIdx, PassiveRef};
+use palcalc_data::{AttackIdx, AttackRef, Gender, PalId, PalIdx, PassiveIdx, PassiveRef};
 use palcalc_savegame::PalInstance;
 use palcalc_solver::native::{BredStep, IvRange, Loadout, Solution, Step, StepKind, SurgeryOp};
 use palcalc_solver::ticks::{TICKS_PER_MINUTE, Ticks};
@@ -92,6 +92,9 @@ pub struct TreeNode {
     pub source_label: String,
     pub species_name: String,
     pub internal_name: String,
+    /// Hover text for the picture and name, "#12  Lamball". Empty when the Pal has no
+    /// real Paldex number.
+    pub dex_text: String,
     pub gender_label: String,
     pub gender_symbol: String,
     pub uses_gender_reverser: bool,
@@ -165,6 +168,10 @@ pub const ARROW_HALF_WIDTH: f64 = 6.0;
 pub const ENTRY_SPACING: f64 = 16.0;
 pub const CARD_PAD_X: f64 = 10.0;
 pub const CARD_PAD_TOP: f64 = 8.0;
+/// The picture, the gap after it, and the title line, as `TreeCardView` draws them.
+const PORTRAIT_SIZE: f64 = 50.0;
+const PORTRAIT_GAP: f64 = 8.0;
+const TITLE_HEIGHT: f64 = 18.0;
 
 /// One solved path turned into cards and connectors.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -848,6 +855,33 @@ pub fn hit_pill(layout: &TreeLayout, x: f64, y: f64) -> Option<&str> {
     })
 }
 
+/// The card's picture and the title line beside it, in tree pixels.
+pub fn portrait_and_title_rects(node: &TreeNode) -> [(f64, f64, f64, f64); 2] {
+    let left = node.x + CARD_PAD_X;
+    let top = node.y + CARD_PAD_TOP;
+    let title = left + PORTRAIT_SIZE + PORTRAIT_GAP;
+    [
+        (left, top, PORTRAIT_SIZE, PORTRAIT_SIZE),
+        (
+            title,
+            top,
+            node.x + node.width - CARD_PAD_X - title,
+            TITLE_HEIGHT,
+        ),
+    ]
+}
+
+/// The Paldex text under this tree point, if the pointer is on a card's picture or
+/// title. The completion circle in the corner isn't part of the title.
+pub fn hit_dex(layout: &TreeLayout, x: f64, y: f64) -> Option<&str> {
+    let node = hit_card(layout, x, y)?;
+    let on_circle = check_rect(node).is_some_and(|rect| contains(rect, x, y));
+    let on_header = portrait_and_title_rects(node)
+        .iter()
+        .any(|rect| contains(*rect, x, y));
+    (on_header && !on_circle && !node.dex_text.is_empty()).then_some(node.dex_text.as_str())
+}
+
 /// Unzoomed Y of the passive pills, from the card's top. The card places its pills
 /// here rather than letting its layout flow them, so drawing and hover checks agree:
 /// padding, header, the IVs, then the pills. Text lines follow the card-height wraps.
@@ -956,6 +990,7 @@ fn describe(step: usize, input: &TreeInput<'_>, is_target: bool, attacks: &[Stri
         source_label: label,
         species_name: species.clone(),
         internal_name: internal_name.clone(),
+        dex_text: dex_text(input.ctx.db.pal(pal).id, &species),
         gender_label: gender_label(gender, source),
         gender_symbol: gender_symbol(gender),
         uses_gender_reverser: reverser,
@@ -991,6 +1026,18 @@ fn describe(step: usize, input: &TreeInput<'_>, is_target: bool, attacks: &[Stri
         uses: 1,
     };
     Described { node, height }
+}
+
+/// Crossover Pals with no Paldex entry are numbered from here up in the game data.
+const FIRST_MADE_UP_DEX: i32 = 10_000;
+
+/// "#12  Lamball" as in the Pal pickers, or empty without a real Paldex number.
+fn dex_text(id: PalId, species: &str) -> String {
+    if (1..FIRST_MADE_UP_DEX).contains(&id.dex_no) {
+        format!("#{id}  {species}")
+    } else {
+        String::new()
+    }
 }
 
 fn passive_description(passive: &palcalc_data::PassiveSkill) -> String {
@@ -1486,6 +1533,7 @@ fn empty_node() -> TreeNode {
         source_label: String::new(),
         species_name: String::new(),
         internal_name: String::new(),
+        dex_text: String::new(),
         gender_label: String::new(),
         gender_symbol: String::new(),
         uses_gender_reverser: false,
@@ -1582,6 +1630,41 @@ mod tests {
         node.height = 120.0;
         node.pills_top = 80.0;
         node
+    }
+
+    #[test]
+    fn paldex_text_needs_a_real_number() {
+        let id = |dex_no, is_variant| PalId { dex_no, is_variant };
+        assert_eq!(dex_text(id(1, false), "Lamball"), "#1  Lamball");
+        assert_eq!(
+            dex_text(id(12, true), "Jolthog Cryst"),
+            "#12.1  Jolthog Cryst"
+        );
+        assert_eq!(dex_text(id(10_002, false), "Green Slime"), "");
+        assert_eq!(dex_text(id(-1, false), "Unknown pal"), "");
+    }
+
+    #[test]
+    fn picture_and_title_show_the_paldex_text() {
+        let mut node = card(1, TreeSource::Bred);
+        node.dex_text = "#1  Lamball".into();
+        let (x, y) = (node.x, node.y);
+        let circle = check_rect(&node).unwrap();
+        let mut layout = TreeLayout {
+            nodes: vec![node],
+            edges: Vec::new(),
+            width: 400.0,
+            height: 200.0,
+        };
+        assert_eq!(hit_dex(&layout, x + 30.0, y + 30.0), Some("#1  Lamball"));
+        assert_eq!(hit_dex(&layout, x + 80.0, y + 14.0), Some("#1  Lamball"));
+        // Below the title is the owner and location; the circle is for ticking.
+        assert_eq!(hit_dex(&layout, x + 80.0, y + 40.0), None);
+        assert_eq!(hit_dex(&layout, circle.0 + 4.0, circle.1 + 4.0), None);
+        assert_eq!(hit_dex(&layout, x - 20.0, y + 30.0), None);
+        // A card with no Paldex text (an empty node, a crossover Pal) shows nothing.
+        layout.nodes[0].dex_text.clear();
+        assert_eq!(hit_dex(&layout, x + 30.0, y + 30.0), None);
     }
 
     #[test]

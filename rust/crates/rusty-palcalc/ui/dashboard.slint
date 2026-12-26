@@ -541,7 +541,7 @@ component TreeCanvas inherits Rectangle {
         width: pill.preferred-width;
         height: pill.preferred-height;
         border-radius: 8px;
-        background: #CC13141B;
+        background: #13141BCC;
         border-width: 1px;
         border-color: #3A3D4A;
         pill := HorizontalLayout {
@@ -575,9 +575,10 @@ component TreeCanvas inherits Rectangle {
     if Dashboard.tree-tip != "": Rectangle {
         x: min(Dashboard.tree-tip-x * 1px + 12px, parent.width - self.width - 8px);
         y: min(Dashboard.tree-tip-y * 1px + 16px, parent.height - self.height - 8px);
-        width: min(280px, parent.width - 16px);
+        // As wide as a short text needs; a long one wraps.
+        width: min(280px, parent.width - 16px, tip-text.preferred-width + 16px);
         height: tip-text.preferred-height + 16px;
-        background: #F214141C;
+        background: #14141CF2;
         border-radius: 6px;
         border-width: 1px;
         border-color: #3A3D4A;
