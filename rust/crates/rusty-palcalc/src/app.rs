@@ -3452,13 +3452,14 @@ impl Inner {
         self.push_tree();
     }
 
-    /// Hover text for the pill under the pointer, and whether it is on a completion circle.
+    /// Hover text for the pill, picture or name under the pointer, and whether it is on a completion circle.
     fn tree_hover(&self, x: f32, y: f32) {
         let (tx, ty) = self.tree_point(x, y);
         let (tip, over_check) = {
             let s = self.state.borrow();
             (
                 tree::hit_pill(&s.tree_layout, tx, ty)
+                    .or_else(|| tree::hit_dex(&s.tree_layout, tx, ty))
                     .unwrap_or("")
                     .to_string(),
                 tree::hit_check(&s.tree_layout, tx, ty).is_some(),

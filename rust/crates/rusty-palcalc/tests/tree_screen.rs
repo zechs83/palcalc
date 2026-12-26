@@ -185,6 +185,26 @@ fn tree_tab() {
         }
     }
     assert!(pills_seen > 0, "the path has passive pills to hover");
+
+    // The picture and the name show the Paldex number; the owner lines below don't.
+    for row in dashboard.get_tree_cards().iter() {
+        for (dx, dy) in [(35.0, 33.0), (80.0, 16.0)] {
+            let (cx, cy) = to_canvas(row.x + dx, row.y + dy);
+            hover(cx, cy);
+            let tip = dashboard.get_tree_tip();
+            assert!(
+                tip.starts_with('#') && tip.contains("  "),
+                "{tip:?} on {}",
+                row.title
+            );
+        }
+        let (cx, cy) = to_canvas(row.x + 80.0, row.y + 45.0);
+        hover(cx, cy);
+        assert_eq!(dashboard.get_tree_tip(), "", "{}", row.title);
+    }
+    let (cx, cy) = to_canvas(card.x + 35.0, card.y + 33.0);
+    hover(cx, cy);
+    assert_ne!(dashboard.get_tree_tip(), "", "a tip for leaving to clear");
     dashboard.invoke_tree_leave();
     assert_eq!(dashboard.get_tree_tip(), "");
     assert!(
