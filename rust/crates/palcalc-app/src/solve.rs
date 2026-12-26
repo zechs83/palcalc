@@ -340,6 +340,19 @@ pub fn found_outcome(total: usize, shown: usize) -> String {
     }
 }
 
+/// When the best path is a Pal you already own and there are others, a note that points
+/// at them; otherwise empty (Rusty PalCalc only: the original leaves this to its docs).
+pub fn owned_hint(shown: usize, first_is_owned: bool) -> &'static str {
+    if first_is_owned && shown > 1 {
+        ALREADY_OWNED_HINT
+    } else {
+        ""
+    }
+}
+
+pub const ALREADY_OWNED_HINT: &str =
+    "The first is a Pal you already own; pick another result to see how to breed more.";
+
 /// "The solver hit an error and stopped. …"
 pub fn error_outcome(detail: &str) -> String {
     let detail = if detail.trim().is_empty() {
@@ -571,5 +584,9 @@ mod tests {
             found_outcome(50, 40),
             "Found 50 breeding paths. Showing the 40 fastest."
         );
+        // An owned Pal alone gets no hint; with other paths it points at them.
+        assert_eq!(owned_hint(1, true), "");
+        assert_eq!(owned_hint(7, true), ALREADY_OWNED_HINT);
+        assert_eq!(owned_hint(7, false), "");
     }
 }

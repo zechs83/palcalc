@@ -10,6 +10,10 @@ export global Theme {
     out property <brush> invalid: #ff99a4;
     out property <brush> error-background: #442726;
     out property <brush> error-border: #ff99a4;
+    // Amber: worth a look, but nothing is wrong.
+    out property <brush> notice-background: #3f3016;
+    out property <brush> notice-border: #f59e0b;
+    out property <brush> notice-text: #fcd34d;
     // Next / Run buttons: green when ready, red when something is missing.
     out property <color> ready: #2e7d32;
     out property <color> ready-hover: #388e3c;
@@ -55,6 +59,41 @@ export component ErrorBox inherits Rectangle {
             text: root.text;
             wrap: word-wrap;
         }
+    }
+}
+
+// A note that should be noticed but isn't an error.
+export component NoticeBox inherits Rectangle {
+    in property <string> text;
+    background: Theme.notice-background;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.notice-border;
+    HorizontalLayout {
+        padding: 12px;
+        Text {
+            text: root.text;
+            color: Theme.notice-text;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// An amber border laid over a list to point at it. Fades when `on` changes; clicks
+// pass through. The fade takes as long as `GLOW_FADE` in `app.rs`. The border sits a
+// little outside the list, so it doesn't cover the edges of the text.
+export component GlowBorder inherits Rectangle {
+    in property <bool> on;
+    Rectangle {
+        x: -6px;
+        y: -4px;
+        width: root.width + 12px;
+        height: root.height + 8px;
+        border-radius: 6px;
+        border-width: 2px;
+        border-color: Theme.notice-border;
+        opacity: root.on ? 1 : 0;
+        animate opacity { duration: 500ms; easing: ease-in-out; }
     }
 }
 
