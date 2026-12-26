@@ -203,6 +203,13 @@ fn dashboard_tab() {
         dashboard.get_results().row_count() > 0,
         "the results table fills after Run"
     );
+    assert_eq!(
+        solve.get_owned_hint(),
+        "",
+        "the fastest path is bred, so there is no already-owned note"
+    );
+    screen.advance(600);
+    assert!(!solve.get_glow(), "and the results are not highlighted");
     assert!(dashboard.get_has_path());
     assert!(
         dashboard.get_tree_cards().row_count() > 0,

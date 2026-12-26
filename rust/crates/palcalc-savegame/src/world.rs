@@ -610,8 +610,24 @@ pub struct LoadedWorld {
     /// The newest change to the folder or its save files.
     pub last_modified: SystemTime,
     pub contents: WorldContents,
+    /// Every player file in `Players/` (valid or not), for the Load save card's file list
+    /// (C# `SaveGameViewModel.PlayerDetails`).
+    pub player_files: Vec<PlayerFileStatus>,
+    /// Whether `GlobalPalStorage.sav` is in the folder above the world.
+    pub has_global_palbox: bool,
     /// What C# would have logged.
     pub warnings: Vec<String>,
+}
+
+/// One `Players/*.sav` file (not a `_dps.sav`) and what's beside it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlayerFileStatus {
+    /// The file name without `.sav`; Palworld names it after the player's ID, without dashes.
+    pub stem: String,
+    /// The player ID read from the file; `None` when the file is invalid or unreadable.
+    pub player_id: Option<String>,
+    /// Whether the player's `_dps.sav` (Dimensional Pal Storage) is beside it.
+    pub has_dps: bool,
 }
 
 /// The party size C#'s `GameSettings.Defaults` gives, used to guess unlisted containers.
@@ -660,6 +676,7 @@ pub fn load_world(world_folder: &Path, db: &GameData) -> Result<LoadedWorld, Err
         .collect();
     player_paths.sort();
     let mut valid_players = Vec::new();
+    let mut file_statuses = Vec::new();
     for path in player_paths {
         let name = path
             .file_name()
@@ -669,6 +686,12 @@ pub fn load_world(world_folder: &Path, db: &GameData) -> Result<LoadedWorld, Err
         if stem.ends_with("_dps") {
             continue;
         }
+        let dps_path = players_folder.join(format!("{stem}_dps.sav"));
+        file_statuses.push(PlayerFileStatus {
+            stem: stem.clone(),
+            player_id: None,
+            has_dps: dps_path.is_file(),
+        });
         if !is_valid_save(std::slice::from_ref(&path)) {
             warnings.push(format!(
                 "Player save file is invalid, skipping: {}",
@@ -676,7 +699,6 @@ pub fn load_world(world_folder: &Path, db: &GameData) -> Result<LoadedWorld, Err
             ));
             continue;
         }
-        let dps_path = players_folder.join(format!("{stem}_dps.sav"));
         valid_players.push((path, dps_path.is_file().then_some(dps_path)));
     }
     let player_times: Vec<SystemTime> = valid_players
@@ -690,6 +712,13 @@ pub fn load_world(world_folder: &Path, db: &GameData) -> Result<LoadedWorld, Err
         let Some(player) = crate::read_player(&data, &mut warnings)? else {
             continue;
         };
+        let stem = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default();
+        if let Some(status) = file_statuses.iter_mut().find(|f| f.stem == stem) {
+            status.player_id = Some(player.player_id.clone());
+        }
         let dps_pals = match dps_path {
             Some(dps_path) => {
                 let data = palcalc_save::read_save_file(dps_path)?;
@@ -720,7 +749,9 @@ pub fn load_world(world_folder: &Path, db: &GameData) -> Result<LoadedWorld, Err
     let gps_path = world_folder
         .parent()
         .map(|p| p.join("GlobalPalStorage.sav"));
-    let gps_pals = match gps_path.filter(|p| p.is_file()) {
+    let gps_path = gps_path.filter(|p| p.is_file());
+    let has_global_palbox = gps_path.is_some();
+    let gps_pals = match gps_path {
         Some(path) => {
             let data = palcalc_save::read_save_file(&path)?;
             Some(crate::read_storage_pals(
@@ -769,6 +800,8 @@ pub fn load_world(world_folder: &Path, db: &GameData) -> Result<LoadedWorld, Err
         is_server_save: meta.as_ref().is_some_and(|m| m.is_server_save),
         last_modified,
         contents,
+        player_files: file_statuses,
+        has_global_palbox,
         warnings,
     })
 }

@@ -65,8 +65,8 @@ use palcalc_app::search::{
 };
 use palcalc_app::solve::{
     self, CANCELED_OUTCOME, EMPTY_OUTCOME, MAX_SHOWN_PATHS, RUNNING_NOTE, SELECT_A_PATH,
-    SolveInputs, error_outcome, format_elapsed, found_outcome, progress_text, search_target,
-    surgery_bulk,
+    SolveInputs, error_outcome, format_elapsed, found_outcome, owned_hint, progress_text,
+    search_target, surgery_bulk,
 };
 use palcalc_app::target::{
     ATTACK_HELP, Availability, Catalogs, PASSIVE_HELP, SkillAvailability, TargetEditor, add_preset,
@@ -78,7 +78,7 @@ use palcalc_app::tree::{
 use palcalc_app::{crash_log, log_file};
 use palcalc_data::{AttackIdx, GameData, Gender, PassiveIdx};
 use palcalc_savegame::LoadedWorld;
-use palcalc_solver::native::{Prepared, SolverData};
+use palcalc_solver::native::{Prepared, SolverData, StepKind};
 use palcalc_solver::solve::{Control, Host, Status};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
@@ -86,10 +86,13 @@ use crate::portraits::portrait;
 use crate::{
     About, AboutLineItem, AboutPartItem, AboutTranslationItem, ContainerItem, Crash, Dashboard,
     Dialog, DropItem, Filters, HelpMenu, LicenseItem, LoadSave, MainWindow, Nav, PalCheckItem,
-    PalRowItem, PassiveSearch, PassiveSearchRow, PathItem, PresetItem, ResultTableItem,
-    SaveChoiceItem, Solve, SurgeryItem, Target, TargetCardItem, TreeCardItem, TreePairItem,
-    TreePassiveItem, TreeRowItem,
+    PalRowItem, PassiveSearch, PassiveSearchRow, PathItem, PlayerFilesItem, PresetItem,
+    ResultTableItem, SaveChoiceItem, Solve, SurgeryItem, Target, TargetCardItem, TreeCardItem,
+    TreePairItem, TreePassiveItem, TreeRowItem,
 };
+
+/// One fade of the results highlight. The same time as `GlowBorder` in `ui/widgets.slint`.
+const GLOW_FADE: Duration = Duration::from_millis(500);
 
 const LICENSE_PROGRAM: &str = include_str!("../Licenses/RUSTY-PALCALC.txt");
 const LICENSE_NOTICES: &str = include_str!("../Licenses/THIRD-PARTY-NOTICES.txt");
@@ -344,6 +347,8 @@ struct Inner {
     tree_card_model: Rc<VecModel<TreeCardItem>>,
     /// Ticks the run clock while a search is going.
     solve_timer: Timer,
+    /// Fades the results highlight in and out after a search with an owned-Pal hint.
+    glow_timer: Timer,
 }
 
 /// The name or yes/no box over the Target tab.
@@ -497,6 +502,7 @@ impl App {
             result_model: Rc::new(VecModel::default()),
             tree_card_model: Rc::new(VecModel::default()),
             solve_timer: Timer::default(),
+            glow_timer: Timer::default(),
         });
         APP.with(|slot| *slot.borrow_mut() = Some(Rc::downgrade(&inner)));
         let filters = ui.global::<Filters>();
@@ -2812,12 +2818,13 @@ impl Inner {
     }
 
     fn finish_search(
-        &self,
+        self: &Rc<Self>,
         run_id: u64,
         result: Result<palcalc_solver::native::Solution, String>,
         pals: Vec<palcalc_savegame::PalInstance>,
         grids: palcalc_app::Grids,
     ) {
+        let glow;
         let scroll_to_steps = {
             let mut s = self.state.borrow_mut();
             if s.solve_run != run_id || !s.solve_running {
@@ -2913,14 +2920,59 @@ impl Inner {
             if finished.restore_selected {
                 Self::restore_selected_session(&mut s);
             }
+            // Only the finished search's own results are highlighted, not another card's.
+            glow = !finished.restore_selected && !Self::owned_hint_shown(&s).is_empty();
             scroll
         };
         self.solve_timer.stop();
         self.push();
+        if glow {
+            self.start_glow();
+        }
         if scroll_to_steps {
             // The steps section is new. Scrolling now still sees the page without it.
             self.scroll_solve_after_layout();
         }
+    }
+
+    /// The owned-Pal note for the results on screen. Worked out from them each time, so
+    /// it's also right for another card's results and for ones saved last time.
+    fn owned_hint_shown(s: &State) -> &'static str {
+        // (the first row, as listed, not the solver's order)
+        let first_is_owned = s
+            .solve_rows
+            .first()
+            .zip(s.solve_solution.as_ref())
+            .is_some_and(|(row, solution)| {
+                matches!(
+                    solution.steps[row.root].kind,
+                    StepKind::Owned(_) | StepKind::CompositeOwned { .. }
+                )
+            });
+        owned_hint(s.solve_rows.len(), first_is_owned)
+    }
+
+    /// Fades a border around the results in and out twice. Each tick starts one fade;
+    /// `GlowBorder` animates it. The first waits a tick, so the results are drawn by then.
+    fn start_glow(self: &Rc<Self>) {
+        let weak = Rc::downgrade(self);
+        let mut ticks = 0;
+        self.glow_timer
+            .start(TimerMode::Repeated, GLOW_FADE, move || {
+                let Some(me) = weak.upgrade() else {
+                    return;
+                };
+                ticks += 1;
+                me.ui().global::<Solve>().set_glow(ticks % 2 == 1);
+                if ticks >= 4 {
+                    me.glow_timer.stop();
+                }
+            });
+    }
+
+    fn stop_glow(&self) {
+        self.glow_timer.stop();
+        self.ui().global::<Solve>().set_glow(false);
     }
 
     /// A finished search adds the steps section. `ensure-visible` before that section is
@@ -2992,6 +3044,12 @@ impl Inner {
         g.set_has_outcome(!s.solve_outcome.is_empty());
         g.set_outcome_is_error(s.solve_outcome_error);
         g.set_outcome(s.solve_outcome.as_str().into());
+        let hint = Self::owned_hint_shown(&s);
+        g.set_owned_hint(hint.into());
+        if hint.is_empty() {
+            // New search, or another card: nothing to point at any more.
+            self.stop_glow();
+        }
         g.set_has_paths(!s.solve_rows.is_empty());
         g.set_selected(s.solve_selected);
         let path_text = s
@@ -3092,6 +3150,21 @@ impl Inner {
         ls.set_counts_line(sm.counts_line.as_str().into());
         ls.set_players_line(sm.players_line.as_str().into());
         ls.set_guilds_line(sm.guilds_line.as_str().into());
+        ls.set_global_palbox(sm.global_palbox.into());
+        let files: Vec<PlayerFilesItem> = sm
+            .player_files
+            .iter()
+            .map(|f| PlayerFilesItem {
+                name: f.name.as_str().into(),
+                player_file: f.player_file.into(),
+                dps_file: f.dps_file.into(),
+            })
+            .collect();
+        // (push runs on every change; only rebuild the list when it differs)
+        if !ls.get_player_files().iter().eq(files.iter().cloned()) {
+            ls.set_player_files(ModelRc::new(VecModel::from(files)));
+        }
+        ls.set_missing_files(sm.missing_files.as_str().into());
         ls.set_world_folder(sm.world_folder.as_str().into());
         ls.set_modified_line(sm.modified_line.as_str().into());
         ls.set_can_filter(has_save && !s.loading);

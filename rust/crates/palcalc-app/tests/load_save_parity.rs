@@ -1,5 +1,6 @@
 //! Checks what the Load save screen shows ([`palcalc_app::load_save`]):
-//! - loading a typed path: the message, or the summary lines, every Pal row, the search
+//! - loading a typed path: the message, or the summary lines (with Detected Players, the
+//!   Global Palbox line, and the missing-files note), every Pal row, the search
 //!   box (the list line and the rows kept for many searches), the Load / Reload button,
 //!   the recent-saves entry, and the locations after a Palbox size is typed;
 //! - the save dropdown built from recent saves, Steam saves, and the save box.
@@ -133,6 +134,17 @@ fn rust_load(c: &Value, db: &GameData, home: &str) -> Value {
         ("countsLine", json!(s.counts_line)),
         ("playersLine", json!(s.players_line)),
         ("guildsLine", json!(s.guilds_line)),
+        ("globalPalbox", json!(s.global_palbox)),
+        (
+            "playerFiles",
+            json!(
+                s.player_files
+                    .iter()
+                    .map(|f| json!([f.name, f.player_file, f.dps_file]))
+                    .collect::<Vec<_>>()
+            ),
+        ),
+        ("missingFiles", json!(s.missing_files)),
         ("modifiedLine", json!(s.modified_line)),
         ("savePanelLabel", json!(s.save_panel_label)),
         ("recentLabel", json!(recent[0].label)),
