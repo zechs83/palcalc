@@ -27,6 +27,13 @@ export struct PalRowItem {
     location: string,
 }
 
+// One row of Detected Players: "Available" or "Not found" for each file.
+export struct PlayerFilesItem {
+    name: string,
+    player-file: string,
+    dps-file: string,
+}
+
 export global LoadSave {
     // The dropdown.
     in property <[SaveChoiceItem]> choices;
@@ -59,6 +66,10 @@ export global LoadSave {
     in property <string> counts-line;
     in property <string> players-line;
     in property <string> guilds-line;
+    in property <string> global-palbox;
+    in property <[PlayerFilesItem]> player-files;
+    // Shown when a player's file is missing; empty otherwise.
+    in property <string> missing-files;
     in property <string> world-folder;
     in property <string> modified-line;
     // Export Save CSV, and what the last export did (red when it failed).
@@ -122,6 +133,30 @@ export component ExportCsvButton inherits Button {
 }
 
 // What the last export did; red when it failed.
+// Detected Players: each player and whether their player file and Dimensional Pal
+// Storage file are in the save, as the original's save page lists them.
+component DetectedPlayers inherits VerticalLayout {
+    property <length> name-width: 220px;
+    property <length> file-width: 120px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+    spacing: 2px;
+    Text { text: "Detected Players"; font-weight: 600; }
+    if LoadSave.player-files.length == 0: MutedText { text: "No players detected"; }
+    if LoadSave.player-files.length > 0: HorizontalLayout {
+        alignment: start;
+        MutedText { text: "Player"; width: root.name-width; }
+        MutedText { text: "Full Save File"; width: root.file-width; }
+        MutedText { text: "Dimensional Pal Storage"; }
+    }
+    for row in LoadSave.player-files: HorizontalLayout {
+        alignment: start;
+        Text { text: row.name; width: root.name-width; overflow: elide; }
+        Text { text: row.player-file; width: root.file-width; }
+        Text { text: row.dps-file; }
+    }
+}
+
 export component ExportCsvNote inherits Text {
     text: LoadSave.export-note;
     color: LoadSave.export-failed ? Theme.invalid : Theme.muted;
@@ -367,6 +402,11 @@ export component LoadSavePage inherits Rectangle {
                         Text {
                             text: LoadSave.guilds-line;
                             wrap: word-wrap;
+                        }
+                        Text { text: "Global Palbox: \{LoadSave.global-palbox}"; }
+                        DetectedPlayers { }
+                        if LoadSave.missing-files != "": InvalidText {
+                            text: LoadSave.missing-files;
                         }
                         MutedText { text: LoadSave.world-folder; }
                         MutedText { text: LoadSave.modified-line; }

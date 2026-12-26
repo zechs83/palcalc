@@ -4,7 +4,7 @@
 // shared Target editor, Source Pals, and the results table. Every box binds the same
 // globals the stepped tabs use.
 import { Button, LineEdit, ListView, ScrollView, ProgressIndicator, Palette } from "std-widgets.slint";
-import { Theme, MutedText, InvalidText, Card, ErrorBox, ColorButton, ExpanderHeader, Check, RankIcon } from "widgets.slint";
+import { Theme, MutedText, InvalidText, Card, ErrorBox, NoticeBox, GlowBorder, ColorButton, ExpanderHeader, Check, RankIcon } from "widgets.slint";
 import { LoadSave, GameSettingsForm, ExportCsvButton, ExportCsvNote } from "load_save.slint";
 import { Filters, SourcePalsPanel, PalChecklist } from "filters.slint";
 import { Target, TargetEditorForm } from "target.slint";
@@ -620,6 +620,10 @@ export component DashboardPage inherits Rectangle {
                     ExportCsvButton { }
                 }
                 if LoadSave.export-note != "": ExportCsvNote { }
+                if LoadSave.missing-files != "": InvalidText {
+                    text: "Some player files are missing, so their Dimensional Pal Storage can't be read. See the Load save tab.";
+                    wrap: word-wrap;
+                }
                 ExpanderHeader {
                     header: "Game Settings";
                     expanded <=> LoadSave.game-expanded;
@@ -877,6 +881,7 @@ export component DashboardPage inherits Rectangle {
                 }
                 if Solve.has-outcome && Solve.outcome-is-error: ErrorBox { text: Solve.outcome; }
                 if Solve.has-outcome && !Solve.outcome-is-error: Text { text: Solve.outcome; wrap: word-wrap; }
+                if Solve.owned-hint != "": NoticeBox { text: Solve.owned-hint; }
 
                 Rectangle {
                     vertical-stretch: 1;
@@ -1026,35 +1031,38 @@ export component DashboardPage inherits Rectangle {
                 }
                 // Columns keep their full labels. The table is wider than the pane,
                 // so this scroller moves it left and right.
-                ScrollView {
+                Rectangle {
                     vertical-stretch: 1;
-                    content-width: 560px;
-                    VerticalLayout {
-                        alignment: start;
-                        width: 560px;
-                        HorizontalLayout {
-                            spacing: 8px;
-                            Text { text: "Effort"; font-size: 11px; font-weight: 600; width: 72px; color: Theme.muted; }
-                            Text { text: "# Steps"; font-size: 11px; font-weight: 600; width: 52px; color: Theme.muted; }
-                            Text { text: "# Cakes"; font-size: 11px; font-weight: 600; width: 52px; color: Theme.muted; }
-                            Text { text: "Passive Skills"; font-size: 11px; font-weight: 600; min-width: 160px; color: Theme.muted; }
-                            Text { text: "Input Locations"; font-size: 11px; font-weight: 600; min-width: 160px; color: Theme.muted; }
-                        }
-                        for row in Dashboard.results: Rectangle {
-                            background: row.index == Solve.selected ? Palette.accent-background.transparentize(0.7) : transparent;
+                    ScrollView {
+                        content-width: 560px;
+                        VerticalLayout {
+                            alignment: start;
+                            width: 560px;
                             HorizontalLayout {
-                                padding-top: 4px;
-                                padding-bottom: 4px;
                                 spacing: 8px;
-                                Text { text: row.effort; font-size: 12px; width: 72px; }
-                                Text { text: row.steps; font-size: 12px; width: 52px; }
-                                Text { text: row.cakes; font-size: 12px; width: 52px; }
-                                Text { text: row.passives; font-size: 12px; min-width: 160px; }
-                                Text { text: row.locations; font-size: 12px; min-width: 160px; }
+                                Text { text: "Effort"; font-size: 11px; font-weight: 600; width: 72px; color: Theme.muted; }
+                                Text { text: "# Steps"; font-size: 11px; font-weight: 600; width: 52px; color: Theme.muted; }
+                                Text { text: "# Cakes"; font-size: 11px; font-weight: 600; width: 52px; color: Theme.muted; }
+                                Text { text: "Passive Skills"; font-size: 11px; font-weight: 600; min-width: 160px; color: Theme.muted; }
+                                Text { text: "Input Locations"; font-size: 11px; font-weight: 600; min-width: 160px; color: Theme.muted; }
                             }
-                            TouchArea { clicked => { Solve.path-picked(row.index); } }
+                            for row in Dashboard.results: Rectangle {
+                                background: row.index == Solve.selected ? Palette.accent-background.transparentize(0.7) : transparent;
+                                HorizontalLayout {
+                                    padding-top: 4px;
+                                    padding-bottom: 4px;
+                                    spacing: 8px;
+                                    Text { text: row.effort; font-size: 12px; width: 72px; }
+                                    Text { text: row.steps; font-size: 12px; width: 52px; }
+                                    Text { text: row.cakes; font-size: 12px; width: 52px; }
+                                    Text { text: row.passives; font-size: 12px; min-width: 160px; }
+                                    Text { text: row.locations; font-size: 12px; min-width: 160px; }
+                                }
+                                TouchArea { clicked => { Solve.path-picked(row.index); } }
+                            }
                         }
                     }
+                    GlowBorder { on: Solve.glow; }
                 }
             }
         }

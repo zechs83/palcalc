@@ -2,7 +2,7 @@
 // and the breeding steps. Rust (src/app.rs) fills Solve from palcalc-app's solve module.
 // The Breeding Dashboard shows the same boxes through this global.
 import { Button, LineEdit, ScrollView, ProgressIndicator, Palette } from "std-widgets.slint";
-import { Theme, MutedText, InvalidText, Card, ErrorBox, ColorButton, ExpanderHeader, Check } from "widgets.slint";
+import { Theme, MutedText, InvalidText, Card, ErrorBox, NoticeBox, GlowBorder, ColorButton, ExpanderHeader, Check } from "widgets.slint";
 
 export global SolveHelp {
     out property <string> steps: "The maximum number of breeding steps to reach the target pal.\n\n(This value should typically be smaller than \"Max Solver Steps\".)\n\nHigher values cause PalCalc to consider more options, and linearly affects computation time.";
@@ -58,6 +58,10 @@ export global Solve {
     in property <bool> has-outcome;
     in property <bool> outcome-is-error;
     in property <string> outcome;
+    // Shown when the fastest result is a Pal you already own; empty otherwise.
+    in property <string> owned-hint;
+    // Briefly on, twice, to highlight the results when that note first appears.
+    in property <bool> glow;
     in property <bool> has-paths;
     in property <int> selected;
     in property <string> path-text;
@@ -314,6 +318,7 @@ export component SolvePage inherits Rectangle {
 
             if Solve.has-outcome && Solve.outcome-is-error: ErrorBox { text: Solve.outcome; }
             if Solve.has-outcome && !Solve.outcome-is-error: Text { text: Solve.outcome; wrap: word-wrap; }
+            if Solve.owned-hint != "": NoticeBox { text: Solve.owned-hint; }
 
             if Solve.has-paths: HorizontalLayout {
                 spacing: 16px;
@@ -327,26 +332,29 @@ export component SolvePage inherits Rectangle {
                     spacing: 8px;
                     alignment: start;
                     Text { text: "Paths"; font-weight: 600; font-size: 16px; }
-                    ScrollView {
+                    Rectangle {
                         height: 360px;
-                        VerticalLayout {
-                            alignment: start;
-                            for row in Solve.paths: Rectangle {
-                                border-radius: 4px;
-                                background: row.index == Solve.selected ? Palette.accent-background.transparentize(0.7) : transparent;
-                                VerticalLayout {
-                                    padding: 8px;
-                                    spacing: 2px;
-                                    alignment: start;
-                                    Text { text: row.title; font-weight: 600; }
-                                    Text { text: row.effort; }
-                                    MutedText { text: row.meta; }
-                                    Text { text: row.passives; wrap: word-wrap; }
-                                    Text { text: row.ivs; wrap: word-wrap; }
+                        ScrollView {
+                            VerticalLayout {
+                                alignment: start;
+                                for row in Solve.paths: Rectangle {
+                                    border-radius: 4px;
+                                    background: row.index == Solve.selected ? Palette.accent-background.transparentize(0.7) : transparent;
+                                    VerticalLayout {
+                                        padding: 8px;
+                                        spacing: 2px;
+                                        alignment: start;
+                                        Text { text: row.title; font-weight: 600; }
+                                        Text { text: row.effort; }
+                                        MutedText { text: row.meta; }
+                                        Text { text: row.passives; wrap: word-wrap; }
+                                        Text { text: row.ivs; wrap: word-wrap; }
+                                    }
+                                    TouchArea { clicked => { Solve.path-picked(row.index); } }
                                 }
-                                TouchArea { clicked => { Solve.path-picked(row.index); } }
                             }
                         }
+                        GlowBorder { on: Solve.glow; }
                     }
                 }
                 VerticalLayout {

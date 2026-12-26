@@ -200,12 +200,85 @@ pub struct Summary {
     pub counts_line: String,
     pub players_line: String,
     pub guilds_line: String,
+    /// "Available" or "Not found" for `GlobalPalStorage.sav`.
+    pub global_palbox: &'static str,
+    /// The Detected Players list: each player and which of their files are there.
+    pub player_files: Vec<PlayerFiles>,
+    /// A note when a player's file is missing (so their Dimensional Pal Storage can't be
+    /// read); empty otherwise. The original only shows "Not found".
+    pub missing_files: String,
     pub modified_line: String,
     pub pal_count: usize,
     pub player_count: usize,
     pub guild_count: usize,
     /// The world name (or "Loaded save") and day, for the dashboard; never the path.
     pub save_panel_label: String,
+}
+
+/// One row of the Detected Players list (C# `SavePlayerDetails`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlayerFiles {
+    pub name: String,
+    /// "Available" or "Not found".
+    pub player_file: &'static str,
+    /// "Available" or "Not found".
+    pub dps_file: &'static str,
+}
+
+pub const FILE_AVAILABLE: &str = "Available";
+pub const FILE_NOT_FOUND: &str = "Not found";
+pub const NO_PLAYERS: &str = "No players detected";
+pub const MISSING_PLAYER_FILES: &str = "Some player files are missing, so those players' Dimensional Pal Storage can't be read. If you copied this save from a server, copy the whole world folder, including the Players folder and LevelMeta.sav.";
+
+fn availability(found: bool) -> &'static str {
+    if found {
+        FILE_AVAILABLE
+    } else {
+        FILE_NOT_FOUND
+    }
+}
+
+/// The Detected Players list, like the original's save page: every player in `Level.sav`
+/// plus any player file that names someone else, sorted by name. Palworld names a player's
+/// file after their ID without dashes, which matches a file it couldn't read.
+fn player_files(world: &LoadedWorld) -> Vec<PlayerFiles> {
+    let bare = |id: &str| id.replace('-', "").to_ascii_lowercase();
+    let mut used = vec![false; world.player_files.len()];
+    // (the "Unknown (…)" stand-ins for owner IDs without a player character aren't
+    // listed, as the original reads names from the player characters only)
+    let mut rows: Vec<PlayerFiles> = world
+        .contents
+        .players
+        .iter()
+        .filter(|p| !p.instance_id.starts_with("__UNKNOWNID_"))
+        .map(|p| {
+            let file = world.player_files.iter().position(|f| {
+                f.player_id.as_deref() == Some(p.player_id.as_str())
+                    || bare(&f.stem) == bare(&p.player_id)
+            });
+            if let Some(i) = file {
+                used[i] = true;
+            }
+            PlayerFiles {
+                name: if is_blank(&p.name) {
+                    p.player_id.clone()
+                } else {
+                    p.name.clone()
+                },
+                player_file: availability(file.is_some()),
+                dps_file: availability(file.is_some_and(|i| world.player_files[i].has_dps)),
+            }
+        })
+        .collect();
+    for (f, _) in world.player_files.iter().zip(&used).filter(|(_, u)| !**u) {
+        rows.push(PlayerFiles {
+            name: f.player_id.clone().unwrap_or_else(|| f.stem.clone()),
+            player_file: FILE_AVAILABLE,
+            dps_file: availability(f.has_dps),
+        });
+    }
+    rows.sort_by(|a, b| ordinal_ignore_case(&a.name, &b.name));
+    rows
 }
 
 /// The summary for a loaded world.
@@ -245,6 +318,7 @@ pub fn summary(world: &LoadedWorld) -> Summary {
         .collect();
 
     let (pal_count, player_count, guild_count) = (c.pals.len(), players.len(), guilds.len());
+    let files = player_files(world);
     let name = if is_blank(&world.world_name) {
         "Loaded save".to_owned()
     } else {
@@ -262,6 +336,13 @@ pub fn summary(world: &LoadedWorld) -> Summary {
         ),
         players_line: format!("Players: {}", join_names(&player_labels)),
         guilds_line: format!("Guilds: {}", join_names(&guild_labels)),
+        global_palbox: availability(world.has_global_palbox),
+        missing_files: if files.iter().any(|f| f.player_file == FILE_NOT_FOUND) {
+            MISSING_PLAYER_FILES.to_owned()
+        } else {
+            String::new()
+        },
+        player_files: files,
         modified_line: format!("Last written {}", general_date(world.last_modified)),
         pal_count,
         player_count,

@@ -1,7 +1,8 @@
 //! Drives the window without a screen (the software renderer, time moved by hand) and
 //! checks what the Load save tab and the tab bar show after each step: finding saves,
 //! loading from the dropdown, Browse, and Load; the summary and the Pal list; searching;
-//! Game Settings; settings written half a second after the last change; a save that won't
+//! Game Settings; Detected Players, the Global Palbox line, and the missing-files note;
+//! settings written half a second after the last change; a save that won't
 //! load; Export Save CSV; the start-here checkbox; the Help menu's Debug Logging and Export
 //! Crash Log; and the "Something went wrong" box.
 //!
@@ -108,6 +109,7 @@ fn load_save_tab() {
     let data = s.root.join("data");
 
     first_launch_and_load(&s, &screen, &data);
+    save_files(&s, &screen, &data);
     settings_wait_for_the_delay(&s, &screen, &data);
     a_bad_save_and_browse(&s, &screen, &data);
     export_save_csv(&s, &screen, &data);
@@ -206,6 +208,41 @@ fn first_launch_and_load(s: &Setup, screen: &Screen, data: &Path) {
     assert_eq!(nav.get_current_tab(), 1);
     assert_eq!(nav.get_next_label(), "Next: Target");
     nav.invoke_select_tab(0);
+    app.flush();
+}
+
+/// Each made-up world's Detected Players list, Global Palbox line, and missing-files note
+/// reach the window; at least one world has every file and one is missing its Players
+/// folder.
+fn save_files(s: &Setup, screen: &Screen, data: &Path) {
+    let _ = std::fs::remove_dir_all(data);
+    let app = App::new(options(data, Vec::new(), None)).unwrap();
+    app.ui.show().unwrap();
+    let ls = app.ui.global::<LoadSave>();
+    let (mut complete, mut missing) = (false, false);
+    for folder in &s.good {
+        let want =
+            palcalc_app::load_save::summary(&load_save(folder, "", GameData::embedded()).unwrap());
+        app.load_path(folder);
+        screen.advance(50);
+        assert!(ls.get_has_save(), "{}", ls.get_error());
+        assert_eq!(ls.get_global_palbox(), want.global_palbox);
+        let rows: Vec<(String, String, String)> = ls
+            .get_player_files()
+            .iter()
+            .map(|r| (r.name.into(), r.player_file.into(), r.dps_file.into()))
+            .collect();
+        let want_rows: Vec<(String, String, String)> = want
+            .player_files
+            .iter()
+            .map(|f| (f.name.clone(), f.player_file.into(), f.dps_file.into()))
+            .collect();
+        assert_eq!(rows, want_rows, "{folder}");
+        assert_eq!(ls.get_missing_files(), want.missing_files, "{folder}");
+        complete |= !rows.is_empty() && want.missing_files.is_empty();
+        missing |= !want.missing_files.is_empty();
+    }
+    assert!(complete && missing, "the made-up worlds cover both cases");
     app.flush();
 }
 

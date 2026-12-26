@@ -406,11 +406,21 @@ export component TargetEditorForm inherits VerticalLayout {
                         spacing: 8px;
                         HorizontalLayout {
                             spacing: 6px;
-                            Text {
-                                text: "Minimum IVs";
-                                font-weight: 600;
-                                vertical-alignment: center;
+                            HorizontalLayout {
                                 horizontal-stretch: 1;
+                                alignment: start;
+                                Text {
+                                    text: "Minimum IVs";
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                    // Which owned Pal the search picks when several fit equally
+                                    // (the solver's InitialPalBuilder order).
+                                    TouchArea {
+                                        Tooltip {
+                                            text: @markdown("When several of your Pals would work equally, the one with the fewest passives is used first, then by where it is (Palbox, Dimensional Pal Storage, bases, party, Global Palbox), then the highest total IVs. IVs below your minimums don't change the odds.");
+                                        }
+                                    }
+                                }
                             }
                             Button {
                                 text: "Reset";
